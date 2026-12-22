@@ -161,3 +161,40 @@ class StickerPanel(
         grid.adapter = adapter
     }
 }
+
+// Bloques grises que ocupan el lugar del texto mientras carga
+class Skeleton(c: Context, private val dark: Boolean, private val chat: Boolean, private val rows: Int) : View(c) {
+    private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    private val d = resources.displayMetrics.density
+    private val row = if (chat) 58 else 84
+    private val pulse = android.animation.ValueAnimator.ofFloat(1f, 0.45f).apply {
+        duration = 700
+        repeatCount = android.animation.ValueAnimator.INFINITE
+        repeatMode = android.animation.ValueAnimator.REVERSE
+        addUpdateListener { alpha = it.animatedValue as Float }
+    }
+
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); pulse.start() }
+    override fun onDetachedFromWindow() { pulse.cancel(); super.onDetachedFromWindow() }
+    override fun onMeasure(w: Int, h: Int) =
+        setMeasuredDimension(MeasureSpec.getSize(w), (rows * row * d).toInt())
+
+    private fun bar(canvas: android.graphics.Canvas, x: Float, y: Float, w: Float, h: Float, r: Float) =
+        canvas.drawRoundRect(x, y, x + w, y + h, r, r, paint)
+
+    override fun onDraw(canvas: android.graphics.Canvas) {
+        paint.color = if (dark) Color.rgb(44, 44, 46) else Color.rgb(226, 226, 229)
+        for (i in 0 until rows) {
+            val y = (i * row + 8) * d
+            if (chat) {
+                val w = width * floatArrayOf(0.62f, 0.45f, 0.7f, 0.38f)[i % 4]
+                bar(canvas, if (i % 3 == 1) width - w - 12 * d else 12 * d, y, w, 42 * d, 20 * d)
+            } else {
+                canvas.drawCircle(46 * d, y + 30 * d, 26 * d, paint)
+                bar(canvas, 86 * d, y + 8 * d, width * 0.36f, 14 * d, 5 * d)
+                bar(canvas, 86 * d, y + 32 * d, width * 0.62f, 12 * d, 5 * d)
+                bar(canvas, 86 * d, y + 51 * d, width * 0.45f, 12 * d, 5 * d)
+            }
+        }
+    }
+}

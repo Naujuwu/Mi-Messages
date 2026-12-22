@@ -6,13 +6,18 @@ import android.content.*
 import android.database.Cursor
 import android.graphics.*
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.provider.Telephony
 import android.telephony.SmsManager
 import android.util.LruCache
+import android.widget.ImageView
 import android.widget.Toast
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 private const val AUTHORITY = "com.mio.mensajes.pdu"
 const val PHOTO_TEXT = "📷 Foto"
@@ -295,37 +300,101 @@ class MmsStatus : BroadcastReceiver() {
 
 // ---------- Lectura ----------
 
-private val addresses = HashMap<Long, String>()
+// SMS y MMS se leen en segundo plano y quedan en memoria: la pantalla nunca espera
+private val addresses = HashMap<Long, String>() // solo lo usa el hilo de lectura
+private val reader = Executors.newSingleThreadExecutor()
+private val waiting = AtomicBoolean(false)
+private class Snapshot(val all: List<Msg>) { val threads = all.groupBy { it.thread } }
+@Volatile private var snapshot: Snapshot? = null
 
-fun loadMms(c: Context, where: String?, args: Array<String>?): List<Msg> = try {
-    val out = ArrayList<Msg>()
+fun messagesReady() = snapshot != null
+
+fun refreshMessages(c: Context, changed: () -> Unit) {
+    if (!waiting.compareAndSet(false, true)) return
+    val app = c.applicationContext
+    reader.execute {
+        waiting.set(false)
+        // Aquí "read" es el valor guardado; lo visto se aplica al consultar
+        val mms = try { readMms(app) } catch (e: Exception) { emptyList() }
+        val fresh = try { (readSms(app) + mms).sortedByDescending { it.date } }
+            catch (e: Exception) { if (snapshot != null) return@execute else emptyList<Msg>() }
+        if (fresh != snapshot?.all) {
+            snapshot = Snapshot(fresh)
+            Handler(Looper.getMainLooper()).post(changed)
+        }
+    }
+}
+
+private fun readMms(c: Context): List<Msg> {
     val r = c.contentResolver
-    val filter = "m_type IN (128,132)" + (where?.let { " AND (" + it.replace("type=1", "msg_box=1") + ")" } ?: "")
+    // Todas las partes en una sola consulta
+    val texts = HashMap<Long, String>()
+    val images = HashMap<Long, String>()
+    r.query(Uri.parse("content://mms/part"), arrayOf("_id", "ct", "text", "mid"),
+        "ct='text/plain' OR ct LIKE 'image/%'", null, null)?.use { p ->
+        while (p.moveToNext()) {
+            val id = p.getLong(3)
+            if (p.getString(1) == "text/plain") texts[id] = p.getString(2) ?: ""
+            else images[id] = "content://mms/part/${p.getLong(0)}"
+        }
+    }
+    val out = ArrayList<Msg>()
     r.query(Uri.parse("content://mms"), arrayOf("_id", "thread_id", "date", "msg_box", "read"),
-        filter, args, "date DESC LIMIT 500")?.use {
+        "m_type IN (128,132)", null, "date DESC LIMIT 500")?.use {
         while (it.moveToNext()) {
             val id = it.getLong(0)
             val box = it.getInt(3)
             val address = addresses[id] ?: r.query(Uri.parse("content://mms/$id/addr"), arrayOf("address"),
                 "type=${if (box == 1) 137 else 151}", null, null)?.use { a -> if (a.moveToFirst()) a.getString(0) else null }
                 ?.also { a -> addresses[id] = a } ?: ""
-            var text = ""
-            var image: String? = null
-            r.query(Uri.parse("content://mms/part"), arrayOf("_id", "ct", "text"), "mid=$id", null, null)?.use { p ->
-                while (p.moveToNext()) {
-                    val type = p.getString(1) ?: ""
-                    if (type == "text/plain") text = p.getString(2) ?: ""
-                    if (type.startsWith("image/")) image = "content://mms/part/${p.getLong(0)}"
-                }
-            }
-            val date = it.getLong(2) * 1000
-            val read = box != 1 || it.getInt(4) == 1 || date <= prefs(c).getLong("seen_" + key(address), 0L)
-            out.add(Msg(it.getLong(1), address, text.ifEmpty { if (image != null) PHOTO_TEXT else "MMS" },
-                date, box, read, image))
+            val image = images[id]
+            val text = texts[id].orEmpty().ifEmpty { if (image != null) PHOTO_TEXT else "MMS" }
+            out.add(Msg(it.getLong(1), address, text, it.getLong(2) * 1000, box, box != 1 || it.getInt(4) == 1, image))
         }
     }
-    out
-} catch (e: Exception) { emptyList() }
+    return out
+}
+
+private fun readSms(c: Context): List<Msg> {
+    val out = ArrayList<Msg>()
+    c.contentResolver.query(Telephony.Sms.CONTENT_URI, arrayOf("thread_id", "address", "body", "date", "type", "read"),
+        null, null, "date DESC")?.use {
+        while (it.moveToNext() && out.size < 30000) out.add(Msg(it.getLong(0), it.getString(1) ?: "",
+            it.getString(2) ?: "", it.getLong(3), it.getInt(4), it.getInt(5) == 1))
+    }
+    return out
+}
+
+// Filtra en memoria: no vuelve a consultar el teléfono
+fun loadMessages(c: Context, where: String?, args: Array<String>?): List<Msg> {
+    val data = snapshot ?: return emptyList()
+    val thread = args?.firstOrNull()?.toLongOrNull()
+    var list = if (where?.contains("thread_id=?") == true) data.threads[thread].orEmpty() else data.all
+    if (where?.contains("thread_id!=?") == true) list = list.filter { it.thread != thread }
+    if (where?.contains("type=1") == true) list = list.filter { it.type == 1 }
+    else if (where?.contains("thread_id=?") != true) list = list.take(2000)
+    val saved = prefs(c)
+    val forced = saved.all.filterKeys { it.startsWith("unread_") }.values.toHashSet()
+    return list.map {
+        val read = it.type != 1 || (it.date !in forced &&
+            (it.read || it.date <= saved.getLong("seen_" + key(it.address), 0L)))
+        if (read == it.read) it else it.copy(read = read)
+    }
+}
+
+// ---------- Fotos en segundo plano ----------
+
+private val painter = Executors.newFixedThreadPool(2)
+
+fun showPicture(view: ImageView, uri: String, ready: (Bitmap) -> Unit) {
+    fun paint(image: Bitmap) { view.setImageBitmap(image); ready(image) }
+    cache.get(uri)?.let { paint(it); return }
+    val app = view.context.applicationContext
+    painter.execute {
+        val image = picture(app, uri) ?: return@execute
+        Handler(Looper.getMainLooper()).post { paint(image) }
+    }
+}
 
 // Borra el mensaje de ese momento, sea SMS o MMS
 fun deleteAt(c: Context, thread: String, date: Long) {

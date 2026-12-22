@@ -791,6 +791,10 @@ class MainActivity : Activity() {
     private var scheduler: ((Later?) -> Unit)? = null
     private var seenThread: String? = null
     private var seenLast = 0L
+    private var limit = 60
+    private var limitChat: String? = null
+    private var hasOlder = false
+    private var loadingOlder = false
     private var riseAfter = 0L
     private var riseStart = 0L
     private var riseShift = 0
@@ -812,7 +816,9 @@ class MainActivity : Activity() {
     private val line get() = if (dark) Color.rgb(44, 44, 46) else Color.rgb(220, 220, 222)
     private val dim = Color.rgb(142, 142, 147)
     private val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
-        override fun onChange(self: Boolean) = fill()
+        override fun onChange(self: Boolean) {
+            refreshMessages(this@MainActivity) { fill() }
+        }
     }
 
     override fun onCreate(b: Bundle?) {
@@ -851,14 +857,14 @@ class MainActivity : Activity() {
         if (r == Intro.REQUEST) { intro?.answered(); return }
         if (r == 42) { if (g.any { it == 0 }) takePhoto(); return }
         if (r == 41) { if (g.any { it == 0 }) shareLocation(); return }
-        people.clear(); pictures.clear(); watch(); fill() }
+        people.clear(); pictures.clear(); watch(); refreshMessages(this) { fill() }; fill() }
     private fun watch() {
         contentResolver.unregisterContentObserver(observer)
         listOf("content://mms-sms/", "content://sms/").forEach {
             try { contentResolver.registerContentObserver(Uri.parse(it), true, observer) } catch (_: Exception) {}
         }
     }
-    override fun onResume() { super.onResume(); watch(); fill() }
+    override fun onResume() { super.onResume(); watch(); refreshMessages(this) { fill() }; fill() }
     override fun onPause() { super.onPause(); contentResolver.unregisterContentObserver(observer) }
     override fun onSaveInstanceState(b: Bundle) { super.onSaveInstanceState(b); b.putString("chat", chat) }
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); read(i); show() }
@@ -1337,7 +1343,11 @@ class MainActivity : Activity() {
                 scroll?.post { if (jump == 0L) scroll?.fullScroll(View.FOCUS_DOWN); input.requestFocus() }
             }
         }
-        scroll!!.setOnScrollChangeListener { _, _, _, _, _ -> redraw() }
+        scroll!!.setOnScrollChangeListener { _, _, y, _, oldY ->
+            redraw()
+            // Al subir hasta arriba carga los anteriores
+            if (y < oldY && y < dp(300)) loadOlder()
+        }
         content.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> scroll?.post { redraw() } }
         setContentView(screen)
         insets(screen) { t, b ->
@@ -1437,7 +1447,11 @@ class MainActivity : Activity() {
         }
         AlertDialog.Builder(this).setView(box).setNegativeButton("Cancelar", null)
             .setPositiveButton("Enviar") { _, _ ->
-                sendMms(this, to, jpeg(image, caption.text.toString()), "image/jpeg", caption.text.toString()); fill()
+                val note = caption.text.toString()
+                Thread {
+                    val data = jpeg(image, note)
+                    runOnUiThread { sendMms(this, to, data, "image/jpeg", note); fill() }
+                }.start()
             }.show()
     }
 
@@ -1447,12 +1461,19 @@ class MainActivity : Activity() {
         val image = ImageView(this@MainActivity).apply {
             adjustViewBounds = true; scaleType = ImageView.ScaleType.FIT_CENTER
             maxWidth = resources.displayMetrics.widthPixels * 3 / 5; maxHeight = dp(320)
-            background = round(Color.TRANSPARENT).apply { cornerRadius = dp(18).toFloat() }
+            background = round(soft).apply { cornerRadius = dp(18).toFloat() }
             clipToOutline = true
-            setImageBitmap(picture(this@MainActivity, m.image!!))
+            minimumWidth = dp(200); minimumHeight = dp(200)
         }
-        val small = (picture(this@MainActivity, m.image!!)?.width ?: 0) == 320
-        addView(image, LinearLayout.LayoutParams(if (small) dp(140) else -2, -2))
+        addView(image, LinearLayout.LayoutParams(-2, -2))
+        showPicture(image, m.image!!) { bitmap ->
+            val atEnd = scroll?.let { s -> s.getChildAt(0).height - s.height - s.scrollY < dp(80) } ?: false
+            image.minimumWidth = 0; image.minimumHeight = 0
+            (image.background as GradientDrawable).setColor(Color.TRANSPARENT)
+            // Los stickers (320 px) se muestran pequeños
+            if (bitmap.width == 320) image.layoutParams = image.layoutParams.apply { width = dp(140) }
+            if (atEnd && jump == 0L) scroll?.post { scroll?.fullScroll(View.FOCUS_DOWN) }
+        }
         if (m.body != PHOTO_TEXT) addView(words, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(3) })
     }
 
@@ -1904,28 +1925,12 @@ class MainActivity : Activity() {
             .withEndAction { who2.requestFocus(); keyboard.showSoftInput(who2, 0) }.start()
     }
 
-    private fun load(where: String?, args: Array<String>?): List<Msg> = try {
-        val out = ArrayList<Msg>()
-        contentResolver.query(Sms.CONTENT_URI, arrayOf(Sms.THREAD_ID, Sms.ADDRESS, Sms.BODY, Sms.DATE, Sms.TYPE, Sms.READ),
-            where, args, "date DESC")?.use {
-            val saved = prefs(this)
-            while (it.moveToNext() && out.size < 2000) {
-                val address = it.getString(1) ?: ""
-                val date = it.getLong(3)
-                val type = it.getInt(4)
-                val forced = date == saved.getLong("unread_" + key(address), -1L)
-                val read = type != Sms.MESSAGE_TYPE_INBOX ||
-                    (!forced && (it.getInt(5) == 1 || date <= saved.getLong("seen_" + key(address), 0L)))
-                out.add(Msg(it.getLong(0), address, it.getString(2) ?: "", date, type, read))
-            }
-        }
-        (out + loadMms(this, where, args)).sortedByDescending { it.date }
-    } catch (e: SecurityException) { emptyList() }
+    private fun load(where: String?, args: Array<String>?) = loadMessages(this, where, args)
 
     private fun markRead(thread: String, address: String) {
         val k = key(address)
-        try { contentResolver.update(Uri.parse("content://mms"), ContentValues().apply { put("read", 1) }, "thread_id=? AND read=0", arrayOf(thread)) } catch (_: Exception) {}
         val pending = load(null, null).filter { !it.read && ("${it.thread}" == thread || key(it.address) == k) }
+        if (pending.isNotEmpty()) try { contentResolver.update(Uri.parse("content://mms"), ContentValues().apply { put("read", 1) }, "thread_id=? AND read=0", arrayOf(thread)) } catch (_: Exception) {}
         val edit = prefs(this).edit()
         pending.groupBy { key(it.address) }.forEach { (number, msgs) -> edit.putLong("seen_$number", msgs.maxOf { it.date }) }
         edit.remove("unread_$k").apply()
@@ -1946,9 +1951,35 @@ class MainActivity : Activity() {
         } catch (_: Exception) {}
     }
 
+    private fun loadOlder() {
+        val view = scroll ?: return
+        if (!hasOlder || loadingOlder || chat == null) return
+        loadingOlder = true
+        val target = chat
+        view.postDelayed({
+            loadingOlder = false
+            if (view !== scroll || chat != target) return@postDelayed
+            // Mantiene a la vista el mismo mensaje
+            val fromEnd = view.getChildAt(0).height - view.scrollY
+            limit += 60; fill()
+            view.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+                override fun onPreDraw(): Boolean {
+                    view.viewTreeObserver.removeOnPreDrawListener(this)
+                    view.scrollTo(0, view.getChildAt(0).height - fromEnd)
+                    return true
+                }
+            })
+        }, 400)
+    }
+
     private fun fill() {
         val box = list ?: return
         box.removeAllViews()
+        if (!messagesReady()) {
+            val skeleton = Skeleton(this, dark, chat != null, 9)
+            box.addView(skeleton, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(if (chat == null) 56 else 12) })
+            return
+        }
         val to = chat
         if (to != null) fillChat(box, to) else if (searching) fillSearch(box) else fillHome(box)
     }
@@ -3323,7 +3354,11 @@ class MainActivity : Activity() {
         }
         val typing = dotsAfter != 0L && now < dotsUntil
         if (!typing) dotsAfter = 0L
-        val msgs = if (typing) loaded.filterNot { it.type == Sms.MESSAGE_TYPE_INBOX && it.date > dotsAfter } else loaded
+        val visible = if (typing) loaded.filterNot { it.type == Sms.MESSAGE_TYPE_INBOX && it.date > dotsAfter } else loaded
+        if (limitChat != to) { limitChat = to; limit = 60 }
+        // Si se viene de la búsqueda, incluye hasta el mensaje buscado
+        if (jump != 0L) limit = maxOf(limit, visible.count { it.date >= jump } + 5)
+        val msgs = visible.takeLast(limit)
         val hour = DateUtils.HOUR_IN_MILLIS
         box.addView(label(service(to), 12f, dim).apply {
             gravity = Gravity.CENTER; includeFontPadding = false; setPadding(0, dp(8), 0, 0)
@@ -3332,6 +3367,8 @@ class MainActivity : Activity() {
         secure.addView(Icon(this, "lock", dim), LinearLayout.LayoutParams(dp(16), dp(16)))
         secure.addView(label("Encrypted", 12f, dim).apply { includeFontPadding = false; setPadding(dp(2), 0, 0, 0) })
         box.addView(secure)
+        hasOlder = visible.size > msgs.size
+        if (hasOlder) box.addView(Skeleton(this, dark, true, 3))
         // ¿Llegó o se envió un mensaje nuevo en este chat?
         val before = scroll?.scrollY ?: 0
         val newest = msgs.lastOrNull()?.date ?: 0L
