@@ -154,9 +154,11 @@ class Icon(context: Context, private val kind: String, var color: Int) : View(co
         style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
     }
     override fun onDraw(c: Canvas) {
-        val u = width / 44f
+        // La flecha de enviar va en una píldora más ancha que alta: se centra por la altura
+        val u = if (kind == "up") height / 37f else width / 44f
+        if (kind == "up") c.translate((width - 44 * u) / 2, (height - 44 * u) / 2)
         c.scale(u, u)
-        p.color = color; p.strokeWidth = 2.4f
+        p.color = color; p.strokeWidth = if (kind == "up") 3.2f else 2.4f
         when (kind) {
             "clock" -> {
                 p.style = Paint.Style.FILL; c.drawCircle(22f, 22f, 20f, p)
@@ -452,6 +454,10 @@ class SwipeRow(context: Context, private val front: View, private val pressed: I
     private var downY = 0f
     private var start = 0f
     private var dragging = false
+    private var full = false
+
+    // Botón deslizable: ancho normal y lo que hace al tirar hasta el final
+    class Action(val width: Int, val stays: Boolean, val run: () -> Unit)
 
     init {
         addView(leading, LayoutParams(-2, -2, Gravity.START or Gravity.CENTER_VERTICAL))
@@ -464,13 +470,39 @@ class SwipeRow(context: Context, private val front: View, private val pressed: I
     private fun move(x: Float) {
         front.translationX = x
         back.setColor(if (x == 0f) Color.TRANSPARENT else pressed)
-        paint(leading, x); paint(trailing, -x)
+        paint(leading, x, 0); paint(trailing, -x, trailing.childCount - 1)
     }
 
-    private fun paint(box: LinearLayout, shown: Float) {
+    // Ancho de los botones sin estirar
+    private fun natural(box: LinearLayout): Int {
+        var total = box.paddingLeft + box.paddingRight
+        for (i in 0 until box.childCount) {
+            val lp = box.getChildAt(i).layoutParams as LinearLayout.LayoutParams
+            total += ((box.getChildAt(i).tag as? Action)?.width ?: lp.width) + lp.leftMargin + lp.rightMargin
+        }
+        return total
+    }
+
+    private fun main(box: LinearLayout) = box.getChildAt(if (box === leading) 0 else box.childCount - 1)
+
+    private fun isFull(box: LinearLayout, shown: Float) =
+        box.childCount > 0 && shown > maxOf(width * 0.55f, natural(box) + 40 * d)
+
+    private fun paint(box: LinearLayout, shown: Float, main: Int) {
         box.visibility = if (shown > 0f) View.VISIBLE else View.INVISIBLE
-        val t = (shown / maxOf(1, box.width)).coerceIn(0f, 1f)
-        for (i in 0 until box.childCount) box.getChildAt(i).apply { alpha = t; scaleX = 0.5f + 0.5f * t; scaleY = 0.5f + 0.5f * t }
+        val size = natural(box)
+        val t = (shown / maxOf(1, size)).coerceIn(0f, 1f)
+        val extra = maxOf(0f, shown - size).toInt()
+        val far = isFull(box, shown)
+        for (i in 0 until box.childCount) box.getChildAt(i).apply {
+            alpha = if (far && i != main) 0.5f * t else t
+            scaleX = 0.5f + 0.5f * t; scaleY = 0.5f + 0.5f * t
+            val action = tag as? Action
+            if (i == main && action != null && layoutParams.width != action.width + extra) {
+                layoutParams.width = action.width + extra
+                requestLayout()
+            }
+        }
     }
 
     fun settle(target: Float, done: () -> Unit = {}) {
@@ -513,14 +545,31 @@ class SwipeRow(context: Context, private val front: View, private val pressed: I
                 if (!dragging && Math.abs(dx) > slop && Math.abs(dx) > Math.abs(e.rawY - downY)) {
                     dragging = true; parent.requestDisallowInterceptTouchEvent(true)
                 }
-                if (dragging) move((start + dx).coerceIn(-trailing.width * 1.2f, leading.width * 1.2f))
+                if (dragging) {
+                    val x = (start + dx).coerceIn(if (trailing.childCount > 0) -width.toFloat() else 0f,
+                        if (leading.childCount > 0) width.toFloat() else 0f)
+                    move(x)
+                    val now = isFull(leading, x) || isFull(trailing, -x)
+                    if (now != full) { full = now; performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
+                }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 val x = front.translationX
-                settle(if (!dragging) 0f
-                    else if (x > leading.width / 2f) leading.width.toFloat()
-                    else if (x < -trailing.width / 2f) -trailing.width.toFloat()
-                    else 0f)
+                val box = if (x > 0f) leading else trailing
+                val action = if (box.childCount > 0) main(box).tag as? Action else null
+                if (e.actionMasked == MotionEvent.ACTION_UP && dragging && action != null && isFull(box, Math.abs(x))) {
+                    // Tirón completo: eliminar sale de la pantalla; leído / no leído regresa a su sitio
+                    val end = if (action.stays) 0f else if (x > 0f) width.toFloat() else -width.toFloat()
+                    settle(end) { action.run() }
+                } else {
+                    val lead = natural(leading)
+                    val trail = natural(trailing)
+                    settle(if (!dragging) 0f
+                        else if (leading.childCount > 0 && x > lead / 2f) lead.toFloat()
+                        else if (trailing.childCount > 0 && x < -trail / 2f) -trail.toFloat()
+                        else 0f)
+                }
+                full = false
             }
         }
         return true
@@ -543,7 +592,8 @@ class Thought(context: Context, private val mine: Boolean, private val dark: Boo
         c.scale(width / 80f, height / 90f)
         if (!mine) c.scale(-1f, 1f, 40f, 45f)
         p.style = Paint.Style.FILL
-        p.color = if (emoji != null) Color.rgb(10, 132, 255) else if (dark) Color.rgb(44, 44, 46) else Color.rgb(246, 246, 248)
+        // Nunca el mismo tono que la barra de reacciones (44,44,46 oscuro / 246,246,248 claro)
+        p.color = if (emoji != null) Color.rgb(10, 132, 255) else if (dark) Color.rgb(84, 84, 88) else Color.rgb(209, 209, 214)
         c.drawCircle(46f, 36f, 31f, p); c.drawCircle(21f, 64f, 10f, p); c.drawCircle(9f, 81f, 6f, p)
         if (!mine) c.scale(-1f, 1f, 40f, 45f)
         val x = if (mine) 46f else 34f
@@ -558,7 +608,7 @@ class Thought(context: Context, private val mine: Boolean, private val dark: Boo
                 c.drawText(value, x, 36f - (p.ascent() + p.descent()) / 2, p)
             }
         } else {
-            p.color = Color.rgb(142, 142, 147); p.style = Paint.Style.STROKE; p.strokeWidth = 3.5f
+            p.color = if (dark) Color.rgb(199, 199, 204) else Color.rgb(99, 99, 102); p.style = Paint.Style.STROKE; p.strokeWidth = 3.5f
             c.drawCircle(x, 36f, 17f, p)
             p.style = Paint.Style.FILL
             c.drawCircle(x - 6f, 30f, 2.8f, p); c.drawCircle(x + 6f, 30f, 2.8f, p)
@@ -1040,7 +1090,7 @@ class MainActivity : Activity() {
         val faint = if (dark) Color.argb(150, 235, 235, 245) else dim
         val input = EditText(this).apply {
             hint = service(to); setText(draft); textSize = 17f; setTextColor(fg); setHintTextColor(faint)
-            background = null; minHeight = dp(44); gravity = Gravity.CENTER_VERTICAL; setPadding(dp(18), dp(9), dp(48), dp(9))
+            background = null; minHeight = dp(44); gravity = Gravity.CENTER_VERTICAL; setPadding(dp(18), dp(9), dp(56), dp(9))
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
                 android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
         }
@@ -1099,8 +1149,8 @@ class MainActivity : Activity() {
         val line = FrameLayout(this)
         line.addView(input, FrameLayout.LayoutParams(-1, -2))
         line.addView(wave, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.END or Gravity.BOTTOM))
-        line.addView(up, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.END or Gravity.BOTTOM).apply {
-            rightMargin = dp(4); bottomMargin = dp(4)
+        line.addView(up, FrameLayout.LayoutParams(dp(42), dp(32), Gravity.END or Gravity.BOTTOM).apply {
+            rightMargin = dp(6); bottomMargin = dp(6)
         })
         stack.addView(line)
         pill.addView(stack, FrameLayout.LayoutParams(-1, -2))
@@ -1591,7 +1641,7 @@ class MainActivity : Activity() {
 
         val input = EditText(this).apply {
             hint = "iMessage"; textSize = 17f; setTextColor(fg); setHintTextColor(dim)
-            background = null; minHeight = dp(44); maxHeight = dp(160); setPadding(dp(18), dp(9), dp(48), dp(9))
+            background = null; minHeight = dp(44); maxHeight = dp(160); setPadding(dp(18), dp(9), dp(56), dp(9))
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
                 android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
         }
@@ -1668,8 +1718,8 @@ class MainActivity : Activity() {
         val line = FrameLayout(this)
         line.addView(input, FrameLayout.LayoutParams(-1, -2))
         line.addView(wave, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.END or Gravity.BOTTOM))
-        line.addView(up, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.END or Gravity.BOTTOM).apply {
-            rightMargin = dp(4); bottomMargin = dp(4)
+        line.addView(up, FrameLayout.LayoutParams(dp(42), dp(32), Gravity.END or Gravity.BOTTOM).apply {
+            rightMargin = dp(6); bottomMargin = dp(6)
         })
         stack.addView(line)
         bar.addView(stack, LinearLayout.LayoutParams(0, -2, 1f))
@@ -1989,6 +2039,7 @@ class MainActivity : Activity() {
             val button = FrameLayout(this).apply {
                 background = round(color); contentDescription = text
                 setOnClickListener { view.settle(0f) { run(); fill() } }
+                tag = SwipeRow.Action(dp(w), side === view.leading) { run(); fill() }
             }
             button.addView(Icon(this, icon, Color.WHITE), FrameLayout.LayoutParams(dp(34), dp(34), Gravity.CENTER))
             side.addView(button, LinearLayout.LayoutParams(dp(w), dp(h)).apply { leftMargin = dp(5); rightMargin = dp(5) })
