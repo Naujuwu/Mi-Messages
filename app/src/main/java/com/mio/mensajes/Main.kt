@@ -74,8 +74,15 @@ class SmsReceiver : BroadcastReceiver() {
 fun key(n: String) = n.filter { it.isDigit() }.takeLast(10).ifEmpty { n }
 fun prefs(c: Context) = c.getSharedPreferences("app", Context.MODE_PRIVATE)
 
+fun marked(c: Context, name: String): Set<String> = prefs(c).getStringSet(name, emptySet()) ?: emptySet()
+fun toggle(c: Context, name: String, k: String) {
+    val set = HashSet(marked(c, name))
+    if (!set.remove(k)) set.add(k)
+    prefs(c).edit().putStringSet(name, set).apply()
+}
+
 fun notify(c: Context, from: String, body: String) {
-    if (prefs(c).getBoolean("mute_" + key(from), false)) return
+    if (prefs(c).getBoolean("mute_" + key(from), false) || key(from) in marked(c, "junk")) return
     val nm = c.getSystemService(NotificationManager::class.java)
     nm.createNotificationChannel(NotificationChannel("sms", "Mensajes", NotificationManager.IMPORTANCE_HIGH))
     val open = PendingIntent.getActivity(c, from.hashCode(),
@@ -140,6 +147,22 @@ class Icon(context: Context, private val kind: String, private val color: Int) :
             "plus" -> { c.drawLine(13f, 22f, 31f, 22f, p); c.drawLine(22f, 13f, 22f, 31f, p) }
             "wave" -> floatArrayOf(3f, 8f, 14f, 6f, 3f).forEachIndexed { i, h ->
                 c.drawLine(14f + i * 4, 22f - h / 2, 14f + i * 4, 22f + h / 2, p)
+            }
+            "bubbles" -> {
+                c.drawOval(9f, 12f, 28f, 27f, p); c.drawLine(13f, 25f, 11f, 30f, p)
+                c.drawArc(19f, 18f, 35f, 31f, -70f, 210f, false, p)
+            }
+            "junk" -> {
+                c.drawRect(10f, 11f, 34f, 17f, p); c.drawRect(13f, 17f, 31f, 33f, p)
+                c.drawLine(19f, 22f, 25f, 28f, p); c.drawLine(25f, 22f, 19f, 28f, p)
+            }
+            "trash" -> {
+                c.drawLine(11f, 14f, 33f, 14f, p); c.drawLine(18f, 10f, 26f, 10f, p)
+                c.drawPath(Path().apply { moveTo(14f, 14f); lineTo(16f, 33f); lineTo(28f, 33f); lineTo(30f, 14f) }, p)
+            }
+            "pin" -> {
+                c.drawPath(Path().apply { moveTo(16f, 11f); lineTo(28f, 11f); lineTo(26f, 21f); lineTo(30f, 25f); lineTo(14f, 25f); lineTo(18f, 21f); close() }, p)
+                c.drawLine(22f, 25f, 22f, 34f, p)
             }
             "search" -> { p.strokeWidth = 3.2f; c.drawCircle(19f, 19f, 8.5f, p); c.drawLine(25.5f, 25.5f, 32f, 32f, p) }
             "x" -> { c.drawLine(15f, 15f, 29f, 29f, p); c.drawLine(29f, 15f, 15f, 29f, p) }
@@ -256,6 +279,9 @@ class MainActivity : Activity() {
     private var query = ""
     private var onlyUnread = false
     private var searching = false
+    private var folder = 0
+    private var editing = false
+    private var stage: FrameLayout? = null
     private var section = ""
     private var jump = 0L
     private val expanded = HashSet<Long>()
@@ -316,7 +342,7 @@ class MainActivity : Activity() {
         draft = i.getStringExtra("sms_body") ?: i.getStringExtra(Intent.EXTRA_TEXT) ?: ""
     }
     @Deprecated("") override fun onBackPressed() {
-        if (sheet != null) closeProfile() else if (chat != null) { chat = null; show() } else if (searching) closeSearch() else super.onBackPressed()
+        if (sheet != null) closeProfile() else if (chat != null) { chat = null; show() } else if (searching) closeSearch() else if (folder != 0) { folder = 0; show() } else super.onBackPressed()
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -381,9 +407,21 @@ class MainActivity : Activity() {
         screen.addView(bottomFade, FrameLayout.LayoutParams(-1, dp(80), Gravity.BOTTOM))
 
         val head = FrameLayout(this).apply { clipToPadding = false }
-        val small = bold("Mensajes", 17f).apply { gravity = Gravity.CENTER; alpha = 0f }
+        stage = screen
+        val pins = folder == 0 && marked(this, "pins").isNotEmpty()
+        if (!pins) editing = false
+        val compact = pins || folder != 0
+        val small = bold(folderName(), 17f).apply { gravity = Gravity.CENTER; alpha = if (compact) 1f else 0f }
         head.addView(small, FrameLayout.LayoutParams(-1, dp(44)))
-        val filter = glass().apply { setOnClickListener { onlyUnread = !onlyUnread; show() } }
+        if (pins) {
+            val edit = glass().apply { setOnClickListener { editing = !editing; show() } }
+            edit.addView(label(if (editing) "Listo" else "Editar", 16f).apply {
+                gravity = Gravity.CENTER; setPadding(dp(18), 0, dp(18), 0)
+            }, FrameLayout.LayoutParams(-2, -1))
+            head.addView(edit, FrameLayout.LayoutParams(-2, dp(44), Gravity.START).apply { leftMargin = dp(16) })
+        }
+        val filter = glass()
+        filter.setOnClickListener { filterMenu(filter) }
         if (onlyUnread) filter.addView(View(this).apply { background = round(blue) }, FrameLayout.LayoutParams(dp(44), dp(44)))
         filter.addView(Icon(this, "filter", if (onlyUnread) Color.WHITE else fg), FrameLayout.LayoutParams(dp(44), dp(44)))
         head.addView(filter, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.END).apply { rightMargin = dp(16) })
@@ -431,7 +469,7 @@ class MainActivity : Activity() {
         var top = 0
         var bottom = 0
         scroll!!.setOnScrollChangeListener { _, _, y, _, _ ->
-            small.alpha = if (searching) 0f else ((y - dp(30)) / dp(20).toFloat()).coerceIn(0f, 1f)
+            small.alpha = if (searching) 0f else if (compact) 1f else ((y - dp(30)) / dp(20).toFloat()).coerceIn(0f, 1f)
             redraw()
         }
         content.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> scroll?.post { redraw() } }
@@ -720,15 +758,57 @@ class MainActivity : Activity() {
         if (to != null) fillChat(box, to) else if (searching) fillSearch(box) else fillHome(box)
     }
 
+    private fun folderName() = listOf("Mensajes", "No deseados", "Eliminados")[folder]
+
+    private fun folderOf(m: Msg): Int {
+        val k = key(m.address)
+        return when {
+            m.date <= prefs(this).getLong("del_$k", 0L) -> 2
+            k in marked(this, "junk") -> 1
+            prefs(this).getBoolean("unknown", false) && who(m.address).name == m.address -> 1
+            else -> 0
+        }
+    }
+
     private fun fillHome(box: LinearLayout) {
-        box.addView(bold("Mensajes", 34f).apply { setPadding(dp(16), 0, dp(16), dp(6)); includeFontPadding = false })
+        val pins = marked(this, "pins")
+        if (folder != 0 || pins.isEmpty())
+            box.addView(bold(folderName(), 34f).apply { setPadding(dp(16), 0, dp(16), dp(6)); includeFontPadding = false })
         val all = load(null, null)
         val unread = all.filter { !it.read }.map { it.thread }.toSet()
-        val found = if (query.isBlank()) all else all.filter {
-            it.body.contains(query, true) || who(it.address).name.contains(query, true)
+        val talks = all.distinctBy { it.thread }.filter { folderOf(it) == folder && (!onlyUnread || it.thread in unread) }
+        val pinned = if (folder == 0) talks.filter { key(it.address) in pins } else emptyList()
+
+        val width = resources.displayMetrics.widthPixels / 3
+        val grid = GridLayout(this).apply { columnCount = 3 }
+        pinned.forEach { m ->
+            val cell = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(0, dp(6), 0, dp(10))
+            }
+            val face = FrameLayout(this)
+            face.addView(avatar(m.address, 92), FrameLayout.LayoutParams(dp(92), dp(92), Gravity.CENTER))
+            if (editing) face.addView(label("−", 20f, Color.WHITE).apply {
+                gravity = Gravity.CENTER; includeFontPadding = false; background = round(Color.rgb(120, 120, 128))
+            }, FrameLayout.LayoutParams(dp(28), dp(28)))
+            cell.addView(face, LinearLayout.LayoutParams(dp(100), dp(100)))
+            val dot = if (m.thread in unread) "● " else ""
+            cell.addView(label("", 13f, dim).apply {
+                text = SpannableStringBuilder(dot + who(m.address).name).apply {
+                    if (dot.isNotEmpty()) setSpan(ForegroundColorSpan(blue), 0, 1, 0)
+                }
+                isSingleLine = true; gravity = Gravity.CENTER; setPadding(dp(6), dp(2), dp(6), 0)
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            })
+            cell.setOnClickListener { if (editing) { toggle(this, "pins", key(m.address)); show() } else openChat(m.address) }
+            cell.setOnLongClickListener { talkMenu(it, m); true }
+            grid.addView(cell, ViewGroup.LayoutParams(width, -2))
         }
-        found.distinctBy { it.thread }.filter { !onlyUnread || it.thread in unread }.forEach { m ->
-            val row = LinearLayout(this).apply { setOnClickListener { chat = m.address; draft = ""; show() } }
+        if (pinned.isNotEmpty()) box.addView(grid)
+
+        talks.filter { it !in pinned }.forEach { m ->
+            val row = LinearLayout(this)
+            row.setOnClickListener { if (editing) { pin(m); show() } else openChat(m.address) }
+            row.setOnLongClickListener { talkMenu(it, m); true }
             val dot = View(this)
             if (m.thread in unread) dot.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(blue) }
             row.addView(dot, LinearLayout.LayoutParams(dp(10), dp(10)).apply {
@@ -738,16 +818,104 @@ class MainActivity : Activity() {
             val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(9), dp(16), 0) }
             val head = LinearLayout(this)
             head.addView(bold(who(m.address).name, 17f).apply { isSingleLine = true }, LinearLayout.LayoutParams(0, -2, 1f))
-            val time = if (DateUtils.isToday(m.date)) format(m.date, "h:mm a") else day(m.date)
-            head.addView(label(time, 15f, dim))
-            head.addView(Icon(this, "chev", dim), LinearLayout.LayoutParams(dp(22), dp(22)).apply { gravity = Gravity.CENTER_VERTICAL; rightMargin = -dp(7) })
+            if (editing) head.addView(label("Fijar", 15f, blue))
+            else {
+                head.addView(label(if (DateUtils.isToday(m.date)) format(m.date, "h:mm a") else day(m.date), 15f, dim))
+                head.addView(Icon(this, "chev", dim), LinearLayout.LayoutParams(dp(22), dp(22)).apply {
+                    gravity = Gravity.CENTER_VERTICAL; rightMargin = -dp(7)
+                })
+            }
             col.addView(head)
             col.addView(label(m.body, 15f, dim).apply { setLines(2); ellipsize = android.text.TextUtils.TruncateAt.END })
-            col.addView(View(this).apply { setBackgroundColor(line) },
-                LinearLayout.LayoutParams(-1, 1).apply { topMargin = dp(9) })
+            col.addView(View(this).apply { setBackgroundColor(line) }, LinearLayout.LayoutParams(-1, 1).apply { topMargin = dp(9) })
             row.addView(col, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(12) })
             box.addView(row)
         }
+        if (talks.isEmpty()) box.addView(label("No hay conversaciones", 16f, dim).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(60), 0, 0)
+        })
+    }
+
+    private fun pin(m: Msg) {
+        val k = key(m.address)
+        if (k !in marked(this, "pins") && marked(this, "pins").size >= 9)
+            Toast.makeText(this, "Máximo 9 fijados", Toast.LENGTH_SHORT).show()
+        else toggle(this, "pins", k)
+    }
+
+    private class Item(val icon: String?, val text: String, val color: Int?, val run: () -> Unit)
+
+    private fun menu(anchor: View, items: List<Item?>) {
+        val screen = stage ?: return
+        val source = list ?: return
+        val shade = FrameLayout(this)
+        shade.setOnClickListener { screen.removeView(shade) }
+        val card = Glass(this, source, dark, 0)
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(8), 0, dp(8)) }
+        items.forEach { item ->
+            if (item == null) {
+                col.addView(View(this).apply { setBackgroundColor(Color.argb(80, 140, 140, 145)) },
+                    LinearLayout.LayoutParams(-1, 1).apply { setMargins(dp(20), dp(6), dp(20), dp(6)) })
+                return@forEach
+            }
+            val row = LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL; setPadding(dp(14), 0, dp(14), 0)
+                setOnClickListener { screen.removeView(shade); item.run() }
+            }
+            if (item.icon != null) row.addView(Icon(this, item.icon, item.color ?: fg), LinearLayout.LayoutParams(dp(34), dp(34)))
+            row.addView(label(item.text, 17f, item.color ?: fg).apply { setPadding(dp(8), 0, 0, 0) })
+            col.addView(row, LinearLayout.LayoutParams(-1, dp(46)))
+        }
+        card.addView(col, FrameLayout.LayoutParams(-1, -2))
+        val at = IntArray(2); val base = IntArray(2)
+        anchor.getLocationInWindow(at); screen.getLocationInWindow(base)
+        val height = dp(items.filterNotNull().size * 46 + (items.size - items.filterNotNull().size) * 13 + 16)
+        val y = (at[1] - base[1]).coerceIn(dp(40), maxOf(dp(40), screen.height - height - dp(80)))
+        shade.addView(card, FrameLayout.LayoutParams(dp(250), -2, Gravity.TOP or Gravity.END).apply {
+            topMargin = y; rightMargin = dp(16)
+        })
+        screen.addView(shade, FrameLayout.LayoutParams(-1, -1))
+        card.alpha = 0f; card.scaleX = 0.9f; card.scaleY = 0.9f
+        card.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(180).start()
+    }
+
+    private fun filterMenu(anchor: View) {
+        fun choose(n: Int, icon: String, text: String) =
+            Item(icon, if (folder == n) "$text  ✓" else text, null) { folder = n; editing = false; show() }
+        menu(anchor, listOf(choose(0, "bubbles", "Mensajes"), choose(1, "junk", "No deseados"),
+            choose(2, "trash", "Eliminados"), null, Item(null, "Administrar filtros", null) { manageFilters() }))
+    }
+
+    private fun manageFilters() {
+        val on = booleanArrayOf(onlyUnread, prefs(this).getBoolean("unknown", false))
+        AlertDialog.Builder(this).setTitle("Administrar filtros")
+            .setMultiChoiceItems(arrayOf("Mostrar solo no leídos", "Remitentes desconocidos a No deseados"), on) { _, i, v -> on[i] = v }
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Aceptar") { _, _ ->
+                onlyUnread = on[0]; prefs(this).edit().putBoolean("unknown", on[1]).apply(); show()
+            }.show()
+    }
+
+    private fun talkMenu(anchor: View, m: Msg) {
+        val k = key(m.address)
+        val red = Color.rgb(255, 59, 48)
+        if (folder == 2) {
+            menu(anchor, listOf(
+                Item("bubbles", "Recuperar", null) { prefs(this).edit().remove("del_$k").apply(); show() },
+                Item("trash", "Borrar para siempre", red) {
+                    AlertDialog.Builder(this).setTitle("¿Borrar esta conversación?").setMessage("No se podrá recuperar.")
+                        .setNegativeButton("Cancelar", null).setPositiveButton("Borrar") { _, _ ->
+                            contentResolver.delete(Uri.parse("content://mms-sms/conversations/${m.thread}"), null, null)
+                            prefs(this).edit().remove("del_$k").apply(); show()
+                        }.show()
+                }))
+            return
+        }
+        val junk = k in marked(this, "junk")
+        menu(anchor, listOf(
+            Item("pin", if (k in marked(this, "pins")) "Dejar de fijar" else "Fijar", null) { pin(m); show() },
+            Item("junk", if (junk) "Quitar de No deseados" else "Mover a No deseados", null) { toggle(this, "junk", k); show() },
+            Item("trash", "Eliminar", red) { prefs(this).edit().putLong("del_$k", m.date).apply(); show() }))
     }
 
     private fun closeSearch() {
