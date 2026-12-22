@@ -113,13 +113,28 @@ class ReplyService : Service() {
 data class Msg(val thread: Long, val address: String, val body: String, val date: Long, val type: Int, val read: Boolean)
 data class Who(val name: String, val photo: String?)
 
-class Bubble(private val color: Int, private val mine: Boolean, private val tail: Boolean, private val d: Float) : Drawable() {
+class Bubble(private val color: Int, private val mine: Boolean, private val tail: Boolean, private val d: Float,
+    private val dashed: Boolean = false) : Drawable() {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = this@Bubble.color }
     override fun draw(c: Canvas) {
         val w = bounds.width().toFloat(); val h = bounds.height().toFloat(); val t = 6 * d
         val r = minOf(19 * d, h / 2)
         c.save()
         if (!mine) c.scale(-1f, 1f, w / 2, h / 2)
+        if (dashed) {
+            val path = Path().apply { addRoundRect(d, d, w - t, h - d, r, r, Path.Direction.CW) }
+            if (tail) path.op(Path().apply {
+                moveTo(w - t, h - 16 * d)
+                quadTo(w - t, h - 4 * d, w - d, h - d)
+                quadTo(w - 10 * d, h, w - 18 * d, h - 5 * d)
+                close()
+            }, Path.Op.UNION)
+            paint.style = Paint.Style.FILL; paint.color = color; paint.alpha = 22; c.drawPath(path, paint)
+            paint.style = Paint.Style.STROKE; paint.strokeWidth = 1.3f * d; paint.alpha = 210
+            paint.pathEffect = DashPathEffect(floatArrayOf(5 * d, 4 * d), 0f)
+            c.drawPath(path, paint)
+            c.restore(); return
+        }
         c.drawRoundRect(0f, 0f, w - t, h, r, r, paint)
         if (tail) c.drawPath(Path().apply {
             moveTo(w - t, h - 16 * d)
@@ -143,6 +158,11 @@ class Icon(context: Context, private val kind: String, var color: Int) : View(co
         c.scale(u, u)
         p.color = color; p.strokeWidth = 2.4f
         when (kind) {
+            "clock" -> {
+                p.style = Paint.Style.FILL; c.drawCircle(22f, 22f, 20f, p)
+                p.style = Paint.Style.STROKE; p.color = Color.WHITE; p.strokeWidth = 4f
+                c.drawLine(22f, 11f, 22f, 22f, p); c.drawLine(22f, 22f, 30f, 25f, p)
+            }
             "back" -> c.drawPath(Path().apply { moveTo(25f, 13f); lineTo(16f, 22f); lineTo(25f, 31f) }, p)
             "up" -> c.drawPath(Path().apply { moveTo(22f, 32f); lineTo(22f, 13f); moveTo(14f, 20f); lineTo(22f, 12f); lineTo(30f, 20f) }, p)
             "filter" -> { c.drawLine(12f, 15f, 32f, 15f, p); c.drawLine(15f, 22f, 29f, 22f, p); c.drawLine(19f, 29f, 25f, 29f, p) }
@@ -310,7 +330,7 @@ class Glass(context: Context, private val source: View, private val dark: Boolea
             r.translate((a[0] - b[0]).toFloat(), (a[1] - b[1]).toFloat())
             source.draw(r)
             node.endRecording()
-            val radius = if (fade == 0) 8 * d else 14 * d
+            val radius = if (fade != 0) 14 * d else if (clear) 4 * d else 8 * d
             node.setRenderEffect(RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP))
             c.drawRenderNode(node)
         }
@@ -678,6 +698,8 @@ class MainActivity : Activity() {
     private var list: LinearLayout? = null
     private var scroll: ScrollView? = null
     private var badge: TextView? = null
+    private var filterBadge: TextView? = null
+    private var scheduler: ((Later?) -> Unit)? = null
     private var field: EditText? = null
     private val glasses = ArrayList<Glass>()
     private val people = HashMap<String, Who>()
@@ -704,6 +726,7 @@ class MainActivity : Activity() {
         if (!dark) window.decorView.systemUiVisibility =
             View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         chat = b?.getString("chat")
+        Later.scheduleAll(this)
         if (b == null) read(intent)
         val roles = getSystemService(RoleManager::class.java)
         if (!roles.isRoleHeld(RoleManager.ROLE_SMS))
@@ -761,8 +784,20 @@ class MainActivity : Activity() {
             val scale = minOf(1f, 480f / minOf(w, h))
             decoder.setTargetSize((w * scale).toInt(), (h * scale).toInt())
             decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
-        }.also { pictures[uri] = it }
+        }.let { circle(it) }.also { pictures[uri] = it }
     } catch (e: Exception) { null }
+
+    private fun circle(src: Bitmap): Bitmap {
+        val side = minOf(src.width, src.height)
+        val out = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+            shader = BitmapShader(src, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+                setLocalMatrix(Matrix().apply { setTranslate(-(src.width - side) / 2f, -(src.height - side) / 2f) })
+            }
+        }
+        Canvas(out).drawCircle(side / 2f, side / 2f, side / 2f, paint)
+        return out
+    }
 
     private fun avatar(a: String, size: Int): View {
         val w = who(a)
@@ -782,6 +817,20 @@ class MainActivity : Activity() {
     private fun service(a: String) = if (who(a).name != a) "iMessage" else "Número Desconocido"
 
     private fun format(d: Long, p: String) = SimpleDateFormat(p, es).format(Date(d))
+    private fun stamp(d: Long): CharSequence {
+        val now = System.currentTimeMillis()
+        val date = when {
+            DateUtils.isToday(d) -> "Hoy"
+            DateUtils.isToday(d + DateUtils.DAY_IN_MILLIS) -> "Ayer"
+            now - d < 6 * DateUtils.DAY_IN_MILLIS -> format(d, "EEEE").replaceFirstChar { it.uppercase() }
+            format(d, "yyyy") == format(now, "yyyy") -> format(d, "EEE, d MMM").replaceFirstChar { it.uppercase() }
+            else -> format(d, "d MMM yyyy")
+        }
+        return SpannableStringBuilder("$date a las ${format(d, "h:mm a")}").apply {
+            setSpan(StyleSpan(Typeface.BOLD), 0, date.length, 0)
+        }
+    }
+
     private fun day(d: Long): String {
         val now = System.currentTimeMillis()
         return when {
@@ -794,6 +843,7 @@ class MainActivity : Activity() {
 
     private fun show() {
         closeProfile()
+        scheduler = null
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, dp(8)) }
         scroll = ScrollView(this).apply { addView(list); isVerticalScrollBarEnabled = false }
         val to = chat
@@ -836,6 +886,19 @@ class MainActivity : Activity() {
         if (onlyUnread) filter.addView(View(this).apply { background = round(blue) }, FrameLayout.LayoutParams(dp(44), dp(44)))
         filter.addView(Icon(this, "filter", if (onlyUnread) Color.WHITE else fg), FrameLayout.LayoutParams(dp(44), dp(44)))
         if (!editing) head.addView(filter, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.END).apply { rightMargin = dp(16) })
+        filterBadge = null
+        if (!editing && folder == 0) {
+            head.clipChildren = false
+            filterBadge = bold("", 12f).apply {
+                setTextColor(if (dark) Color.rgb(99, 99, 102) else Color.WHITE)
+                background = round(if (dark) Color.rgb(246, 244, 238) else Color.rgb(72, 72, 74))
+                gravity = Gravity.CENTER; includeFontPadding = false; elevation = dp(10).toFloat()
+                minWidth = dp(20); setPadding(dp(5), 0, dp(5), 0); visibility = View.GONE
+            }
+            head.addView(filterBadge, FrameLayout.LayoutParams(-2, dp(20), Gravity.END).apply {
+                rightMargin = dp(12); topMargin = -dp(4)
+            })
+        }
         screen.addView(head, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
 
         val bar = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; clipToPadding = false }
@@ -943,26 +1006,40 @@ class MainActivity : Activity() {
         screen.addView(head, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
 
         val bar = LinearLayout(this).apply { gravity = Gravity.BOTTOM; clipToPadding = false }
-        val plus = glass().apply { setOnClickListener { attachments() } }
-        plus.addView(Icon(this, "plus", fg), FrameLayout.LayoutParams(dp(44), dp(44)))
-        bar.addView(plus, LinearLayout.LayoutParams(dp(44), dp(44)).apply { rightMargin = dp(12) })
-        val pill = glass()
+        val plus = glass().apply { clear = true; setOnClickListener { attachments() } }
+        plus.addView(Icon(this, "plus", fg), FrameLayout.LayoutParams(dp(40), dp(40)))
+        bar.addView(plus, LinearLayout.LayoutParams(dp(40), dp(40)).apply { rightMargin = dp(12); bottomMargin = dp(2) })
+        val pill = glass().apply { clear = true }
+        val faint = if (dark) Color.argb(150, 235, 235, 245) else dim
         val input = EditText(this).apply {
-            hint = service(to); setText(draft); textSize = 17f; setTextColor(fg); setHintTextColor(dim)
+            hint = service(to); setText(draft); textSize = 17f; setTextColor(fg); setHintTextColor(faint)
             background = null; minHeight = dp(44); gravity = Gravity.CENTER_VERTICAL; setPadding(dp(18), dp(9), dp(48), dp(9))
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
                 android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
         }
-        val wave = Icon(this, "wave", dim).apply { setOnClickListener {
+        val wave = Icon(this, "wave", faint).apply { setOnClickListener {
             try {
                 startActivityForResult(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                     .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM), 3)
             } catch (e: Exception) { Toast.makeText(this@MainActivity, "No hay dictado disponible", Toast.LENGTH_SHORT).show() }
         } }
         var clearPreview: () -> Unit = {}
+        var laterAt: Long? = null
+        var laterId: Long? = null
+        var closeLater: () -> Unit = {}
         val up = button("up", Color.WHITE, blue) {
             val t = joined(input.text.toString(), linked)
-            if (t.isNotBlank()) { send(this, to, t); clearPreview(); input.setText(""); draft = ""; fill() }
+            val at = laterAt
+            if (t.isNotBlank()) {
+                if (at == null) send(this, to, t) else {
+                    if (at <= System.currentTimeMillis()) {
+                        Toast.makeText(this, "Elige una hora futura", Toast.LENGTH_SHORT).show(); return@button
+                    }
+                    laterId?.let { Later.remove(this, it) }
+                    Later.add(this, to, t, at)
+                }
+                clearPreview(); input.setText(""); draft = ""; closeLater(); fill()
+            }
         }
         fun toggle() {
             val empty = input.text.isBlank() && linked == null
@@ -977,6 +1054,20 @@ class MainActivity : Activity() {
         toggle()
         field = input
         val stack = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        // Cabecera punteada con la hora programada
+        val chip = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL; visibility = View.GONE; setPadding(dp(12), 0, dp(4), 0)
+            background = GradientDrawable().apply {
+                cornerRadius = dp(18).toFloat(); setColor(Color.argb(20, 10, 132, 255))
+                setStroke(dp(1), blue, dp(5).toFloat(), dp(4).toFloat())
+            }
+        }
+        val chipText = label("", 15f, blue)
+        chip.addView(Icon(this, "clock", blue), LinearLayout.LayoutParams(dp(18), dp(18)).apply { rightMargin = dp(6) })
+        chip.addView(chipText, LinearLayout.LayoutParams(0, -2, 1f))
+        val chipClose = Icon(this, "x", blue)
+        chip.addView(chipClose, LinearLayout.LayoutParams(dp(34), dp(34)))
+        stack.addView(chip, LinearLayout.LayoutParams(-1, dp(34)).apply { leftMargin = dp(8); rightMargin = dp(8); topMargin = dp(8) })
         clearPreview = composerPreview(stack, input, linked) { linked = it; toggle() }
         val line = FrameLayout(this)
         line.addView(input, FrameLayout.LayoutParams(-1, -2))
@@ -1008,14 +1099,80 @@ class MainActivity : Activity() {
                 open(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Compartir"))
             }, LinearLayout.LayoutParams(dp(48), dp(48)))
         }
-        screen.addView(bar, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+        val dock = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipToPadding = false }
+        dock.addView(bar, LinearLayout.LayoutParams(-1, -2))
+
+        // Ruedas de fecha y hora
+        val panel = Glass(this, content, dark, 0, 32).also { glasses.add(it); it.visibility = View.GONE }
+        panel.addView(View(this).apply {
+            background = round(if (dark) Color.argb(40, 255, 255, 255) else Color.argb(18, 0, 0, 0))
+        }, FrameLayout.LayoutParams(-1, dp(36), Gravity.CENTER_VERTICAL).apply { leftMargin = dp(10); rightMargin = dp(10) })
+        val dayWheel = Wheel(this, (0..365).map { dayName(addDays(it)) }, false, fg, dim, Paint.Align.RIGHT)
+        val hourWheel = Wheel(this, (1..12).map { "$it" }, true, fg, dim, Paint.Align.CENTER)
+        val minuteWheel = Wheel(this, (0..59).map { "%02d".format(it) }, true, fg, dim, Paint.Align.CENTER)
+        val halfWheel = Wheel(this, listOf("am", "pm"), false, fg, dim, Paint.Align.CENTER)
+        val wheels = LinearLayout(this).apply { setPadding(dp(18), 0, dp(12), 0) }
+        listOf(dayWheel to 2.4f, hourWheel to 1f, minuteWheel to 1f, halfWheel to 1.1f).forEach { (w, weight) ->
+            wheels.addView(w, LinearLayout.LayoutParams(0, -1, weight))
+        }
+        panel.addView(wheels, FrameLayout.LayoutParams(-1, -1))
+        dock.addView(panel, LinearLayout.LayoutParams(-1, dp(216)).apply {
+            leftMargin = dp(16); rightMargin = dp(16); bottomMargin = dp(10)
+        })
+        screen.addView(dock, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+
+        fun setWheels(at: Long) {
+            val c = java.util.Calendar.getInstance().apply { timeInMillis = at }
+            val days = (0..365).firstOrNull { DateUtils.isToday(at - addDays(it) + System.currentTimeMillis()) } ?: 0
+            dayWheel.select(days)
+            hourWheel.select((c.get(java.util.Calendar.HOUR) + 11) % 12)
+            minuteWheel.select(c.get(java.util.Calendar.MINUTE))
+            halfWheel.select(c.get(java.util.Calendar.AM_PM))
+        }
+        fun showTime(at: Long) { laterAt = at; chipText.text = "${pretty(at)}  ›" }
+        fun picked() {
+            var at = java.util.Calendar.getInstance().apply {
+                timeInMillis = addDays(dayWheel.index)
+                set(java.util.Calendar.HOUR_OF_DAY, (hourWheel.index + 1) % 12 + 12 * halfWheel.index)
+                set(java.util.Calendar.MINUTE, minuteWheel.index)
+                set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+            }.timeInMillis
+            // No se puede programar en el pasado
+            if (at <= System.currentTimeMillis()) {
+                at = (System.currentTimeMillis() / 60000 + 1) * 60000
+                setWheels(at)
+            }
+            showTime(at)
+        }
+        listOf(dayWheel, hourWheel, minuteWheel, halfWheel).forEach { it.changed = { picked() } }
+        fun openWheels() {
+            getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+                .hideSoftInputFromWindow(input.windowToken, 0)
+            panel.visibility = View.VISIBLE
+        }
+        closeLater = { laterAt = null; laterId = null; chip.visibility = View.GONE; panel.visibility = View.GONE }
+        chip.setOnClickListener { openWheels() }
+        chipClose.setOnClickListener {
+            if (laterId != null) { input.setText(""); draft = "" }
+            closeLater()
+        }
+        input.setOnClickListener { panel.visibility = View.GONE }
+        scheduler = { item ->
+            laterId = item?.id
+            if (item != null) { input.setText(item.text); input.setSelection(input.length()) }
+            val at = item?.at ?: java.util.Calendar.getInstance().apply {
+                add(java.util.Calendar.HOUR_OF_DAY, 1)
+                set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+            }.timeInMillis
+            setWheels(at); showTime(at); chip.visibility = View.VISIBLE; openWheels()
+        }
 
         var top = 0
-        fun pad() { content.setPadding(0, top + dp(116), 0, bar.height + dp(4)) }
-        bar.addOnLayoutChangeListener { _, _, t, _, b, _, oldT, _, oldB ->
-            if (b - t != oldB - oldT) bar.post {
+        fun pad() { content.setPadding(0, top + dp(116), 0, dock.height + dp(4)) }
+        dock.addOnLayoutChangeListener { _, _, t, _, b, _, oldT, _, oldB ->
+            if (b - t != oldB - oldT) dock.post {
                 pad()
-                bottomFade.layoutParams = bottomFade.layoutParams.apply { height = bar.height }
+                bottomFade.layoutParams = bottomFade.layoutParams.apply { height = dock.height }
                 scroll?.post { if (jump == 0L) scroll?.fullScroll(View.FOCUS_DOWN); input.requestFocus() }
             }
         }
@@ -1023,7 +1180,7 @@ class MainActivity : Activity() {
         content.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> scroll?.post { redraw() } }
         setContentView(screen)
         insets(screen) { t, b ->
-            top = t; head.setPadding(0, t + dp(8), 0, 0); bar.setPadding(dp(16), dp(8), dp(16), b + dp(10))
+            top = t; head.setPadding(0, t + dp(8), 0, 0); bar.setPadding(dp(16), dp(8), dp(16), dp(10)); dock.setPadding(0, 0, 0, b)
             input.maxHeight = maxOf(dp(88), resources.displayMetrics.heightPixels - t - b - dp(140))
             topFade.layoutParams = topFade.layoutParams.apply { height = t + dp(86) }
             pad()
@@ -1042,9 +1199,9 @@ class MainActivity : Activity() {
             setTextColor(if (dark) Color.rgb(99, 99, 102) else Color.WHITE)
             background = round(if (dark) Color.rgb(246, 244, 238) else Color.rgb(72, 72, 74))
             gravity = Gravity.CENTER; includeFontPadding = false
-            minWidth = dp(34); setPadding(dp(8), 0, dp(8), 0); visibility = View.GONE
+            textSize = 13f; minWidth = dp(20); setPadding(dp(6), 0, dp(6), 0); visibility = View.GONE
         }
-        row.addView(badge, LinearLayout.LayoutParams(-2, dp(24)).apply { rightMargin = dp(12) })
+        row.addView(badge, LinearLayout.LayoutParams(-2, dp(20)))
         back.layoutTransition = LayoutTransition()
         back.addView(row, FrameLayout.LayoutParams(-2, -1))
         frame.addView(back, at(-2, Gravity.START or Gravity.TOP, 6, 16))
@@ -1205,6 +1362,26 @@ class MainActivity : Activity() {
         try { startActivity(i) } catch (e: Exception) { Toast.makeText(this, "No hay app para esto", Toast.LENGTH_SHORT).show() }
     }
 
+    private fun strongColor(picture: Bitmap): Int {
+        val small = Bitmap.createScaledBitmap(picture, 40, 40, true)
+        val pixels = IntArray(1600)
+        small.copy(Bitmap.Config.ARGB_8888, false).getPixels(pixels, 0, 40, 0, 0, 40, 40)
+        val hsv = FloatArray(3)
+        // Agrupa colores parecidos; los vivos pesan más que grises, blancos y negros
+        val best = pixels.groupBy { (Color.red(it) shr 5 shl 6) or (Color.green(it) shr 5 shl 3) or (Color.blue(it) shr 5) }
+            .values.maxByOrNull { group ->
+                Color.colorToHSV(group[0], hsv)
+                group.size * (0.08f + hsv[1] * hsv[2])
+            }!!
+        val r = best.sumOf { Color.red(it) } / best.size
+        val g = best.sumOf { Color.green(it) } / best.size
+        val bl = best.sumOf { Color.blue(it) } / best.size
+        // Se oscurece solo lo necesario para que el texto blanco se lea
+        val light = 0.299f * r + 0.587f * g + 0.114f * bl
+        val k = if (light > 135f) 135f / light else 1f
+        return Color.rgb((r * k).toInt(), (g * k).toInt(), (bl * k).toInt())
+    }
+
     private fun linkCard(url: String, mine: Boolean, tail: Boolean, auto: Boolean,
                          max: Int = (resources.displayMetrics.widthPixels * 0.76f).toInt()): FrameLayout {
         val width = minOf(max, dp(310))
@@ -1250,11 +1427,10 @@ class MainActivity : Activity() {
             val picture = preview.image
             if (picture == null) { media.visibility = View.GONE; return }
             image.setImageBitmap(picture); media.visibility = View.VISIBLE
-            // El color de la tarjeta sale de la imagen, oscurecido
-            val one = Bitmap.createScaledBitmap(picture, 1, 1, true).getPixel(0, 0)
-            val tint = Color.rgb((Color.red(one) * 0.45f).toInt(), (Color.green(one) * 0.45f).toInt(), (Color.blue(one) * 0.45f).toInt())
+            // El color de la tarjeta es el más fuerte de la imagen
+            val tint = strongColor(picture)
             card.background = Bubble(tint, mine, tail, density)
-            title.setTextColor(Color.WHITE); site.setTextColor(Color.rgb(174, 184, 196))
+            title.setTextColor(Color.WHITE); site.setTextColor(Color.argb(190, 255, 255, 255))
         }
         fun start() {
             if (Links.cached(url) == null) media.visibility = View.VISIBLE
@@ -1520,6 +1696,54 @@ class MainActivity : Activity() {
         if (to != null) fillChat(box, to) else if (searching) fillSearch(box) else fillHome(box)
     }
 
+    private fun addDays(n: Int) = java.util.Calendar.getInstance().apply { add(java.util.Calendar.DAY_OF_YEAR, n) }.timeInMillis
+    private fun dayName(d: Long) = if (DateUtils.isToday(d)) "Hoy"
+        else format(d, "EEE d MMM").replace(".", "").replaceFirstChar { it.uppercase() }
+    private fun pretty(d: Long): String {
+        val date = format(d, "EEE d 'de' MMM").replace(".", "")
+        val time = format(d, "h:mm a").replace(Regex("([ap])\\.[\\s\\u00a0\\u202f]*m\\."), "$1m")
+        return "$date, $time"
+    }
+
+    private fun fillLater(box: LinearLayout, to: String) {
+        val items = Later.all(this).filter { key(it.to) == key(to) }.sortedBy { it.at }
+        items.forEachIndexed { i, item ->
+            fun menu() {
+                AlertDialog.Builder(this).setItems(arrayOf("Editar hora o texto", "Enviar ahora", "Eliminar")) { _, which ->
+                    if (which == 0) scheduler?.invoke(item) else {
+                        Later.remove(this, item.id)
+                        if (which == 1) send(this, item.to, item.text)
+                        fill()
+                    }
+                }.show()
+            }
+            if (i == 0 || items[i - 1].at / 60000 != item.at / 60000) {
+                box.addView(label("Enviar más tarde", 12f, dim).apply {
+                    gravity = Gravity.CENTER; setPadding(0, dp(14), 0, 0)
+                })
+                val text = SpannableStringBuilder("${pretty(item.at)}  Editar")
+                val start = text.length - 6
+                text.setSpan(ForegroundColorSpan(blue), start, text.length, 0)
+                text.setSpan(StyleSpan(Typeface.BOLD), start, text.length, 0)
+                box.addView(label("", 12f, dim).apply {
+                    this.text = text; gravity = Gravity.CENTER; setPadding(0, dp(2), 0, dp(8))
+                    setOnClickListener { menu() }
+                })
+            }
+            val tail = i == items.lastIndex || items[i + 1].at / 60000 != item.at / 60000
+            val emoji = item.text.length <= 8 && item.text.none { it.isLetterOrDigit() || it in ".,!?¡¿" }
+            val bubble = label(item.text, if (emoji) 56f else 17f, blue).apply {
+                background = Bubble(blue, true, tail && !emoji, resources.displayMetrics.density, true)
+                setPadding(dp(14), dp(8), dp(20), dp(8))
+                maxWidth = resources.displayMetrics.widthPixels * 3 / 4
+                setOnClickListener { menu() }
+            }
+            box.addView(bubble, LinearLayout.LayoutParams(-2, -2).apply {
+                gravity = Gravity.END; rightMargin = dp(10); topMargin = dp(2); bottomMargin = dp(if (tail) 6 else 0)
+            })
+        }
+    }
+
     // Mensajes sin leer en las demás conversaciones (sin no deseados ni eliminados)
     private fun updateBadge(thread: String) {
         val others = load("type=1 AND thread_id!=?", arrayOf(thread)).count { !it.read && folderOf(it) == 0 }
@@ -1527,6 +1751,13 @@ class MainActivity : Activity() {
             text = if (others > 999) "999+" else others.toString()
             visibility = if (others > 0) View.VISIBLE else View.GONE
             contentDescription = "$others sin leer"
+            // Más cifras: el contador se acerca a la flecha y la cápsula crece
+            val digits = text.length
+            (layoutParams as LinearLayout.LayoutParams).apply {
+                leftMargin = dp(if (digits == 1) -9 else if (digits == 2) -11 else -13)
+                rightMargin = dp(if (digits == 1) 16 else if (digits == 2) 13 else 10)
+            }
+            requestLayout()
         }
     }
 
@@ -1550,6 +1781,12 @@ class MainActivity : Activity() {
             })
         val all = load(null, null)
         val unread = all.filter { !it.read }.map { it.thread }.toSet()
+        // Sin leer que están ocultos en "No deseados"
+        val hidden = all.count { !it.read && folderOf(it) == 1 }
+        filterBadge?.apply {
+            text = if (hidden > 999) "999+" else hidden.toString()
+            visibility = if (hidden > 0) View.VISIBLE else View.GONE
+        }
         val talks = all.distinctBy { it.thread }.filter { folderOf(it) == folder && (!onlyUnread || it.thread in unread) }
         val pinned = if (folder == 0) talks.filter { key(it.address) in pins } else emptyList()
 
@@ -1994,10 +2231,12 @@ class MainActivity : Activity() {
         }
 
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(10), 0, dp(10)) }
-        fun option(icon: String, text: String, note: String) {
+        fun option(icon: String, text: String, note: String, run: (() -> Unit)? = null) {
             val row = LinearLayout(this).apply {
                 gravity = Gravity.CENTER_VERTICAL; setPadding(dp(34), 0, dp(20), 0)
-                setOnClickListener { close { Toast.makeText(this@MainActivity, note, Toast.LENGTH_SHORT).show() } }
+                setOnClickListener { close {
+                    if (run != null) run() else Toast.makeText(this@MainActivity, note, Toast.LENGTH_SHORT).show()
+                } }
             }
             row.addView(AppIcon(this, icon), LinearLayout.LayoutParams(dp(38), dp(38)))
             row.addView(label(text, 22f).apply { setPadding(dp(26), 0, 0, 0) })
@@ -2013,7 +2252,8 @@ class MainActivity : Activity() {
         option("touch", "Digital Touch", soon)
         option("memoji", "Memoji", soon)
         option("sticker", "Stickers", soon)
-        option("later", "Enviar después", soon)
+        val open = scheduler?.takeIf { behind == null }
+        option("later", "Enviar más tarde", soon, open?.let { o -> { o(null) } })
         panel.addView(ScrollView(this).apply { addView(col); isVerticalScrollBarEnabled = false },
             FrameLayout.LayoutParams(-1, -1))
 
@@ -2441,7 +2681,8 @@ class MainActivity : Activity() {
             val prev = msgs.getOrNull(i - 1)
             val next = msgs.getOrNull(i + 1)
             if (prev == null || m.date - prev.date > hour)
-                box.addView(label("${day(m.date)} ${format(m.date, "h:mm a")}", 12f, dim).apply {
+                box.addView(label("", 13f).apply {
+                    text = stamp(m.date)
                     gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(6))
                 })
             val tail = next == null || next.date - m.date > hour || (next.type != Sms.MESSAGE_TYPE_INBOX) != mine
@@ -2517,14 +2758,142 @@ class MainActivity : Activity() {
             })
         }
         if (prefs(this).getBoolean("mute_" + key(to), false)) {
-            val purple = Color.rgb(125, 122, 255)
+            val tone = if (dark) Color.argb(215, 255, 255, 255) else dim
             val note = LinearLayout(this).apply { gravity = Gravity.CENTER; setPadding(dp(16), dp(16), dp(16), dp(10)) }
-            note.addView(Icon(this, "moon", purple), LinearLayout.LayoutParams(dp(20), dp(20)).apply { rightMargin = dp(4) })
-            note.addView(label("${who(to).name} tiene las notificaciones silenciadas", 13f, purple))
+            note.addView(Icon(this, "moon", tone), LinearLayout.LayoutParams(dp(20), dp(20)).apply { rightMargin = dp(4) })
+            note.addView(label("${who(to).name} tiene las notificaciones silenciadas", 13f, tone))
             box.addView(note)
         }
+        fillLater(box, to)
         markRead(thread, to)
         updateBadge(thread)
         if (jump == 0L) scroll?.post { scroll?.fullScroll(View.FOCUS_DOWN) }
+    }
+}
+
+data class Later(val id: Long, val to: String, val text: String, val at: Long) {
+    companion object {
+        fun all(c: Context): List<Later> = try {
+            val a = org.json.JSONArray(prefs(c).getString("later", "[]"))
+            (0 until a.length()).map { a.getJSONObject(it) }
+                .map { Later(it.getLong("id"), it.getString("to"), it.getString("text"), it.getLong("at")) }
+        } catch (e: Exception) { emptyList() }
+
+        private fun save(c: Context, items: List<Later>) {
+            val a = org.json.JSONArray()
+            items.forEach { a.put(org.json.JSONObject().put("id", it.id).put("to", it.to).put("text", it.text).put("at", it.at)) }
+            prefs(c).edit().putString("later", a.toString()).commit()
+        }
+
+        private fun pending(c: Context, id: Long) = PendingIntent.getBroadcast(c, 0,
+            Intent(c, LaterReceiver::class.java).setData(Uri.parse("later:$id")),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+
+        private fun schedule(c: Context, item: Later) {
+            val alarms = c.getSystemService(AlarmManager::class.java)
+            if (Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms())
+                alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, item.at, pending(c, item.id))
+            else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, item.at, pending(c, item.id))
+        }
+
+        fun scheduleAll(c: Context) = all(c).forEach { schedule(c, it) }
+
+        fun add(c: Context, to: String, text: String, at: Long) {
+            val item = Later(System.currentTimeMillis(), to, text, at)
+            save(c, all(c) + item); schedule(c, item)
+        }
+
+        fun remove(c: Context, id: Long) {
+            c.getSystemService(AlarmManager::class.java).cancel(pending(c, id))
+            save(c, all(c).filter { it.id != id })
+        }
+    }
+}
+
+// Envía el mensaje programado; tras reiniciar o actualizar vuelve a poner las alarmas
+class LaterReceiver : BroadcastReceiver() {
+    override fun onReceive(c: Context, i: Intent) {
+        val id = i.data?.schemeSpecificPart?.toLongOrNull()
+        if (id == null) { Later.scheduleAll(c); return }
+        val item = Later.all(c).firstOrNull { it.id == id } ?: return
+        Later.remove(c, id)
+        send(c, item.to, item.text)
+    }
+}
+
+// Rueda giratoria para elegir fecha y hora
+class Wheel(context: Context, private val items: List<String>, private val loop: Boolean,
+    private val on: Int, private val off: Int, private val align: Paint.Align) : View(context) {
+    var changed: () -> Unit = {}
+    private val d = resources.displayMetrics.density
+    private val step = 34 * d
+    private var pos = 0f
+    private var last = 0f
+    private var downY = 0f
+    private var tracker: VelocityTracker? = null
+    private var anim: android.animation.ValueAnimator? = null
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 21 * d; textAlign = align }
+
+    val index get() = Math.floorMod(Math.round(pos), items.size)
+    fun select(i: Int) { anim?.cancel(); pos = i.toFloat(); invalidate() }
+
+    override fun onDraw(c: Canvas) {
+        val cy = height / 2f
+        val radius = height / 2f - 4 * d
+        val x = when (align) { Paint.Align.RIGHT -> width - 8 * d; else -> width / 2f }
+        val middle = Math.round(pos)
+        for (i in middle - 7..middle + 7) {
+            if (!loop && (i < 0 || i >= items.size)) continue
+            val k = i - pos
+            val angle = k * step / radius
+            if (Math.abs(angle) > 1.45f) continue
+            val y = cy + radius * Math.sin(angle.toDouble()).toFloat()
+            val flat = Math.cos(angle.toDouble()).toFloat()
+            paint.color = if (Math.abs(k) < 0.5f) on else off
+            paint.alpha = (255 * flat).toInt()
+            c.save(); c.scale(1f, flat, x, y)
+            c.drawText(items[Math.floorMod(i, items.size)], x, y - (paint.ascent() + paint.descent()) / 2, paint)
+            c.restore()
+        }
+    }
+
+    private fun limit(p: Float) = if (loop) p else p.coerceIn(0f, items.size - 1f)
+
+    private fun spin(target: Float) {
+        anim?.cancel()
+        anim = android.animation.ValueAnimator.ofFloat(pos, target).apply {
+            duration = (250 + Math.abs(target - pos) * 25).toLong().coerceAtMost(900)
+            interpolator = android.view.animation.DecelerateInterpolator(2f)
+            addUpdateListener { pos = it.animatedValue as Float; invalidate() }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                private var cancelled = false
+                override fun onAnimationCancel(a: android.animation.Animator) { cancelled = true }
+                override fun onAnimationEnd(a: android.animation.Animator) { if (!cancelled) changed() }
+            })
+            start()
+        }
+    }
+
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                parent.requestDisallowInterceptTouchEvent(true)
+                anim?.cancel(); last = e.y; downY = e.y
+                tracker = VelocityTracker.obtain().apply { addMovement(e) }
+            }
+            MotionEvent.ACTION_MOVE -> {
+                tracker?.addMovement(e)
+                pos = limit(pos - (e.y - last) / step); last = e.y; invalidate()
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                tracker?.computeCurrentVelocity(1000)
+                val speed = tracker?.yVelocity ?: 0f
+                tracker?.recycle(); tracker = null
+                val tap = Math.abs(e.y - downY) < 6 * d
+                val move = if (tap) (e.y - height / 2f) / step else -speed * 0.18f / step
+                spin(limit(Math.round(pos + move).toFloat()))
+            }
+        }
+        return true
     }
 }
