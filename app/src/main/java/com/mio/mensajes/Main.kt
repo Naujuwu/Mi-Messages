@@ -285,6 +285,7 @@ class Glass(context: Context, private val source: View, private val dark: Boolea
     private val d = resources.displayMetrics.density
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val node = if (Build.VERSION.SDK_INT >= 31) RenderNode("glass") else null
+    var clear = false // cristal transparente estilo iOS 27
     init {
         setWillNotDraw(false); elevation = if (fade == 0) 6 * d else 0f
         outlineProvider = object : ViewOutlineProvider() {
@@ -316,6 +317,7 @@ class Glass(context: Context, private val source: View, private val dark: Boolea
         paint.style = Paint.Style.FILL
         paint.color = if (dark) Color.argb(if (blur) 160 else 240, 40, 40, 43)
             else Color.argb(if (blur) 175 else 240, 250, 250, 250)
+        if (clear && blur) paint.color = if (dark) Color.argb(75, 92, 92, 98) else Color.argb(95, 255, 255, 255)
         if (fade != 0) paint.color = Color.argb(if (blur) 90 else 200, if (dark) 0 else 255, if (dark) 0 else 255, if (dark) 0 else 255)
         c.drawPaint(paint)
         if (fade != 0) {
@@ -330,7 +332,14 @@ class Glass(context: Context, private val source: View, private val dark: Boolea
         if (fade != 0) return
         paint.style = Paint.Style.STROKE; paint.strokeWidth = d
         paint.color = Color.argb(if (dark) 55 else 200, 255, 255, 255)
+        if (clear) {
+            val hi = Color.argb(if (dark) 120 else 230, 255, 255, 255)
+            val lo = if (dark) Color.argb(30, 255, 255, 255) else Color.argb(35, 0, 0, 0)
+            paint.shader = LinearGradient(0f, 0f, w, h, intArrayOf(hi, lo, hi), null, Shader.TileMode.CLAMP)
+            paint.color = Color.WHITE
+        }
         c.drawRoundRect(d / 2, d / 2, w - d / 2, h - d / 2, rad, rad, paint)
+        paint.shader = null
     }
 }
 
@@ -709,10 +718,12 @@ class MainActivity : Activity() {
     }
     private fun ask() = requestPermissions(arrayOf("android.permission.READ_SMS", "android.permission.SEND_SMS",
         "android.permission.RECEIVE_SMS", "android.permission.READ_CONTACTS", "android.permission.POST_NOTIFICATIONS"), 2)
-    override fun onRequestPermissionsResult(r: Int, p: Array<out String>, g: IntArray) { people.clear(); watch(); fill() }
+    override fun onRequestPermissionsResult(r: Int, p: Array<out String>, g: IntArray) { people.clear(); pictures.clear(); watch(); fill() }
     private fun watch() {
         contentResolver.unregisterContentObserver(observer)
-        try { contentResolver.registerContentObserver(Uri.parse("content://mms-sms/"), true, observer) } catch (_: Exception) {}
+        listOf("content://mms-sms/", "content://sms/").forEach {
+            try { contentResolver.registerContentObserver(Uri.parse(it), true, observer) } catch (_: Exception) {}
+        }
     }
     override fun onResume() { super.onResume(); watch(); fill() }
     override fun onPause() { super.onPause(); contentResolver.unregisterContentObserver(observer) }
@@ -737,16 +748,28 @@ class MainActivity : Activity() {
     private fun who(a: String) = people.getOrPut(a) {
         try {
             contentResolver.query(Uri.withAppendedPath(PhoneLookup.CONTENT_FILTER_URI, Uri.encode(a)),
-                arrayOf(PhoneLookup.DISPLAY_NAME, PhoneLookup.PHOTO_THUMBNAIL_URI), null, null, null)
+                arrayOf(PhoneLookup.DISPLAY_NAME, PhoneLookup.PHOTO_URI), null, null, null)
                 ?.use { if (it.moveToFirst()) Who(it.getString(0) ?: a, it.getString(1)) else null } ?: Who(a, null)
         } catch (e: Exception) { Who(a, null) }
     }
 
+    private val pictures = HashMap<String, android.graphics.Bitmap>()
+    private fun picture(uri: String): android.graphics.Bitmap? = pictures[uri] ?: try {
+        val source = android.graphics.ImageDecoder.createSource(contentResolver, Uri.parse(uri))
+        android.graphics.ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+            val w = info.size.width; val h = info.size.height
+            val scale = minOf(1f, 480f / minOf(w, h))
+            decoder.setTargetSize((w * scale).toInt(), (h * scale).toInt())
+            decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+        }.also { pictures[uri] = it }
+    } catch (e: Exception) { null }
+
     private fun avatar(a: String, size: Int): View {
         val w = who(a)
         val circle = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.rgb(142, 146, 160)) }
-        if (w.photo != null) return ImageView(this).apply {
-            setImageURI(Uri.parse(w.photo)); scaleType = ImageView.ScaleType.CENTER_CROP
+        val bitmap = w.photo?.let { picture(it) }
+        if (bitmap != null) return ImageView(this).apply {
+            setImageBitmap(bitmap); scaleType = ImageView.ScaleType.CENTER_CROP
             background = circle; clipToOutline = true
         }
         val initials = w.name.split(" ").filter { it.firstOrNull()?.isLetter() == true }.take(2)
@@ -1012,14 +1035,16 @@ class MainActivity : Activity() {
         fun at(w: Int, gravity: Int, top: Int, side: Int = 0) = FrameLayout.LayoutParams(w, dp(44), gravity).apply {
             topMargin = dp(top); leftMargin = dp(side); rightMargin = dp(side)
         }
-        val back = glass().apply { setOnClickListener { onBackPressed() } }
+        val back = glass().apply { clear = true; setOnClickListener { onBackPressed() } }
         val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; layoutTransition = LayoutTransition() }
         row.addView(Icon(this, "back", fg), LinearLayout.LayoutParams(dp(44), dp(44)))
         badge = bold("", 15f).apply {
-            setTextColor(Color.WHITE); gravity = Gravity.CENTER; background = round(blue)
-            minWidth = dp(26); setPadding(dp(7), 0, dp(7), 0); visibility = View.GONE
+            setTextColor(if (dark) Color.rgb(99, 99, 102) else Color.WHITE)
+            background = round(if (dark) Color.rgb(246, 244, 238) else Color.rgb(72, 72, 74))
+            gravity = Gravity.CENTER; includeFontPadding = false
+            minWidth = dp(34); setPadding(dp(8), 0, dp(8), 0); visibility = View.GONE
         }
-        row.addView(badge, LinearLayout.LayoutParams(-2, dp(26)).apply { rightMargin = dp(10) })
+        row.addView(badge, LinearLayout.LayoutParams(-2, dp(24)).apply { rightMargin = dp(12) })
         back.layoutTransition = LayoutTransition()
         back.addView(row, FrameLayout.LayoutParams(-2, -1))
         frame.addView(back, at(-2, Gravity.START or Gravity.TOP, 6, 16))
@@ -1456,7 +1481,9 @@ class MainActivity : Activity() {
                 val address = it.getString(1) ?: ""
                 val date = it.getLong(3)
                 val type = it.getInt(4)
-                val read = type != Sms.MESSAGE_TYPE_INBOX || it.getInt(5) == 1 || date <= saved.getLong("seen_" + key(address), 0L)
+                val forced = date == saved.getLong("unread_" + key(address), -1L)
+                val read = type != Sms.MESSAGE_TYPE_INBOX ||
+                    (!forced && (it.getInt(5) == 1 || date <= saved.getLong("seen_" + key(address), 0L)))
                 out.add(Msg(it.getLong(0), address, it.getString(2) ?: "", date, type, read))
             }
         }
@@ -1468,7 +1495,7 @@ class MainActivity : Activity() {
         val pending = load(null, null).filter { !it.read && ("${it.thread}" == thread || key(it.address) == k) }
         val edit = prefs(this).edit()
         pending.groupBy { key(it.address) }.forEach { (number, msgs) -> edit.putLong("seen_$number", msgs.maxOf { it.date }) }
-        edit.apply()
+        edit.remove("unread_$k").apply()
         val value = ContentValues().apply { put(Sms.READ, 1); put(Sms.SEEN, 1) }
         (pending.map { "${it.thread}" } + thread).distinct().forEach {
             try { contentResolver.update(Sms.CONTENT_URI, value, "thread_id=? AND read=0", arrayOf(it)) } catch (_: Exception) {}
@@ -1478,9 +1505,12 @@ class MainActivity : Activity() {
     }
 
     private fun markUnread(m: Msg, date: Long) {
-        prefs(this).edit().putLong("seen_" + key(m.address), date - 1).apply()
-        contentResolver.update(Sms.CONTENT_URI, ContentValues().apply { put(Sms.READ, 0) },
-            "thread_id=? AND date=?", arrayOf("${m.thread}", "$date"))
+        val k = key(m.address)
+        prefs(this).edit().putLong("seen_$k", date - 1).putLong("unread_$k", date).apply()
+        try {
+            contentResolver.update(Sms.CONTENT_URI, ContentValues().apply { put(Sms.READ, 0) },
+                "thread_id=? AND date=?", arrayOf("${m.thread}", "$date"))
+        } catch (_: Exception) {}
     }
 
     private fun fill() {
@@ -1488,6 +1518,16 @@ class MainActivity : Activity() {
         box.removeAllViews()
         val to = chat
         if (to != null) fillChat(box, to) else if (searching) fillSearch(box) else fillHome(box)
+    }
+
+    // Mensajes sin leer en las demás conversaciones (sin no deseados ni eliminados)
+    private fun updateBadge(thread: String) {
+        val others = load("type=1 AND thread_id!=?", arrayOf(thread)).count { !it.read && folderOf(it) == 0 }
+        badge?.apply {
+            text = if (others > 999) "999+" else others.toString()
+            visibility = if (others > 0) View.VISIBLE else View.GONE
+            contentDescription = "$others sin leer"
+        }
     }
 
     private fun folderName() = listOf("Mensajes", "No deseados", "Eliminados")[folder]
@@ -1627,7 +1667,7 @@ class MainActivity : Activity() {
         if (unread || incoming != null)
             add(view.leading, if (unread) "bubblefill" else "unread", blue, 52, 52,
                 if (unread) "Marcar como leído" else "Marcar como no leído") {
-                if (unread) markRead("${m.thread}", m.address) else markUnread(m, incoming!!.date)
+                if (unread) markRead("${m.thread}", m.address) else markUnread(incoming!!, incoming.date)
             }
         val muted = prefs(this).getBoolean("mute_$k", false)
         add(view.trailing, if (muted) "bellon" else "bellfill", Color.rgb(97, 85, 245), 54, 45,
@@ -1835,7 +1875,7 @@ class MainActivity : Activity() {
             val muted = prefs(this).getBoolean("mute_$k", false)
             item("pin", if (k in marked(this, "pins")) "Dejar de fijar" else "Fijar", fg) { pin(m); show() }
             if (unread || incoming != null) item("unread", if (unread) "Marcar como leído" else "Marcar como no leído", fg) {
-                if (unread) markRead("${m.thread}", m.address) else markUnread(m, incoming!!.date)
+                if (unread) markRead("${m.thread}", m.address) else markUnread(incoming!!, incoming.date)
                 show()
             }
             item("belloff", if (muted) "Mostrar alertas" else "Ocultar alertas", fg) {
@@ -2484,8 +2524,7 @@ class MainActivity : Activity() {
             box.addView(note)
         }
         markRead(thread, to)
-        val others = load("type=1 AND thread_id!=?", arrayOf(thread)).count { !it.read && folderOf(it) == 0 }
-        badge?.apply { text = others.toString(); visibility = if (others > 0) View.VISIBLE else View.GONE }
+        updateBadge(thread)
         if (jump == 0L) scroll?.post { scroll?.fullScroll(View.FOCUS_DOWN) }
     }
 }
