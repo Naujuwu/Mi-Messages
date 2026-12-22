@@ -700,6 +700,13 @@ class MainActivity : Activity() {
     private var badge: TextView? = null
     private var filterBadge: TextView? = null
     private var scheduler: ((Later?) -> Unit)? = null
+    private var seenThread: String? = null
+    private var seenLast = 0L
+    private var riseAfter = 0L
+    private var riseStart = 0L
+    private var riseShift = 0
+    private var dotsAfter = 0L
+    private var dotsUntil = 0L
     private var field: EditText? = null
     private val glasses = ArrayList<Glass>()
     private val people = HashMap<String, Who>()
@@ -844,6 +851,7 @@ class MainActivity : Activity() {
     private fun show() {
         closeProfile()
         scheduler = null
+        seenThread = null; riseStart = 0L; dotsAfter = 0L
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, dp(8)) }
         scroll = ScrollView(this).apply { addView(list); isVerticalScrollBarEnabled = false }
         val to = chat
@@ -1716,6 +1724,43 @@ class MainActivity : Activity() {
         return "$date, $time"
     }
 
+    // Los mensajes anteriores suben suavemente y el nuevo sale desde la barra de texto
+    private fun rise(box: LinearLayout, first: Int, end: Int, before: Int) {
+        box.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                box.viewTreeObserver.removeOnPreDrawListener(this)
+                val view = scroll ?: return true
+                view.scrollTo(0, maxOf(0, box.height + view.paddingTop + view.paddingBottom - view.height))
+                if (riseShift < 0) riseShift = maxOf(0, view.scrollY - before)
+                val views = (0 until box.childCount).map { box.getChildAt(it) }
+                val curve = android.view.animation.PathInterpolator(0.2f, 0.9f, 0.25f, 1f)
+                val elapsed = SystemClock.uptimeMillis() - riseStart
+                fun step(t: Float) {
+                    val rest = 1f - curve.getInterpolation(t)
+                    views.forEachIndexed { i, child ->
+                        if (i in first until end) {
+                            val right = (child.layoutParams as LinearLayout.LayoutParams).gravity and Gravity.END == Gravity.END
+                            child.pivotX = if (right) child.width.toFloat() else 0f
+                            child.pivotY = child.height.toFloat()
+                            child.translationY = maxOf(riseShift, dp(44)) * rest
+                            child.alpha = minOf(1f, t * 2.5f)
+                            child.scaleX = 1f - 0.12f * rest; child.scaleY = child.scaleX
+                        } else child.translationY = riseShift * rest
+                    }
+                    redraw()
+                }
+                step(minOf(1f, elapsed / 380f))
+                ValueAnimator.ofFloat(0f, 1f).apply {
+                    duration = 380; interpolator = android.view.animation.LinearInterpolator()
+                    addUpdateListener { step(it.animatedValue as Float) }
+                    start()
+                    currentPlayTime = minOf(380L, elapsed)
+                }
+                return true
+            }
+        })
+    }
+
     private fun mutedNote(to: String) = LinearLayout(this).apply {
         val tone = if (dark) Color.argb(215, 255, 255, 255) else dim
         gravity = Gravity.CENTER; setPadding(dp(16), dp(16), dp(16), dp(10))
@@ -2252,14 +2297,14 @@ class MainActivity : Activity() {
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(10), 0, dp(10)) }
         fun option(icon: String, text: String, note: String, run: (() -> Unit)? = null) {
             val row = LinearLayout(this).apply {
-                gravity = Gravity.CENTER_VERTICAL; setPadding(dp(34), 0, dp(20), 0)
+                gravity = Gravity.CENTER_VERTICAL; setPadding(dp(20), 0, dp(12), 0)
                 setOnClickListener { close {
                     if (run != null) run() else Toast.makeText(this@MainActivity, note, Toast.LENGTH_SHORT).show()
                 } }
             }
-            row.addView(AppIcon(this, icon), LinearLayout.LayoutParams(dp(38), dp(38)))
-            row.addView(label(text, 22f).apply { setPadding(dp(26), 0, 0, 0) })
-            col.addView(row, LinearLayout.LayoutParams(-1, dp(56)))
+            row.addView(AppIcon(this, icon), LinearLayout.LayoutParams(dp(34), dp(34)))
+            row.addView(label(text, 19f).apply { setPadding(dp(16), 0, 0, 0); isSingleLine = true })
+            col.addView(row, LinearLayout.LayoutParams(-1, dp(52)))
         }
         val mms = "Llega con MMS (etapa 5)"
         val soon = "Aún no está disponible"
@@ -2276,7 +2321,7 @@ class MainActivity : Activity() {
         panel.addView(ScrollView(this).apply { addView(col); isVerticalScrollBarEnabled = false },
             FrameLayout.LayoutParams(-1, -1))
 
-        shade.addView(panel, FrameLayout.LayoutParams(root.width - dp(32), height,
+        shade.addView(panel, FrameLayout.LayoutParams(minOf(dp(250), root.width - dp(32)), height,
             Gravity.BOTTOM or Gravity.START).apply { leftMargin = dp(16); bottomMargin = navBottom + dp(8) })
         shade.setOnClickListener { close() }
         window.setOnDismissListener { if (popup === window) popup = null }
@@ -2698,7 +2743,18 @@ class MainActivity : Activity() {
 
     private fun fillChat(box: LinearLayout, to: String) {
         val thread = android.provider.Telephony.Threads.getOrCreateThreadId(this, to).toString()
-        val msgs = load("thread_id=?", arrayOf(thread)).asReversed()
+        val loaded = load("thread_id=?", arrayOf(thread)).asReversed()
+        // Puntitos antes de mostrar un mensaje recibido (decorativos: el SMS no avisa cuando escriben)
+        val now = SystemClock.uptimeMillis()
+        val latest = loaded.lastOrNull()
+        if (dotsAfter == 0L && seenThread == thread && latest != null && latest.date > seenLast &&
+            latest.type == Sms.MESSAGE_TYPE_INBOX && picked == null && jump == 0L) {
+            dotsAfter = seenLast; dotsUntil = now + 1600
+            box.postDelayed({ fill() }, 1600)
+        }
+        val typing = dotsAfter != 0L && now < dotsUntil
+        if (!typing) dotsAfter = 0L
+        val msgs = if (typing) loaded.filterNot { it.type == Sms.MESSAGE_TYPE_INBOX && it.date > dotsAfter } else loaded
         val hour = DateUtils.HOUR_IN_MILLIS
         box.addView(label(service(to), 12f, dim).apply {
             gravity = Gravity.CENTER; includeFontPadding = false; setPadding(0, dp(8), 0, 0)
@@ -2707,7 +2763,16 @@ class MainActivity : Activity() {
         secure.addView(Icon(this, "lock", dim), LinearLayout.LayoutParams(dp(16), dp(16)))
         secure.addView(label("Encrypted", 12f, dim).apply { includeFontPadding = false; setPadding(dp(2), 0, 0, 0) })
         box.addView(secure)
+        // ¿Llegó o se envió un mensaje nuevo en este chat?
+        val before = scroll?.scrollY ?: 0
+        val newest = msgs.lastOrNull()?.date ?: 0L
+        val fresh = seenThread == thread && newest > seenLast && picked == null && jump == 0L
+        if (fresh) { riseAfter = seenLast; riseStart = SystemClock.uptimeMillis(); riseShift = -1 }
+        seenThread = thread; seenLast = newest
+        val rising = SystemClock.uptimeMillis() - riseStart < 380
+        var first = -1
         msgs.forEachIndexed { i, m ->
+            if (rising && first < 0 && m.date > riseAfter) first = box.childCount
             val mine = m.type != Sms.MESSAGE_TYPE_INBOX
             val prev = msgs.getOrNull(i - 1)
             val next = msgs.getOrNull(i + 1)
@@ -2783,11 +2848,21 @@ class MainActivity : Activity() {
                 gravity = Gravity.END; setPadding(0, 0, dp(18), 0)
             })
         }
+        if (typing) box.addView(TypingDots(this, if (dark) Color.rgb(38, 38, 41) else soft, dim).apply {
+            if (dotsUntil - now > 1500) {
+                alpha = 0f; scaleX = 0.5f; scaleY = 0.5f; pivotX = 0f; pivotY = dp(40).toFloat()
+                animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(250).start()
+            }
+        }, LinearLayout.LayoutParams(dp(66), dp(40)).apply {
+            gravity = Gravity.START; leftMargin = dp(10); topMargin = dp(2); bottomMargin = dp(6)
+        })
+        val end = box.childCount
         if (prefs(this).getBoolean("mute_" + key(to), false)) box.addView(mutedNote(to))
         fillLater(box, to)
         markRead(thread, to)
         updateBadge(thread)
-        if (jump == 0L) scroll?.post { scroll?.fullScroll(View.FOCUS_DOWN) }
+        if (rising && first >= 0) rise(box, first, end, before)
+        else if (jump == 0L) scroll?.post { scroll?.fullScroll(View.FOCUS_DOWN) }
     }
 }
 
@@ -2939,5 +3014,22 @@ class Tapback(context: Context, private val value: String, private val color: In
             paint.textSize = 18f
             c.drawText(value, x, 18f - (paint.ascent() + paint.descent()) / 2, paint)
         }
+    }
+}
+
+// Globo "escribiendo" con tres puntos que se encienden por turnos
+class TypingDots(context: Context, color: Int, private val dot: Int) : View(context) {
+    private val d = resources.displayMetrics.density
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    init { background = Bubble(color, false, true, d) }
+    override fun onDraw(c: Canvas) {
+        val phase = (SystemClock.uptimeMillis() % 1200) / 1200f
+        val center = width / 2f + 3 * d
+        for (i in 0..2) {
+            val wave = Math.max(0.0, Math.sin(2 * Math.PI * (phase - i * 0.18))).toFloat()
+            paint.color = dot; paint.alpha = (110 + 145 * wave).toInt()
+            c.drawCircle(center + (i - 1) * 13 * d, height / 2f, (4f + 0.6f * wave) * d, paint)
+        }
+        postInvalidateOnAnimation()
     }
 }
