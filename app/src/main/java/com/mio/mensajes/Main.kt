@@ -174,6 +174,14 @@ class Icon(context: Context, private val kind: String, private val color: Int) :
                 c.drawPath(Path().apply { moveTo(16f, 11f); lineTo(28f, 11f); lineTo(26f, 21f); lineTo(30f, 25f); lineTo(14f, 25f); lineTo(18f, 21f); close() }, p)
                 c.drawLine(22f, 25f, 22f, 34f, p)
             }
+            "unread" -> {
+                c.drawArc(10f, 11f, 34f, 32f, -20f, 300f, false, p); c.drawLine(14f, 28f, 11f, 34f, p)
+                p.style = Paint.Style.FILL; c.drawCircle(32f, 13f, 5f, p); p.style = Paint.Style.STROKE
+            }
+            "belloff" -> {
+                c.drawPath(Path().apply { moveTo(11f, 29f); quadTo(15f, 26f, 15f, 19f); cubicTo(15f, 8f, 29f, 8f, 29f, 19f); quadTo(29f, 26f, 33f, 29f); close() }, p)
+                c.drawLine(19f, 34f, 25f, 34f, p); c.drawLine(10f, 10f, 34f, 34f, p)
+            }
             "lock" -> {
                 p.strokeWidth = 4f
                 c.drawArc(14f, 8f, 30f, 28f, 180f, 180f, false, p)
@@ -984,25 +992,99 @@ class MainActivity : Activity() {
     }
 
     private fun talkMenu(anchor: View, m: Msg) {
+        closeProfile()
+        val root = findViewById<FrameLayout>(android.R.id.content)
+        getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(root.windowToken, 0)
+        if (Build.VERSION.SDK_INT >= 31)
+            root.getChildAt(0)?.setRenderEffect(RenderEffect.createBlurEffect(dp(18).toFloat(), dp(18).toFloat(), Shader.TileMode.CLAMP))
         val k = key(m.address)
         val red = Color.rgb(255, 59, 48)
-        if (folder == 2) {
-            menu(anchor, listOf(
-                Item("bubbles", "Recuperar", null) { prefs(this).edit().remove("del_$k").apply(); show() },
-                Item("trash", "Borrar para siempre", red) {
-                    AlertDialog.Builder(this).setTitle("¿Borrar esta conversación?").setMessage("No se podrá recuperar.")
-                        .setNegativeButton("Cancelar", null).setPositiveButton("Borrar") { _, _ ->
-                            contentResolver.delete(Uri.parse("content://mms-sms/conversations/${m.thread}"), null, null)
-                            prefs(this).edit().remove("del_$k").apply(); show()
-                        }.show()
-                }))
-            return
+        val where = folderOf(m)
+        val msgs = load("thread_id=?", arrayOf("${m.thread}")).take(25).asReversed()
+        val shade = FrameLayout(this).apply {
+            setBackgroundColor(Color.argb(if (dark) 120 else 60, 0, 0, 0)); setOnClickListener { closeProfile() }
         }
-        val junk = k in marked(this, "junk")
-        menu(anchor, listOf(
-            Item("pin", if (k in marked(this, "pins")) "Dejar de fijar" else "Fijar", null) { pin(m); show() },
-            Item("junk", if (junk) "Quitar de No deseados" else "Mover a No deseados", null) { toggle(this, "junk", k); show() },
-            Item("trash", "Eliminar", red) { prefs(this).edit().putLong("del_$k", m.date).apply(); show() }))
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(40), dp(16), dp(24)) }
+
+        val chatBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), dp(12), dp(10), dp(16)) }
+        fun caption(t: String) = label(t, 12f, dim).apply { gravity = Gravity.CENTER; setPadding(dp(8), dp(2), dp(8), dp(2)) }
+        chatBox.addView(caption("iMessage\n🔒 Encrypted"))
+        msgs.firstOrNull()?.let { chatBox.addView(caption("${day(it.date)} ${format(it.date, "h:mm a")}")) }
+        val open = View.OnClickListener { closeProfile(); openChat(m.address) }
+        msgs.forEachIndexed { i, x ->
+            val mine = x.type != Sms.MESSAGE_TYPE_INBOX
+            val next = msgs.getOrNull(i + 1)
+            val tail = next == null || (next.type != Sms.MESSAGE_TYPE_INBOX) != mine
+            chatBox.addView(label(x.body, 16f, if (mine) Color.WHITE else fg).apply {
+                background = Bubble(if (mine) blue else soft, mine, tail, resources.displayMetrics.density)
+                setPadding(dp(if (mine) 13 else 19), dp(7), dp(if (mine) 19 else 13), dp(7))
+                maxWidth = resources.displayMetrics.widthPixels * 2 / 3; setOnClickListener(open)
+            }, LinearLayout.LayoutParams(-2, -2).apply {
+                gravity = if (mine) Gravity.END else Gravity.START; topMargin = dp(2); bottomMargin = dp(if (tail) 5 else 0)
+            })
+        }
+        if (where == 0 && who(m.address).name == m.address) {
+            chatBox.addView(caption("Si no esperabas este mensaje de un remitente desconocido, puede ser spam.").apply {
+                setPadding(dp(8), dp(14), dp(8), dp(8))
+            })
+            chatBox.addView(label("Marcar como spam", 14f, blue).apply {
+                background = round(soft); setPadding(dp(16), dp(7), dp(16), dp(7))
+                setOnClickListener { toggle(this@MainActivity, "junk", k); closeProfile(); show() }
+            }, LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        }
+        val preview = ScrollView(this).apply {
+            addView(chatBox); isVerticalScrollBarEnabled = false
+            background = round(bg); clipToOutline = true; setOnClickListener(open)
+        }
+        col.addView(preview, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(8), dp(14), dp(8))
+            background = round(if (dark) Color.argb(240, 44, 44, 46) else Color.argb(245, 246, 246, 248))
+                .apply { cornerRadius = dp(28).toFloat() }
+        }
+        fun item(icon: String, text: String, color: Int, run: () -> Unit) {
+            val row = LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL; setOnClickListener { closeProfile(); run() }
+            }
+            row.addView(Icon(this, icon, color), LinearLayout.LayoutParams(dp(36), dp(36)))
+            row.addView(label(text, 17f, color).apply { setPadding(dp(12), 0, 0, 0) })
+            card.addView(row, LinearLayout.LayoutParams(-1, dp(48)))
+        }
+        if (where == 2) {
+            item("bubbles", "Recuperar", fg) { prefs(this).edit().remove("del_$k").apply(); show() }
+            item("trash", "Borrar para siempre", red) {
+                AlertDialog.Builder(this).setTitle("¿Borrar esta conversación?").setMessage("No se podrá recuperar.")
+                    .setNegativeButton("Cancelar", null).setPositiveButton("Borrar") { _, _ ->
+                        contentResolver.delete(Uri.parse("content://mms-sms/conversations/${m.thread}"), null, null)
+                        prefs(this).edit().remove("del_$k").apply(); show()
+                    }.show()
+            }
+        } else {
+            val unread = load("thread_id=? AND read=0", arrayOf("${m.thread}")).isNotEmpty()
+            val incoming = msgs.lastOrNull { it.type == Sms.MESSAGE_TYPE_INBOX }
+            val muted = prefs(this).getBoolean("mute_$k", false)
+            item("pin", if (k in marked(this, "pins")) "Dejar de fijar" else "Fijar", fg) { pin(m); show() }
+            if (unread || incoming != null) item("unread", if (unread) "Marcar como leído" else "Marcar como no leído", fg) {
+                val value = ContentValues().apply { put(Sms.READ, if (unread) 1 else 0) }
+                if (unread) contentResolver.update(Sms.CONTENT_URI, value, "thread_id=? AND read=0", arrayOf("${m.thread}"))
+                else contentResolver.update(Sms.CONTENT_URI, value, "thread_id=? AND date=?", arrayOf("${m.thread}", "${incoming!!.date}"))
+                show()
+            }
+            item("belloff", if (muted) "Mostrar alertas" else "Ocultar alertas", fg) {
+                prefs(this).edit().putBoolean("mute_$k", !muted).apply()
+            }
+            if (k in marked(this, "junk")) item("junk", "Quitar de No deseados", fg) { toggle(this, "junk", k); show() }
+            item("trash", "Eliminar", red) { prefs(this).edit().putLong("del_$k", m.date).apply(); show() }
+        }
+        col.addView(card, LinearLayout.LayoutParams(dp(260), -2).apply { topMargin = dp(12) })
+
+        shade.addView(col, FrameLayout.LayoutParams(-1, -1))
+        root.addView(shade)
+        sheet = shade
+        preview.post { preview.scrollTo(0, chatBox.height) }
+        shade.alpha = 0f
+        shade.animate().alpha(1f).setDuration(160).start()
     }
 
     private fun closeSearch() {
@@ -1062,6 +1144,7 @@ class MainActivity : Activity() {
                 val cell = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
                     setPadding(dp(4), dp(4), dp(4), dp(8)); setOnClickListener { openChat(number) }
+                    setOnLongClickListener { v -> all.firstOrNull { key(it.address) == key(number) }?.let { talkMenu(v, it) }; true }
                 }
                 cell.addView(avatar(number, 64), LinearLayout.LayoutParams(dp(64), dp(64)))
                 cell.addView(label("", 13f, dim).apply {
@@ -1075,6 +1158,7 @@ class MainActivity : Activity() {
                 box.addView(label("", 16f, dim).apply {
                     text = highlight("👤   Mensajes con: $name"); setPadding(dp(16), dp(14), dp(16), dp(14))
                     setOnClickListener { openChat(number) }
+                    setOnLongClickListener { v -> all.firstOrNull { key(it.address) == key(number) }?.let { talkMenu(v, it) }; true }
                 })
                 box.addView(View(this).apply { setBackgroundColor(line) },
                     LinearLayout.LayoutParams(-1, 1).apply { leftMargin = dp(16); rightMargin = dp(16) })
@@ -1088,6 +1172,7 @@ class MainActivity : Activity() {
                 val item = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(6), dp(16), dp(10))
                     setOnClickListener { openChat(m.address, m.date) }
+                    setOnLongClickListener { v -> all.firstOrNull { it.thread == m.thread }?.let { talkMenu(v, it) }; true }
                 }
                 val head = LinearLayout(this)
                 head.addView(bold(who(m.address).name, 14f), LinearLayout.LayoutParams(0, -2, 1f))
