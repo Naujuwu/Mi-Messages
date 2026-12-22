@@ -20,6 +20,8 @@ import android.text.TextWatcher
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
 import android.animation.ArgbEvaluator
 import android.animation.LayoutTransition
 import android.animation.ValueAnimator
@@ -159,6 +161,7 @@ class Icon(context: Context, private val kind: String, private val color: Int) :
             "trash" -> {
                 c.drawLine(11f, 14f, 33f, 14f, p); c.drawLine(18f, 10f, 26f, 10f, p)
                 c.drawPath(Path().apply { moveTo(14f, 14f); lineTo(16f, 33f); lineTo(28f, 33f); lineTo(30f, 14f) }, p)
+                c.drawLine(19f, 19f, 19.5f, 28f, p); c.drawLine(25f, 19f, 24.5f, 28f, p)
             }
             "check" -> c.drawPath(Path().apply { moveTo(13f, 23f); lineTo(19f, 30f); lineTo(31f, 14f) }, p)
             "pushpin" -> {
@@ -181,6 +184,18 @@ class Icon(context: Context, private val kind: String, private val color: Int) :
             "belloff" -> {
                 c.drawPath(Path().apply { moveTo(11f, 29f); quadTo(15f, 26f, 15f, 19f); cubicTo(15f, 8f, 29f, 8f, 29f, 19f); quadTo(29f, 26f, 33f, 29f); close() }, p)
                 c.drawLine(19f, 34f, 25f, 34f, p); c.drawLine(10f, 10f, 34f, 34f, p)
+            }
+            "bellfill" -> {
+                val layer = c.saveLayer(0f, 0f, 44f, 44f, null)
+                p.style = Paint.Style.FILL
+                c.drawPath(Path().apply { moveTo(10f, 30f); quadTo(14f, 26f, 14f, 19f); cubicTo(14f, 7f, 30f, 7f, 30f, 19f); quadTo(30f, 26f, 34f, 30f); close() }, p)
+                c.drawArc(18f, 28f, 26f, 36f, 0f, 180f, true, p)
+                p.style = Paint.Style.STROKE; p.strokeWidth = 8f
+                p.xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
+                c.drawLine(10f, 9f, 34f, 34f, p)
+                p.xfermode = null; p.strokeWidth = 3f
+                c.drawLine(10f, 9f, 34f, 34f, p)
+                c.restoreToCount(layer)
             }
             "lock" -> {
                 p.strokeWidth = 4f
@@ -240,7 +255,8 @@ class Icon(context: Context, private val kind: String, private val color: Int) :
     }
 }
 
-class Glass(context: Context, private val source: View, private val dark: Boolean, private val fade: Int) : FrameLayout(context) {
+class Glass(context: Context, private val source: View, private val dark: Boolean, private val fade: Int,
+    private val corner: Int = 24) : FrameLayout(context) {
     private val d = resources.displayMetrics.density
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val node = if (Build.VERSION.SDK_INT >= 31) RenderNode("glass") else null
@@ -248,13 +264,13 @@ class Glass(context: Context, private val source: View, private val dark: Boolea
         setWillNotDraw(false); elevation = if (fade == 0) 6 * d else 0f
         outlineProvider = object : ViewOutlineProvider() {
             override fun getOutline(v: View, o: Outline) {
-                o.setRoundRect(0, 0, v.width, v.height, minOf(v.height / 2f, 24 * d)); o.alpha = 0.5f
+                o.setRoundRect(0, 0, v.width, v.height, minOf(v.height / 2f, corner * d)); o.alpha = 0.5f
             }
         }
     }
     override fun onDraw(c: Canvas) {
         val w = width.toFloat(); val h = height.toFloat()
-        val rad = if (fade == 0) minOf(h / 2, 24 * d) else 0f
+        val rad = if (fade == 0) minOf(h / 2, corner * d) else 0f
         val shape = Path().apply { addRoundRect(0f, 0f, w, h, rad, rad, Path.Direction.CW) }
         val layer = if (fade == 0) c.save() else c.saveLayer(0f, 0f, w, h, null)
         c.clipPath(shape)
@@ -290,6 +306,84 @@ class Glass(context: Context, private val source: View, private val dark: Boolea
         paint.style = Paint.Style.STROKE; paint.strokeWidth = d
         paint.color = Color.argb(if (dark) 55 else 200, 255, 255, 255)
         c.drawRoundRect(d / 2, d / 2, w - d / 2, h - d / 2, rad, rad, paint)
+    }
+}
+
+// Tarjeta de vista previa: se mueve y cambia de tamaño sin volver a medir su contenido.
+class Card(context: Context) : FrameLayout(context) {
+    val rect = RectF()
+    var radius = 0f
+    var color = Color.BLACK
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val path = Path()
+    init { setWillNotDraw(false) }
+    override fun onDraw(c: Canvas) {
+        paint.color = color
+        c.drawRoundRect(rect, radius, radius, paint)
+    }
+    override fun dispatchDraw(c: Canvas) {
+        path.reset(); path.addRoundRect(rect, radius, radius, Path.Direction.CW)
+        c.save(); c.clipPath(path); super.dispatchDraw(c); c.restore()
+    }
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        if (e.actionMasked == MotionEvent.ACTION_DOWN && !rect.contains(e.x, e.y)) return false
+        super.dispatchTouchEvent(e)
+        return true
+    }
+}
+
+// Iconos redondos del menú "+"
+class AppIcon(context: Context, private val kind: String) : View(context) {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+    private fun fill(color: Int) { p.style = Paint.Style.FILL; p.color = color }
+    private fun stroke(color: Int, w: Float) { p.style = Paint.Style.STROKE; p.color = color; p.strokeWidth = w }
+    override fun onDraw(c: Canvas) {
+        c.scale(width / 44f, width / 44f)
+        fill(Color.parseColor(when (kind) {
+            "camera" -> "#8E8E93"; "photos" -> "#30B0C7"; "audio" -> "#FF5E3A"; "images" -> "#FF2D55"
+            "checkin" -> "#FFD60A"; "touch" -> "#111113"; "memoji" -> "#5E5CE6"; "sticker" -> "#34C759"
+            else -> "#0A84FF"
+        }))
+        c.drawCircle(22f, 22f, 22f, p)
+        val white = Color.WHITE
+        when (kind) {
+            "camera" -> {
+                stroke(white, 2.6f); c.drawRoundRect(10f, 15f, 34f, 32f, 4f, 4f, p)
+                c.drawLine(17f, 12f, 27f, 12f, p); c.drawCircle(22f, 23.5f, 5f, p)
+            }
+            "photos" -> {
+                stroke(white, 2.6f); c.drawRoundRect(10f, 12f, 34f, 32f, 4f, 4f, p)
+                c.drawPath(Path().apply { moveTo(12f, 29f); lineTo(19f, 21f); lineTo(24f, 27f); lineTo(27f, 24f); lineTo(32f, 29f) }, p)
+                fill(white); c.drawCircle(28f, 18f, 2.4f, p)
+            }
+            "audio" -> {
+                stroke(white, 2.6f)
+                floatArrayOf(4f, 10f, 20f, 14f, 8f, 4f).forEachIndexed { i, h ->
+                    c.drawLine(12f + i * 4, 22f - h / 2, 12f + i * 4, 22f + h / 2, p)
+                }
+            }
+            "images" -> { stroke(white, 3f); c.drawCircle(20f, 20f, 8f, p); c.drawLine(26f, 26f, 32f, 32f, p) }
+            "checkin" -> { stroke(Color.BLACK, 4f); c.drawPath(Path().apply { moveTo(13f, 23f); lineTo(19f, 30f); lineTo(31f, 14f) }, p) }
+            "touch" -> {
+                fill(Color.rgb(255, 55, 95))
+                c.drawPath(Path().apply {
+                    moveTo(22f, 33f); cubicTo(4f, 22f, 12f, 6f, 22f, 16f); cubicTo(32f, 6f, 40f, 22f, 22f, 33f); close()
+                }, p)
+            }
+            "memoji" -> {
+                stroke(white, 2.6f); c.drawCircle(22f, 22f, 12f, p); c.drawArc(16f, 17f, 28f, 29f, 25f, 130f, false, p)
+                fill(white); c.drawCircle(18f, 19f, 1.8f, p); c.drawCircle(26f, 19f, 1.8f, p)
+            }
+            "sticker" -> {
+                stroke(white, 2.6f)
+                c.drawPath(Path().apply { moveTo(24f, 33f); cubicTo(6f, 36f, 6f, 8f, 22f, 10f); cubicTo(32f, 10f, 35f, 18f, 34f, 23f); close() }, p)
+                c.drawPath(Path().apply { moveTo(24f, 33f); quadTo(24f, 23f, 34f, 23f) }, p)
+            }
+            else -> {
+                stroke(white, 2.6f); c.drawCircle(22f, 22f, 12f, p)
+                c.drawLine(22f, 15f, 22f, 22f, p); c.drawLine(22f, 22f, 27f, 25f, p)
+            }
+        }
     }
 }
 
@@ -387,7 +481,7 @@ class MainActivity : Activity() {
         draft = i.getStringExtra("sms_body") ?: i.getStringExtra(Intent.EXTRA_TEXT) ?: ""
     }
     @Deprecated("") override fun onBackPressed() {
-        if (sheet != null) closeProfile() else if (picked != null) { picked = null; show() } else if (chat != null) { chat = null; show() } else if (searching) closeSearch() else if (folder != 0) { folder = 0; show() } else super.onBackPressed()
+        if (sheet != null) dismiss?.invoke() ?: closeProfile() else if (picked != null) { picked = null; show() } else if (chat != null) { chat = null; show() } else if (searching) closeSearch() else if (folder != 0) { folder = 0; show() } else super.onBackPressed()
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -581,9 +675,7 @@ class MainActivity : Activity() {
         screen.addView(head, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
 
         val bar = LinearLayout(this).apply { gravity = Gravity.BOTTOM; clipToPadding = false }
-        val plus = glass().apply { setOnClickListener {
-            Toast.makeText(this@MainActivity, "Fotos y vídeos llegan con MMS (etapa 5)", Toast.LENGTH_SHORT).show()
-        } }
+        val plus = glass().apply { setOnClickListener { attachments() } }
         plus.addView(Icon(this, "plus", fg), FrameLayout.LayoutParams(dp(44), dp(44)))
         bar.addView(plus, LinearLayout.LayoutParams(dp(44), dp(44)).apply { rightMargin = dp(12) })
         val pill = glass()
@@ -703,9 +795,12 @@ class MainActivity : Activity() {
     }
 
     private var sheet: View? = null
+    private var dismiss: (() -> Unit)? = null
+    private var lifted: View? = null
 
     private fun closeProfile() {
         val root = findViewById<FrameLayout>(android.R.id.content)
+        lifted?.alpha = 1f; lifted = null; dismiss = null
         sheet?.let { root.removeView(it) }; sheet = null
         if (Build.VERSION.SDK_INT >= 31) root.getChildAt(0)?.setRenderEffect(null)
     }
@@ -916,7 +1011,17 @@ class MainActivity : Activity() {
                 })
             }
             col.addView(head)
-            col.addView(label(m.body, 15f, dim).apply { setLines(2); ellipsize = android.text.TextUtils.TruncateAt.END })
+            val text = label(m.body, 15f, dim).apply { setLines(2); ellipsize = android.text.TextUtils.TruncateAt.END }
+            val under = LinearLayout(this).apply { clipChildren = false }
+            under.addView(text, LinearLayout.LayoutParams(0, -2, 1f))
+            // Centrada bajo la flecha ">"
+            if (!editing && prefs(this).getBoolean("mute_" + key(m.address), false)) {
+                col.clipChildren = false; col.clipToPadding = false
+                under.addView(Icon(this, "bellfill", dim), LinearLayout.LayoutParams(dp(22), dp(22)).apply {
+                    rightMargin = -dp(8)
+                })
+            }
+            col.addView(under)
             col.addView(View(this).apply { setBackgroundColor(line) }, LinearLayout.LayoutParams(-1, 1).apply { topMargin = dp(9) })
             row.addView(col, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(12) })
             if (editing) {
@@ -991,65 +1096,117 @@ class MainActivity : Activity() {
             }.show()
     }
 
+    private fun tween(from: Float, to: Float, ms: Long, end: () -> Unit = {}, step: (Float) -> Unit) =
+        ValueAnimator.ofFloat(from, to).apply {
+            duration = ms
+            interpolator = android.view.animation.PathInterpolator(0.2f, 0.9f, 0.25f, 1f)
+            addUpdateListener { step(it.animatedValue as Float) }
+            addListener(object : AnimatorListenerAdapter() {
+                private var cancelled = false
+                override fun onAnimationCancel(a: Animator) { cancelled = true }
+                override fun onAnimationEnd(a: Animator) { if (!cancelled) end() }
+            })
+            start()
+        }
+
+    private fun mix(a: Float, b: Float, t: Float) = a + (b - a) * t
+
     private fun talkMenu(anchor: View, m: Msg) {
         closeProfile()
         val root = findViewById<FrameLayout>(android.R.id.content)
         getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(root.windowToken, 0)
-        if (Build.VERSION.SDK_INT >= 31)
-            root.getChildAt(0)?.setRenderEffect(RenderEffect.createBlurEffect(dp(18).toFloat(), dp(18).toFloat(), Shader.TileMode.CLAMP))
         val k = key(m.address)
-        val red = Color.rgb(255, 59, 48)
+        val red = Color.rgb(255, 69, 78)
         val where = folderOf(m)
         val msgs = load("thread_id=?", arrayOf("${m.thread}")).take(25).asReversed()
-        val shade = FrameLayout(this).apply {
-            setBackgroundColor(Color.argb(if (dark) 120 else 60, 0, 0, 0)); setOnClickListener { closeProfile() }
-        }
-        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(40), dp(16), dp(24)) }
 
-        val chatBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), dp(12), dp(10), dp(16)) }
-        fun caption(t: String) = label(t, 12f, dim).apply { gravity = Gravity.CENTER; setPadding(dp(8), dp(2), dp(8), dp(2)) }
-        chatBox.addView(caption("iMessage\n🔒 Encrypted"))
-        msgs.firstOrNull()?.let { chatBox.addView(caption("${day(it.date)} ${format(it.date, "h:mm a")}")) }
-        val open = View.OnClickListener { closeProfile(); openChat(m.address) }
+        // Medidas: de dónde sale la tarjeta y a dónde llega
+        var statusTop = 0
+        var navBottom = 0
+        if (Build.VERSION.SDK_INT >= 30) root.rootWindowInsets?.getInsets(WindowInsets.Type.systemBars())?.let {
+            statusTop = it.top; navBottom = it.bottom
+        }
+        val at = IntArray(2); val base = IntArray(2)
+        anchor.getLocationInWindow(at); root.getLocationInWindow(base)
+        val x0 = (at[0] - base[0]).toFloat(); val y0 = (at[1] - base[1]).toFloat()
+        val from = RectF(x0, y0, x0 + anchor.width, y0 + anchor.height)
+        val snapshot = Bitmap.createBitmap(maxOf(1, anchor.width), maxOf(1, anchor.height), Bitmap.Config.ARGB_8888)
+        anchor.draw(Canvas(snapshot))
+
+        val shade = FrameLayout(this)
+        var closing = false
+        var progress = 0f
+        var anim: ValueAnimator? = null
+        lateinit var close: (() -> Unit) -> Unit
+        lateinit var enter: () -> Unit
+
+        val chatBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(14), dp(12), dp(16)) }
+        fun caption(t: CharSequence) = label("", 12f, dim).apply {
+            text = t; gravity = Gravity.CENTER; includeFontPadding = false; setPadding(dp(8), dp(1), dp(8), dp(1))
+        }
+        chatBox.addView(caption("iMessage"))
+        val secure = LinearLayout(this).apply { gravity = Gravity.CENTER }
+        secure.addView(Icon(this, "lock", dim), LinearLayout.LayoutParams(dp(15), dp(15)))
+        secure.addView(label("Encrypted", 12f, dim).apply { includeFontPadding = false; setPadding(dp(2), 0, 0, 0) })
+        chatBox.addView(secure)
+        msgs.firstOrNull()?.let {
+            val d = day(it.date).replaceFirstChar { c -> c.uppercase() }
+            val t = SpannableStringBuilder("$d ${format(it.date, "h:mm a")}").apply {
+                setSpan(StyleSpan(Typeface.BOLD), 0, d.length, 0)
+            }
+            chatBox.addView(caption(t).apply { setPadding(dp(8), dp(18), dp(8), dp(8)) })
+        }
+        val incomingColor = if (dark) Color.rgb(58, 58, 61) else soft
         msgs.forEachIndexed { i, x ->
             val mine = x.type != Sms.MESSAGE_TYPE_INBOX
             val next = msgs.getOrNull(i + 1)
             val tail = next == null || (next.type != Sms.MESSAGE_TYPE_INBOX) != mine
             chatBox.addView(label(x.body, 16f, if (mine) Color.WHITE else fg).apply {
-                background = Bubble(if (mine) blue else soft, mine, tail, resources.displayMetrics.density)
-                setPadding(dp(if (mine) 13 else 19), dp(7), dp(if (mine) 19 else 13), dp(7))
-                maxWidth = resources.displayMetrics.widthPixels * 2 / 3; setOnClickListener(open)
+                background = Bubble(if (mine) blue else incomingColor, mine, tail, resources.displayMetrics.density)
+                setPadding(dp(if (mine) 14 else 20), dp(8), dp(if (mine) 20 else 14), dp(8))
+                maxWidth = resources.displayMetrics.widthPixels * 2 / 3; setOnClickListener { enter() }
             }, LinearLayout.LayoutParams(-2, -2).apply {
                 gravity = if (mine) Gravity.END else Gravity.START; topMargin = dp(2); bottomMargin = dp(if (tail) 5 else 0)
+            })
+            if (mine && next == null) chatBox.addView(label(when (x.type) {
+                Sms.MESSAGE_TYPE_FAILED -> "No enviado"
+                Sms.MESSAGE_TYPE_OUTBOX -> "Enviando…"
+                else -> "Enviado"
+            }, 12f, dim).apply {
+                gravity = Gravity.END; typeface = Typeface.DEFAULT_BOLD; setPadding(0, 0, dp(18), 0)
             })
         }
         if (where == 0 && who(m.address).name == m.address) {
             chatBox.addView(caption("Si no esperabas este mensaje de un remitente desconocido, puede ser spam.").apply {
-                setPadding(dp(8), dp(14), dp(8), dp(8))
+                setPadding(dp(8), dp(22), dp(8), dp(10))
             })
             chatBox.addView(label("Marcar como spam", 14f, blue).apply {
-                background = round(soft); setPadding(dp(16), dp(7), dp(16), dp(7))
-                setOnClickListener { toggle(this@MainActivity, "junk", k); closeProfile(); show() }
+                typeface = Typeface.DEFAULT_BOLD
+                background = round(incomingColor); setPadding(dp(18), dp(7), dp(18), dp(7))
+                setOnClickListener { close { toggle(this@MainActivity, "junk", k); show() } }
             }, LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.CENTER_HORIZONTAL })
         }
+        chatBox.setOnClickListener { enter() }
         val preview = ScrollView(this).apply {
-            addView(chatBox); isVerticalScrollBarEnabled = false
-            background = round(bg); clipToOutline = true; setOnClickListener(open)
+            addView(chatBox); isFillViewport = true; isVerticalScrollBarEnabled = false
         }
-        col.addView(preview, LinearLayout.LayoutParams(-1, 0, 1f))
 
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(8), dp(14), dp(8))
-            background = round(if (dark) Color.argb(240, 44, 44, 46) else Color.argb(245, 246, 246, 248))
-                .apply { cornerRadius = dp(28).toFloat() }
+        val menuCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(22), dp(12), dp(20), dp(12))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(34).toFloat()
+                setColor(if (dark) Color.argb(245, 36, 36, 38) else Color.argb(245, 246, 246, 248))
+                setStroke(1, if (dark) Color.argb(45, 255, 255, 255) else Color.argb(30, 0, 0, 0))
+            }
+            isClickable = true
         }
         fun item(icon: String, text: String, color: Int, run: () -> Unit) {
             val row = LinearLayout(this).apply {
-                gravity = Gravity.CENTER_VERTICAL; setOnClickListener { closeProfile(); run() }
+                gravity = Gravity.CENTER_VERTICAL; setOnClickListener { close(run) }
             }
             row.addView(Icon(this, icon, color), LinearLayout.LayoutParams(dp(36), dp(36)))
-            row.addView(label(text, 17f, color).apply { setPadding(dp(12), 0, 0, 0) })
-            card.addView(row, LinearLayout.LayoutParams(-1, dp(48)))
+            row.addView(label(text, 17f, color).apply { setPadding(dp(14), 0, 0, 0) })
+            menuCard.addView(row, LinearLayout.LayoutParams(-1, dp(44)))
         }
         if (where == 2) {
             item("bubbles", "Recuperar", fg) { prefs(this).edit().remove("del_$k").apply(); show() }
@@ -1072,19 +1229,151 @@ class MainActivity : Activity() {
                 show()
             }
             item("belloff", if (muted) "Mostrar alertas" else "Ocultar alertas", fg) {
-                prefs(this).edit().putBoolean("mute_$k", !muted).apply()
+                prefs(this).edit().putBoolean("mute_$k", !muted).apply(); fill()
             }
             if (k in marked(this, "junk")) item("junk", "Quitar de No deseados", fg) { toggle(this, "junk", k); show() }
             item("trash", "Eliminar", red) { prefs(this).edit().putLong("del_$k", m.date).apply(); show() }
         }
-        col.addView(card, LinearLayout.LayoutParams(dp(260), -2).apply { topMargin = dp(12) })
 
-        shade.addView(col, FrameLayout.LayoutParams(-1, -1))
+        val menuHeight = menuCard.childCount * dp(44) + dp(24)
+        val side = dp(16).toFloat()
+        val cardTop = (statusTop + dp(16)).toFloat()
+        val cardBottom = maxOf(cardTop + dp(160), (root.height - navBottom - dp(28) - menuHeight - dp(16)).toFloat())
+        val to = RectF(side, cardTop, root.width - side, cardBottom)
+
+        val card = Card(this)
+        card.addView(preview, FrameLayout.LayoutParams(to.width().toInt(), to.height().toInt()))
+        val ghost = ImageView(this).apply { setImageBitmap(snapshot); scaleType = ImageView.ScaleType.MATRIX }
+        card.addView(ghost, FrameLayout.LayoutParams(snapshot.width, snapshot.height))
+        shade.addView(card, FrameLayout.LayoutParams(-1, -1))
+        shade.addView(menuCard, FrameLayout.LayoutParams(dp(250), -2, Gravity.TOP or Gravity.START).apply {
+            leftMargin = dp(16); topMargin = (cardBottom + dp(16)).toInt()
+        })
+        preview.pivotX = 0f; preview.pivotY = 0f; menuCard.pivotX = 0f; menuCard.pivotY = 0f
+
+        val previewColor = if (dark) Color.rgb(28, 28, 30) else Color.WHITE
+        fun blur(amount: Float) {
+            if (Build.VERSION.SDK_INT >= 31) root.getChildAt(0)?.setRenderEffect(
+                if (amount < 0.02f) null else RenderEffect.createBlurEffect(dp(24) * amount, dp(24) * amount, Shader.TileMode.CLAMP))
+        }
+        // p: 0 = en la lista, 1 = vista previa. e: 0 = vista previa, 1 = chat completo
+        fun frame(p: Float, e: Float) {
+            val l = mix(mix(from.left, to.left, p), 0f, e)
+            val t = mix(mix(from.top, to.top, p), 0f, e)
+            val r = mix(mix(from.right, to.right, p), root.width.toFloat(), e)
+            val b = mix(mix(from.bottom, to.bottom, p), root.height.toFloat(), e)
+            card.rect.set(l, t, r, b)
+            card.radius = dp(38) * p * (1 - e)
+            val lift = ArgbEvaluator().evaluate(p.coerceIn(0f, 1f), bg, previewColor) as Int
+            card.color = ArgbEvaluator().evaluate(e, lift, bg) as Int
+            val scale = (r - l) / to.width()
+            preview.scaleX = scale; preview.scaleY = scale
+            preview.translationX = l; preview.translationY = t + e * (statusTop + dp(96))
+            preview.alpha = ((p - 0.15f) / 0.6f).coerceIn(0f, 1f)
+            ghost.translationX = l; ghost.translationY = t
+            ghost.alpha = (1f - p * 2.2f).coerceIn(0f, 1f)
+            menuCard.alpha = (p * (1 - e * 2)).coerceIn(0f, 1f)
+            menuCard.scaleX = 0.4f + 0.6f * p; menuCard.scaleY = 0.4f + 0.6f * p
+            menuCard.translationY = b - to.bottom
+            shade.setBackgroundColor(Color.argb(((if (dark) 190 else 70) * p).toInt().coerceIn(0, 255), 0, 0, 0))
+            card.invalidate()
+        }
+
+        close = { after ->
+            if (!closing) {
+                closing = true
+                anim?.cancel()
+                anim = tween(progress, 0f, 300, {
+                    if (sheet === shade) closeProfile()
+                    after()
+                }) { progress = it; frame(it, 0f); blur(it) }
+            }
+        }
+        enter = {
+            if (!closing) {
+                closing = true
+                anim?.cancel()
+                val start = progress
+                anim = tween(0f, 1f, 340, {
+                    lifted?.alpha = 1f; lifted = null
+                    sheet = null; dismiss = null
+                    openChat(m.address)
+                    (shade.parent as? ViewGroup)?.removeView(shade)
+                    root.addView(shade)
+                    shade.animate().alpha(0f).setDuration(180).withEndAction { root.removeView(shade) }.start()
+                }) { frame(mix(start, 1f, it), it) }
+            }
+        }
+        shade.setOnClickListener { close {} }
+
+        frame(0f, 0f)
         root.addView(shade)
         sheet = shade
+        dismiss = { close {} }
+        lifted = anchor; anchor.alpha = 0f
         preview.post { preview.scrollTo(0, chatBox.height) }
-        shade.alpha = 0f
-        shade.animate().alpha(1f).setDuration(160).start()
+        anim = tween(0f, 1f, 360) { progress = it; frame(it, 0f); blur(it) }
+    }
+
+    private fun attachments() {
+        closeProfile()
+        val root = findViewById<FrameLayout>(android.R.id.content)
+        val source = list ?: return
+        getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(root.windowToken, 0)
+        var statusTop = 0
+        var navBottom = 0
+        if (Build.VERSION.SDK_INT >= 30) root.rootWindowInsets?.getInsets(WindowInsets.Type.systemBars())?.let {
+            statusTop = it.top; navBottom = it.bottom
+        }
+
+        val shade = FrameLayout(this)
+        val panel = Glass(this, source, dark, 0, 40).apply { clipToOutline = true; isClickable = true }
+        val height = minOf(dp(456), root.height - statusTop - navBottom - dp(80))
+        var closing = false
+        fun close(after: () -> Unit = {}) {
+            if (closing) return
+            closing = true
+            panel.animate().alpha(0f).scaleX(0.2f).scaleY(0.2f).setDuration(200).withEndAction {
+                if (sheet === shade) closeProfile()
+                after()
+            }.start()
+        }
+
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(10), 0, dp(10)) }
+        fun option(icon: String, text: String, note: String) {
+            val row = LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL; setPadding(dp(34), 0, dp(20), 0)
+                setOnClickListener { close { Toast.makeText(this@MainActivity, note, Toast.LENGTH_SHORT).show() } }
+            }
+            row.addView(AppIcon(this, icon), LinearLayout.LayoutParams(dp(38), dp(38)))
+            row.addView(label(text, 22f).apply { setPadding(dp(26), 0, 0, 0) })
+            col.addView(row, LinearLayout.LayoutParams(-1, dp(66)))
+        }
+        val mms = "Llega con MMS (etapa 5)"
+        val soon = "Aún no está disponible"
+        option("camera", "Cámara", mms)
+        option("photos", "Fotos", mms)
+        option("audio", "Audio", mms)
+        option("images", "#imágenes", mms)
+        option("checkin", "Check In", soon)
+        option("touch", "Digital Touch", soon)
+        option("memoji", "Memoji", soon)
+        option("sticker", "Stickers", soon)
+        option("later", "Enviar después", soon)
+        panel.addView(ScrollView(this).apply { addView(col); isVerticalScrollBarEnabled = false },
+            FrameLayout.LayoutParams(-1, -1))
+
+        shade.addView(panel, FrameLayout.LayoutParams(minOf(dp(320), root.width - dp(20)), height,
+            Gravity.BOTTOM or Gravity.START).apply { leftMargin = dp(10); bottomMargin = navBottom + dp(40) })
+        shade.setOnClickListener { close() }
+        root.addView(shade)
+        sheet = shade
+        dismiss = { close() }
+        panel.pivotX = dp(28).toFloat(); panel.pivotY = height.toFloat()
+        panel.alpha = 0f; panel.scaleX = 0.2f; panel.scaleY = 0.2f
+        panel.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(280)
+            .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.25f, 1f))
+            .setUpdateListener { panel.invalidate() }.start()
     }
 
     private fun closeSearch() {
