@@ -134,7 +134,7 @@ class Bubble(private val color: Int, private val mine: Boolean, private val tail
     @Deprecated("") override fun getOpacity() = PixelFormat.TRANSLUCENT
 }
 
-class Icon(context: Context, private val kind: String, private val color: Int) : View(context) {
+class Icon(context: Context, private val kind: String, var color: Int) : View(context) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
     }
@@ -213,6 +213,13 @@ class Icon(context: Context, private val kind: String, private val color: Int) :
                 c.drawLine(11f, 13f, 33f, 13f, p); c.drawLine(18f, 9f, 26f, 9f, p)
                 p.style = Paint.Style.FILL
                 c.drawPath(Path().apply { moveTo(13f, 16f); lineTo(31f, 16f); lineTo(29f, 33f); quadTo(29f, 35f, 27f, 35f); lineTo(17f, 35f); quadTo(15f, 35f, 15f, 33f); close() }, p)
+                p.style = Paint.Style.STROKE
+            }
+            "moon" -> {
+                p.style = Paint.Style.FILL
+                val moon = Path().apply { addCircle(21f, 23f, 15f, Path.Direction.CW) }
+                moon.op(Path().apply { addCircle(30f, 16f, 13f, Path.Direction.CW) }, Path.Op.DIFFERENCE)
+                c.drawPath(moon, p)
                 p.style = Paint.Style.STROKE
             }
             "lock" -> {
@@ -524,6 +531,104 @@ class Thought(context: Context, private val mine: Boolean, private val dark: Boo
     }
 }
 
+// Descarga título e imagen de un enlace y los guarda en memoria
+object Links {
+    class Preview(val title: String, val image: Bitmap?)
+    private val cache = HashMap<String, Preview>()
+    private val waiting = HashMap<String, ArrayList<(Preview) -> Unit>>()
+    private val pool = java.util.concurrent.Executors.newFixedThreadPool(4)
+    private val main = Handler(Looper.getMainLooper())
+
+    fun first(text: String): String? {
+        val f = android.util.Patterns.WEB_URL.matcher(text)
+        while (f.find()) {
+            val u = f.group()
+            if (f.start() > 0 && text[f.start() - 1] == '@') continue
+            if (u.startsWith("http", true) || u.startsWith("www.", true) || u.contains("/")) return u
+        }
+        return null
+    }
+
+    fun full(u: String) = when {
+        u.startsWith("https://", true) -> u
+        u.startsWith("http://", true) -> "https://" + u.substring(7)
+        else -> "https://$u"
+    }
+
+    fun host(u: String) = Uri.parse(full(u)).host?.removePrefix("www.") ?: u
+    fun cached(u: String) = cache[u]
+
+    fun load(u: String, done: (Preview) -> Unit) {
+        cache[u]?.let { done(it); return }
+        waiting[u]?.let { it.add(done); return }
+        waiting[u] = arrayListOf(done)
+        pool.execute {
+            val result = try { fetch(full(u)) } catch (e: Exception) { null }
+            main.post {
+                val value = result ?: Preview(host(u), null)
+                // Si falló, no se guarda: se vuelve a intentar la próxima vez
+                if (result != null) cache[u] = value
+                waiting.remove(u)?.forEach { it(value) }
+            }
+        }
+    }
+
+    private fun bytes(url: String, limit: Int): ByteArray {
+        val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+        c.connectTimeout = 5000; c.readTimeout = 5000
+        c.setRequestProperty("User-Agent", "Mozilla/5.0 (compatible; MiMensajes)")
+        try {
+            c.inputStream.use { input ->
+                val out = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(8192)
+                while (out.size() < limit) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    out.write(buffer, 0, n)
+                }
+                return out.toByteArray()
+            }
+        } finally { c.disconnect() }
+    }
+
+    private fun picture(url: String): Bitmap? = try {
+        val data = bytes(url, 4_000_000)
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(data, 0, data.size, o)
+        o.inSampleSize = 1
+        while (maxOf(o.outWidth, o.outHeight) / o.inSampleSize > 900) o.inSampleSize *= 2
+        o.inJustDecodeBounds = false
+        BitmapFactory.decodeByteArray(data, 0, data.size, o)
+    } catch (e: Exception) { null }
+
+    private fun fetch(url: String): Preview {
+        val uri = Uri.parse(url)
+        val h = uri.host?.removePrefix("www.")?.removePrefix("m.") ?: ""
+        val video = if (h == "youtu.be") uri.pathSegments.firstOrNull()
+            else if (h == "youtube.com") uri.getQueryParameter("v")
+                ?: uri.pathSegments.getOrNull(1)?.takeIf { uri.pathSegments[0] == "shorts" }
+            else null
+        if (video != null) {
+            val json = org.json.JSONObject(String(bytes("https://www.youtube.com/oembed?format=json&url=" + Uri.encode(url), 100_000)))
+            return Preview(json.getString("title"), picture("https://i.ytimg.com/vi/$video/hqdefault.jpg"))
+        }
+        val page = String(bytes(url, 600_000))
+        val tags = Regex("<meta\\s[^>]*>", RegexOption.IGNORE_CASE).findAll(page).map { it.value }.toList()
+        fun meta(name: String): String? {
+            val tag = tags.firstOrNull { Regex("(property|name)\\s*=\\s*[\"']$name[\"']", RegexOption.IGNORE_CASE).containsMatchIn(it) }
+                ?: return null
+            return Regex("content\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)')", RegexOption.IGNORE_CASE).find(tag)
+                ?.let { it.groupValues[1].ifEmpty { it.groupValues[2] } }
+        }
+        val raw = meta("og:title")
+            ?: Regex("<title[^>]*>([^<]*)</title>", RegexOption.IGNORE_CASE).find(page)?.groupValues?.get(1)
+            ?: host(url)
+        val title = android.text.Html.fromHtml(raw, 0).toString().trim()
+        val image = meta("og:image")?.let { picture(full(java.net.URL(java.net.URL(url), it.replace("&amp;", "&")).toString())) }
+        return Preview(title, image)
+    }
+}
+
 class Toggle(context: Context, private var on: Boolean, private val dark: Boolean, changed: (Boolean) -> Unit) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var pos = if (on) 1f else 0f
@@ -659,7 +764,7 @@ class MainActivity : Activity() {
             DateUtils.isToday(d) -> "hoy"
             DateUtils.isToday(d + DateUtils.DAY_IN_MILLIS) -> "ayer"
             now - d < 6 * DateUtils.DAY_IN_MILLIS -> format(d, "EEEE")
-            else -> format(d, "d/MM/yy")
+            else -> format(d, "dd/MM/yyyy")
         }
     }
 
@@ -846,11 +951,16 @@ class MainActivity : Activity() {
         })
         toggle()
         field = input
-        pill.addView(input, FrameLayout.LayoutParams(-1, -2))
-        pill.addView(wave, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.END or Gravity.BOTTOM))
-        pill.addView(up, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.END or Gravity.BOTTOM).apply {
+        val stack = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        composerPreview(stack, input)
+        val line = FrameLayout(this)
+        line.addView(input, FrameLayout.LayoutParams(-1, -2))
+        line.addView(wave, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.END or Gravity.BOTTOM))
+        line.addView(up, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.END or Gravity.BOTTOM).apply {
             rightMargin = dp(4); bottomMargin = dp(4)
         })
+        stack.addView(line)
+        pill.addView(stack, FrameLayout.LayoutParams(-1, -2))
         bar.addView(pill, LinearLayout.LayoutParams(0, -2, 1f))
         val marks = picked
         if (marks != null) {
@@ -938,11 +1048,13 @@ class MainActivity : Activity() {
     private var dismiss: (() -> Unit)? = null
     private var lifted: View? = null
     private var popup: PopupWindow? = null
+    private var composing = false
 
     private fun closeProfile() {
         val root = findViewById<FrameLayout>(android.R.id.content)
         lifted?.alpha = 1f; lifted = null; dismiss = null
         popup?.let { popup = null; it.dismiss() }
+        composing = false
         sheet?.let { root.removeView(it) }; sheet = null
         if (Build.VERSION.SDK_INT >= 31) root.getChildAt(0)?.setRenderEffect(null)
     }
@@ -1014,6 +1126,7 @@ class MainActivity : Activity() {
         alerts.addView(label("Ocultar alertas", 17f), LinearLayout.LayoutParams(0, -2, 1f))
         alerts.addView(Toggle(this, prefs(this).getBoolean("mute_" + key(to), false), dark) { on ->
             prefs(this).edit().putBoolean("mute_" + key(to), on).apply()
+            refreshChat()
         }, LinearLayout.LayoutParams(dp(56), dp(26)))
         card().addView(alerts, LinearLayout.LayoutParams(-1, dp(48)))
 
@@ -1053,6 +1166,7 @@ class MainActivity : Activity() {
 
     override fun onRestart() {
         super.onRestart()
+        if (composing) return
         val wasOpen = sheet != null
         people.clear(); show()
         val to = chat
@@ -1063,21 +1177,286 @@ class MainActivity : Activity() {
         try { startActivity(i) } catch (e: Exception) { Toast.makeText(this, "No hay app para esto", Toast.LENGTH_SHORT).show() }
     }
 
+    private fun linkCard(url: String, mine: Boolean, tail: Boolean, auto: Boolean): FrameLayout {
+        val width = minOf((resources.displayMetrics.widthPixels * 0.76f).toInt(), dp(310))
+        val plain = if (dark) Color.rgb(44, 44, 47) else Color.rgb(233, 233, 235)
+        val density = resources.displayMetrics.density
+        val card = FrameLayout(this).apply { background = Bubble(plain, mine, tail, density) }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; background = round(Color.TRANSPARENT).apply { cornerRadius = dp(19).toFloat() }
+            clipToOutline = true
+        }
+        val media = FrameLayout(this).apply { visibility = View.GONE; setBackgroundColor(Color.argb(60, 128, 128, 128)) }
+        val image = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        media.addView(image, FrameLayout.LayoutParams(-1, -1))
+        val host = Links.host(url)
+        if (listOf("youtu.be", "youtube.com", "m.youtube.com", "vimeo.com", "tiktok.com", "vm.tiktok.com").contains(host)) {
+            val play = object : View(this) {
+                val p = Paint(Paint.ANTI_ALIAS_FLAG)
+                override fun onDraw(c: Canvas) {
+                    val u = getWidth() / 44f
+                    c.scale(u, u)
+                    p.color = Color.argb(215, 235, 235, 235); c.drawCircle(22f, 22f, 22f, p)
+                    p.color = Color.BLACK
+                    c.drawPath(Path().apply { moveTo(17f, 14f); lineTo(32f, 22f); lineTo(17f, 30f); close() }, p)
+                }
+            }
+            media.addView(play, FrameLayout.LayoutParams(dp(56), dp(56), Gravity.CENTER))
+        }
+        content.addView(media, LinearLayout.LayoutParams(-1, (width * 0.56f).toInt()))
+        val info = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(14), dp(10), dp(8), dp(10)) }
+        val words = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val title = bold(host, 16f).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }
+        val site = label(host, 14f, dim)
+        words.addView(title); words.addView(site)
+        info.addView(words, LinearLayout.LayoutParams(0, -2, 1f))
+        info.addView(Icon(this, "chevron", dim), LinearLayout.LayoutParams(dp(22), dp(22)))
+        content.addView(info)
+        card.addView(content, FrameLayout.LayoutParams(width, -2).apply {
+            if (mine) rightMargin = dp(6) else leftMargin = dp(6)
+        })
+
+        fun render(preview: Links.Preview) {
+            title.text = preview.title
+            val picture = preview.image
+            if (picture == null) { media.visibility = View.GONE; return }
+            image.setImageBitmap(picture); media.visibility = View.VISIBLE
+            // El color de la tarjeta sale de la imagen, oscurecido
+            val one = Bitmap.createScaledBitmap(picture, 1, 1, true).getPixel(0, 0)
+            val tint = Color.rgb((Color.red(one) * 0.45f).toInt(), (Color.green(one) * 0.45f).toInt(), (Color.blue(one) * 0.45f).toInt())
+            card.background = Bubble(tint, mine, tail, density)
+            title.setTextColor(Color.WHITE); site.setTextColor(Color.rgb(174, 184, 196))
+        }
+        fun start() {
+            if (Links.cached(url) == null) media.visibility = View.VISIBLE
+            Links.load(url) { render(it) }
+        }
+        var loaded = auto || Links.cached(url) != null
+        if (loaded) start() else site.text = "$host · Toca para ver la vista previa"
+        card.setOnClickListener {
+            if (!loaded) { loaded = true; site.text = host; start() }
+            else open(Intent(Intent.ACTION_VIEW, Uri.parse(Links.full(url))))
+        }
+        return card
+    }
+
+    // Vista previa dentro de la caja de texto, antes de enviar
+    private fun composerPreview(holder: LinearLayout, input: EditText) {
+        var shownUrl: String? = null
+        var hidden: String? = null
+        val box = FrameLayout(this).apply { visibility = View.GONE; setPadding(0, dp(8), 0, 0) }
+        holder.addView(box, 0, LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        val check = Runnable {
+            val url = Links.first(input.text.toString())?.takeIf { it != hidden }
+            if (url != shownUrl) {
+                shownUrl = url; box.removeAllViews()
+                box.visibility = if (url == null) View.GONE else View.VISIBLE
+                if (url != null) {
+                    box.addView(linkCard(url, true, false, true))
+                    box.addView(button("x", Color.WHITE, Color.argb(190, 60, 60, 64)) {
+                        hidden = url; shownUrl = null; box.removeAllViews(); box.visibility = View.GONE
+                    }, FrameLayout.LayoutParams(dp(28), dp(28), Gravity.TOP or Gravity.END).apply { topMargin = dp(6); rightMargin = dp(12) })
+                }
+            }
+        }
+        input.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: Editable?) { input.removeCallbacks(check); input.postDelayed(check, 250) }
+        })
+        input.post(check)
+    }
+
+    private fun allContacts(q: String): List<Pair<String, String>> {
+        if (q.isNotBlank()) return contacts(q)
+        return try {
+            val out = ArrayList<Pair<String, String>>()
+            contentResolver.query(android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                arrayOf("display_name", "data1"), null, null, "display_name ASC")?.use {
+                while (it.moveToNext() && out.size < 300) out.add((it.getString(0) ?: "") to (it.getString(1) ?: ""))
+            }
+            out.distinctBy { key(it.second) }
+        } catch (e: Exception) { emptyList() }
+    }
+
     private fun compose() {
-        val e = EditText(this).apply { inputType = android.text.InputType.TYPE_CLASS_PHONE; hint = "Número" }
-        AlertDialog.Builder(this).setTitle("Nuevo mensaje").setView(e).setNegativeButton("Cancelar", null)
-            .setPositiveButton("Aceptar") { _, _ -> if (e.text.isNotBlank()) { chat = e.text.toString(); draft = ""; show() } }.show()
+        closeProfile()
+        composing = true
+        val root = findViewById<FrameLayout>(android.R.id.content)
+        val keyboard = getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+        var chosen: String? = null
+        val shade = FrameLayout(this).apply { setBackgroundColor(Color.argb(110, 0, 0, 0)); isClickable = true }
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; isClickable = true
+            background = GradientDrawable().apply {
+                setColor(if (dark) Color.rgb(22, 22, 24) else Color.WHITE)
+                val r = dp(36).toFloat(); cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+            }
+        }
+        val field2 = if (dark) Color.rgb(38, 38, 41) else Color.rgb(242, 242, 244)
+        var closing = false
+        fun close() {
+            if (closing) return
+            closing = true
+            keyboard.hideSoftInputFromWindow(root.windowToken, 0)
+            panel.animate().translationY(root.height.toFloat()).setDuration(250)
+                .withEndAction { if (sheet === shade) closeProfile() }.start()
+        }
+
+        val head = FrameLayout(this)
+        head.addView(bold("Nuevo iMessage", 17f).apply { gravity = Gravity.CENTER }, FrameLayout.LayoutParams(-1, -1))
+        head.addView(button("x", fg, field2) { close() },
+            FrameLayout.LayoutParams(dp(46), dp(46), Gravity.END or Gravity.CENTER_VERTICAL).apply { rightMargin = dp(16) })
+        panel.addView(head, LinearLayout.LayoutParams(-1, dp(76)))
+
+        val toRow = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL; setPadding(dp(18), 0, dp(10), 0)
+            background = round(field2)
+        }
+        toRow.addView(label("Para:", 16f, dim))
+        val chip = label("", 16f, blue).apply {
+            visibility = View.GONE; isSingleLine = true; background = round(soft); setPadding(dp(12), dp(4), dp(12), dp(4))
+        }
+        toRow.addView(chip, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(6) })
+        val who2 = EditText(this).apply {
+            textSize = 16f; setTextColor(fg); isSingleLine = true; background = null
+            inputType = android.text.InputType.TYPE_CLASS_TEXT
+        }
+        toRow.addView(who2, LinearLayout.LayoutParams(0, -2, 1f))
+        val results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+        val input = EditText(this).apply {
+            hint = "iMessage"; textSize = 17f; setTextColor(fg); setHintTextColor(dim)
+            background = null; minHeight = dp(44); maxHeight = dp(160); setPadding(dp(18), dp(9), dp(48), dp(9))
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        }
+        fun choose(name: String, number: String) {
+            chosen = number
+            chip.text = name; chip.visibility = View.VISIBLE
+            who2.setText(""); who2.visibility = View.INVISIBLE; results.removeAllViews()
+            input.hint = service(number); input.requestFocus()
+        }
+        chip.setOnClickListener {
+            chosen = null; chip.visibility = View.GONE; who2.visibility = View.VISIBLE
+            input.hint = "iMessage"; who2.requestFocus()
+        }
+        fun suggest(q: String) {
+            results.removeAllViews()
+            allContacts(q).forEach { (name, number) ->
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL; setPadding(dp(24), dp(10), dp(24), dp(10))
+                    setOnClickListener { choose(name.ifBlank { number }, number) }
+                }
+                row.addView(bold(name, 16f)); row.addView(label(number, 14f, dim))
+                results.addView(row)
+            }
+        }
+        toRow.addView(button("plus", fg, soft) {
+            chosen = null; chip.visibility = View.GONE; who2.visibility = View.VISIBLE; who2.requestFocus()
+            suggest("")
+        }, LinearLayout.LayoutParams(dp(36), dp(36)))
+        who2.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                if (chosen != null) return
+                val q = s.toString()
+                if (q.isBlank()) results.removeAllViews() else suggest(q)
+            }
+        })
+        panel.addView(toRow, LinearLayout.LayoutParams(-1, dp(52)).apply { leftMargin = dp(16); rightMargin = dp(16) })
+        panel.addView(ScrollView(this).apply { addView(results) }, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        val bar = LinearLayout(this).apply { gravity = Gravity.BOTTOM; setPadding(dp(16), dp(8), dp(16), dp(8)) }
+        bar.addView(button("plus", fg, field2) { attachments(panel) },
+            LinearLayout.LayoutParams(dp(44), dp(44)).apply { rightMargin = dp(12) })
+        val wave = Icon(this, "wave", dim).apply { setOnClickListener {
+            try {
+                startActivityForResult(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM), 3)
+            } catch (e: Exception) { Toast.makeText(this@MainActivity, "No hay dictado disponible", Toast.LENGTH_SHORT).show() }
+        } }
+        val up = button("up", Color.WHITE, blue) {
+            val number = chosen ?: who2.text.toString().trim().takeIf { t -> t.any { it.isDigit() } && t.none { it.isLetter() } }
+            val text = input.text.toString()
+            if (number == null) Toast.makeText(this, "Elige un destinatario", Toast.LENGTH_SHORT).show()
+            else if (text.isNotBlank()) {
+                send(this, number, text)
+                keyboard.hideSoftInputFromWindow(root.windowToken, 0)
+                openChat(number)
+            }
+        }.apply { visibility = View.GONE }
+        input.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                wave.visibility = if (s.isNullOrBlank()) View.VISIBLE else View.GONE
+                up.visibility = if (s.isNullOrBlank()) View.GONE else View.VISIBLE
+            }
+        })
+        field = input
+        val stack = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = round(field2).apply { cornerRadius = dp(22).toFloat() } }
+        composerPreview(stack, input)
+        val line = FrameLayout(this)
+        line.addView(input, FrameLayout.LayoutParams(-1, -2))
+        line.addView(wave, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.END or Gravity.BOTTOM))
+        line.addView(up, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.END or Gravity.BOTTOM).apply {
+            rightMargin = dp(4); bottomMargin = dp(4)
+        })
+        stack.addView(line)
+        bar.addView(stack, LinearLayout.LayoutParams(0, -2, 1f))
+        panel.addView(bar)
+
+        shade.addView(panel, FrameLayout.LayoutParams(-1, -1))
+        root.addView(shade)
+        sheet = shade
+        dismiss = { close() }
+        insets(shade) { t, b ->
+            (panel.layoutParams as FrameLayout.LayoutParams).topMargin = t + dp(10)
+            panel.setPadding(0, 0, 0, b); panel.requestLayout()
+        }
+        panel.translationY = resources.displayMetrics.heightPixels.toFloat()
+        panel.animate().translationY(0f).setDuration(300)
+            .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.25f, 1f))
+            .withEndAction { who2.requestFocus(); keyboard.showSoftInput(who2, 0) }.start()
     }
 
     private fun load(where: String?, args: Array<String>?): List<Msg> = try {
         val out = ArrayList<Msg>()
         contentResolver.query(Sms.CONTENT_URI, arrayOf(Sms.THREAD_ID, Sms.ADDRESS, Sms.BODY, Sms.DATE, Sms.TYPE, Sms.READ),
             where, args, "date DESC")?.use {
-            while (it.moveToNext() && out.size < 2000)
-                out.add(Msg(it.getLong(0), it.getString(1) ?: "", it.getString(2) ?: "", it.getLong(3), it.getInt(4), it.getInt(5) == 1))
+            val saved = prefs(this)
+            while (it.moveToNext() && out.size < 2000) {
+                val address = it.getString(1) ?: ""
+                val date = it.getLong(3)
+                val type = it.getInt(4)
+                val read = type != Sms.MESSAGE_TYPE_INBOX || it.getInt(5) == 1 || date <= saved.getLong("seen_" + key(address), 0L)
+                out.add(Msg(it.getLong(0), address, it.getString(2) ?: "", date, type, read))
+            }
         }
         out
     } catch (e: SecurityException) { emptyList() }
+
+    private fun markRead(thread: String, address: String) {
+        val k = key(address)
+        val pending = load(null, null).filter { !it.read && ("${it.thread}" == thread || key(it.address) == k) }
+        val edit = prefs(this).edit()
+        pending.groupBy { key(it.address) }.forEach { (number, msgs) -> edit.putLong("seen_$number", msgs.maxOf { it.date }) }
+        edit.apply()
+        val value = ContentValues().apply { put(Sms.READ, 1); put(Sms.SEEN, 1) }
+        (pending.map { "${it.thread}" } + thread).distinct().forEach {
+            try { contentResolver.update(Sms.CONTENT_URI, value, "thread_id=? AND read=0", arrayOf(it)) } catch (_: Exception) {}
+        }
+        val nm = getSystemService(NotificationManager::class.java)
+        (pending.map { it.address } + address).distinct().forEach { nm.cancel(it.hashCode()) }
+    }
+
+    private fun markUnread(m: Msg, date: Long) {
+        prefs(this).edit().putLong("seen_" + key(m.address), date - 1).apply()
+        contentResolver.update(Sms.CONTENT_URI, ContentValues().apply { put(Sms.READ, 0) },
+            "thread_id=? AND date=?", arrayOf("${m.thread}", "$date"))
+    }
 
     private fun fill() {
         val box = list ?: return
@@ -1223,9 +1602,7 @@ class MainActivity : Activity() {
         if (unread || incoming != null)
             add(view.leading, if (unread) "bubblefill" else "unread", blue, 52, 52,
                 if (unread) "Marcar como leído" else "Marcar como no leído") {
-                val value = ContentValues().apply { put(Sms.READ, if (unread) 1 else 0) }
-                if (unread) contentResolver.update(Sms.CONTENT_URI, value, "thread_id=? AND read=0", arrayOf("${m.thread}"))
-                else contentResolver.update(Sms.CONTENT_URI, value, "thread_id=? AND date=?", arrayOf("${m.thread}", "${incoming!!.date}"))
+                if (unread) markRead("${m.thread}", m.address) else markUnread(m, incoming!!.date)
             }
         val muted = prefs(this).getBoolean("mute_$k", false)
         add(view.trailing, if (muted) "bellon" else "bellfill", Color.rgb(97, 85, 245), 54, 45,
@@ -1418,14 +1795,12 @@ class MainActivity : Activity() {
                     }.show()
             }
         } else {
-            val unread = load("thread_id=? AND read=0", arrayOf("${m.thread}")).isNotEmpty()
+            val unread = load("thread_id=?", arrayOf("${m.thread}")).any { !it.read }
             val incoming = msgs.lastOrNull { it.type == Sms.MESSAGE_TYPE_INBOX }
             val muted = prefs(this).getBoolean("mute_$k", false)
             item("pin", if (k in marked(this, "pins")) "Dejar de fijar" else "Fijar", fg) { pin(m); show() }
             if (unread || incoming != null) item("unread", if (unread) "Marcar como leído" else "Marcar como no leído", fg) {
-                val value = ContentValues().apply { put(Sms.READ, if (unread) 1 else 0) }
-                if (unread) contentResolver.update(Sms.CONTENT_URI, value, "thread_id=? AND read=0", arrayOf("${m.thread}"))
-                else contentResolver.update(Sms.CONTENT_URI, value, "thread_id=? AND date=?", arrayOf("${m.thread}", "${incoming!!.date}"))
+                if (unread) markRead("${m.thread}", m.address) else markUnread(m, incoming!!.date)
                 show()
             }
             item("belloff", if (muted) "Mostrar alertas" else "Ocultar alertas", fg) {
@@ -1515,10 +1890,10 @@ class MainActivity : Activity() {
         anim = tween(0f, 1f, 360) { progress = it; frame(it, 0f); blur(it) }
     }
 
-    private fun attachments() {
-        closeProfile()
+    private fun attachments(behind: View? = null) {
+        if (behind == null) closeProfile()
         val root = findViewById<FrameLayout>(android.R.id.content)
-        val source = list ?: return
+        val source = behind ?: list ?: return
         var statusTop = 0
         var navBottom = 0
         if (Build.VERSION.SDK_INT >= 30) root.rootWindowInsets?.getInsets(WindowInsets.Type.systemBars())?.let {
@@ -1538,7 +1913,7 @@ class MainActivity : Activity() {
             if (closing) return
             closing = true
             panel.animate().alpha(0f).scaleX(0.2f).scaleY(0.2f).setDuration(200).withEndAction {
-                if (popup === window) closeProfile()
+                if (popup === window) { popup = null; window.dismiss() }
                 after()
             }.start()
         }
@@ -1975,9 +2350,17 @@ class MainActivity : Activity() {
                 bubble.text = text
                 bubble.setOnClickListener { expanded.add(m.date); bubble.text = m.body }
             }
-            if (m.date == jump) scroll?.postDelayed({ scroll?.scrollTo(0, bubble.top - dp(160)); jump = 0L }, 300)
-            val side = if (mine) Gravity.END else Gravity.START
             val marks = picked
+            val url = Links.first(m.body)
+            val card = url?.let { linkCard(it, mine, tail, mine || who(to).name != to) }
+            val onlyLink = card != null && m.body.trim() == url
+            val shown: View = if (onlyLink) card!! else bubble
+            if (card != null && !onlyLink) bubble.background = Bubble(if (mine) blue else soft, mine, false, resources.displayMetrics.density)
+            if (card != null) {
+                if (marks == null) card.setOnLongClickListener { actions(m); true }
+            }
+            if (m.date == jump) scroll?.postDelayed({ scroll?.scrollTo(0, shown.top - dp(160)); jump = 0L }, 300)
+            val side = if (mine) Gravity.END else Gravity.START
             val reaction = prefs(this).getString("react_${m.date}", null)
             if (reaction != null) box.addView(label(reaction, 15f).apply {
                 background = round(soft); setPadding(dp(8), dp(3), dp(8), dp(3)); elevation = dp(4).toFloat()
@@ -1986,8 +2369,8 @@ class MainActivity : Activity() {
             })
             val spacing = if (tail) 6 else 0
             if (marks == null) {
-                bubble.setOnLongClickListener { actions(m); true }
-                box.addView(bubble, LinearLayout.LayoutParams(-2, -2).apply {
+                shown.setOnLongClickListener { actions(m); true }
+                box.addView(shown, LinearLayout.LayoutParams(-2, -2).apply {
                     gravity = side; leftMargin = dp(10); rightMargin = dp(10); topMargin = dp(2); bottomMargin = dp(spacing)
                 })
             } else {
@@ -1998,17 +2381,21 @@ class MainActivity : Activity() {
                         shape = GradientDrawable.OVAL
                         if (m.date in marks) setColor(blue) else setStroke(dp(2), dim)
                     }
-                    check.alpha = 1f
+                    check.color = if (m.date in marks) Color.WHITE else Color.TRANSPARENT
+                    check.invalidate()
                 }
                 paint()
                 row.addView(check, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.START or Gravity.CENTER_VERTICAL).apply { leftMargin = dp(12) })
-                row.addView(bubble, FrameLayout.LayoutParams(-2, -2, side).apply {
+                row.addView(shown, FrameLayout.LayoutParams(-2, -2, side).apply {
                     leftMargin = dp(if (mine) 10 else 46); rightMargin = dp(10)
                 })
                 val pick = View.OnClickListener { if (!marks.remove(m.date)) marks.add(m.date); paint() }
-                row.setOnClickListener(pick); bubble.setOnClickListener(pick)
+                row.setOnClickListener(pick); shown.setOnClickListener(pick)
                 box.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2); bottomMargin = dp(spacing) })
             }
+            if (card != null && !onlyLink) box.addView(card, LinearLayout.LayoutParams(-2, -2).apply {
+                gravity = side; leftMargin = dp(10); rightMargin = dp(10); bottomMargin = dp(spacing)
+            })
             val status = when {
                 m.type == Sms.MESSAGE_TYPE_FAILED -> "No enviado"
                 m.type == Sms.MESSAGE_TYPE_OUTBOX -> "Enviando…"
@@ -2019,12 +2406,16 @@ class MainActivity : Activity() {
                 gravity = Gravity.END; setPadding(0, 0, dp(18), 0)
             })
         }
-        val others = load("read=0 AND type=1 AND thread_id!=?", arrayOf(thread)).size
+        if (prefs(this).getBoolean("mute_" + key(to), false)) {
+            val purple = Color.rgb(125, 122, 255)
+            val note = LinearLayout(this).apply { gravity = Gravity.CENTER; setPadding(dp(16), dp(16), dp(16), dp(10)) }
+            note.addView(Icon(this, "moon", purple), LinearLayout.LayoutParams(dp(20), dp(20)).apply { rightMargin = dp(4) })
+            note.addView(label("${who(to).name} tiene las notificaciones silenciadas", 13f, purple))
+            box.addView(note)
+        }
+        markRead(thread, to)
+        val others = load("type=1 AND thread_id!=?", arrayOf(thread)).count { !it.read && folderOf(it) == 0 }
         badge?.apply { text = others.toString(); visibility = if (others > 0) View.VISIBLE else View.GONE }
-        try {
-            contentResolver.update(Sms.CONTENT_URI, ContentValues().apply { put(Sms.READ, 1) },
-                "thread_id=? AND read=0", arrayOf(thread))
-        } catch (_: Exception) {}
         if (jump == 0L) scroll?.post { scroll?.fullScroll(View.FOCUS_DOWN) }
     }
 }
