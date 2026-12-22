@@ -774,6 +774,7 @@ class MainActivity : Activity() {
     private var dotsAfter = 0L
     private var dotsUntil = 0L
     private var field: EditText? = null
+    private var intro: Intro? = null
     private val glasses = ArrayList<Glass>()
     private val people = HashMap<String, Who>()
     private val es = Locale("es", "CO")
@@ -801,11 +802,16 @@ class MainActivity : Activity() {
         chat = b?.getString("chat")
         Later.scheduleAll(this)
         if (b == null) read(intent)
+        show()
+        // Primero las tarjetas de permisos; al terminar, lo de SMS
+        if (prefs(this).getBoolean("intro_done", false)) setup()
+        else intro = Intro(this) { intro = null; setup() }.also { it.start() }
+    }
+    private fun setup() {
         val roles = getSystemService(RoleManager::class.java)
         if (!roles.isRoleHeld(RoleManager.ROLE_SMS))
             startActivityForResult(roles.createRequestRoleIntent(RoleManager.ROLE_SMS), 1)
         else ask()
-        show()
     }
     override fun onActivityResult(r: Int, c: Int, d: Intent?) {
         if (r != 3) { ask(); return }
@@ -814,7 +820,9 @@ class MainActivity : Activity() {
     }
     private fun ask() = requestPermissions(arrayOf("android.permission.READ_SMS", "android.permission.SEND_SMS",
         "android.permission.RECEIVE_SMS", "android.permission.READ_CONTACTS", "android.permission.POST_NOTIFICATIONS"), 2)
-    override fun onRequestPermissionsResult(r: Int, p: Array<out String>, g: IntArray) { people.clear(); pictures.clear(); watch(); fill() }
+    override fun onRequestPermissionsResult(r: Int, p: Array<out String>, g: IntArray) {
+        if (r == Intro.REQUEST) { intro?.answered(); return }
+        people.clear(); pictures.clear(); watch(); fill() }
     private fun watch() {
         contentResolver.unregisterContentObserver(observer)
         listOf("content://mms-sms/", "content://sms/").forEach {
@@ -1432,7 +1440,7 @@ class MainActivity : Activity() {
         sheet = view
     }
 
-    override fun onDestroy() { popup?.dismiss(); super.onDestroy() }
+    override fun onDestroy() { intro?.close(); popup?.dismiss(); super.onDestroy() }
 
     override fun onRestart() {
         super.onRestart()
