@@ -23,6 +23,11 @@ import java.util.Locale
 import android.animation.ArgbEvaluator
 import android.animation.LayoutTransition
 import android.animation.ValueAnimator
+import android.text.SpannableStringBuilder
+import android.text.StaticLayout
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
+import android.text.style.UnderlineSpan
 import android.view.*
 import android.widget.*
 
@@ -136,6 +141,8 @@ class Icon(context: Context, private val kind: String, private val color: Int) :
             "wave" -> floatArrayOf(3f, 8f, 14f, 6f, 3f).forEachIndexed { i, h ->
                 c.drawLine(14f + i * 4, 22f - h / 2, 14f + i * 4, 22f + h / 2, p)
             }
+            "search" -> { p.strokeWidth = 3.2f; c.drawCircle(19f, 19f, 8.5f, p); c.drawLine(25.5f, 25.5f, 32f, 32f, p) }
+            "x" -> { c.drawLine(15f, 15f, 29f, 29f, p); c.drawLine(29f, 15f, 15f, 29f, p) }
             "chev" -> { p.strokeWidth = 3.4f; c.drawPath(Path().apply { moveTo(19f, 12f); lineTo(27.5f, 22f); lineTo(19f, 32f) }, p) }
             "chevron" -> {
                 p.strokeWidth = 3.8f; p.alpha = 190
@@ -205,7 +212,7 @@ class Glass(context: Context, private val source: View, private val dark: Boolea
         c.drawPaint(paint)
         if (fade != 0) {
             val mask = Paint().apply {
-                shader = LinearGradient(0f, if (fade > 0) h * 0.72f else h * 0.28f, 0f, if (fade > 0) h else 0f,
+                shader = LinearGradient(0f, if (fade > 0) h * 0.3f else 26 * d, 0f, if (fade > 0) h else 0f,
                     Color.BLACK, Color.TRANSPARENT, Shader.TileMode.CLAMP)
                 xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
             }
@@ -248,6 +255,10 @@ class MainActivity : Activity() {
     private var draft = ""
     private var query = ""
     private var onlyUnread = false
+    private var searching = false
+    private var section = ""
+    private var jump = 0L
+    private val expanded = HashSet<Long>()
     private var list: LinearLayout? = null
     private var scroll: ScrollView? = null
     private var badge: TextView? = null
@@ -305,7 +316,7 @@ class MainActivity : Activity() {
         draft = i.getStringExtra("sms_body") ?: i.getStringExtra(Intent.EXTRA_TEXT) ?: ""
     }
     @Deprecated("") override fun onBackPressed() {
-        if (sheet != null) closeProfile() else if (chat != null) { chat = null; show() } else super.onBackPressed()
+        if (sheet != null) closeProfile() else if (chat != null) { chat = null; show() } else if (searching) closeSearch() else super.onBackPressed()
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -381,35 +392,56 @@ class MainActivity : Activity() {
         val bar = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; clipToPadding = false }
         val pill = glass()
         val search = EditText(this).apply {
-            hint = "🔍  Buscar"; setText(query); textSize = 17f; setTextColor(fg); setHintTextColor(dim)
-            isSingleLine = true; background = null; setPadding(dp(18), 0, dp(18), 0)
+            hint = "Buscar"; setText(query); textSize = 17f; setTextColor(fg); setHintTextColor(dim)
+            isSingleLine = true; background = null; setPadding(dp(44), 0, dp(44), 0)
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
         }
+        val clear = Icon(this, "x", dim).apply { setOnClickListener { search.setText("") } }
+        clear.visibility = if (query.isEmpty()) View.GONE else View.VISIBLE
         search.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun afterTextChanged(s: Editable?) { query = s.toString(); fill(); scroll?.scrollTo(0, 0) }
+            override fun afterTextChanged(s: Editable?) {
+                query = s.toString(); section = ""
+                clear.visibility = if (query.isEmpty()) View.GONE else View.VISIBLE
+                fill(); scroll?.scrollTo(0, 0)
+            }
         })
         pill.addView(search, FrameLayout.LayoutParams(-1, -1))
+        pill.addView(Icon(this, "search", dim), FrameLayout.LayoutParams(dp(40), dp(40), Gravity.CENTER_VERTICAL).apply { leftMargin = dp(6) })
+        pill.addView(clear, FrameLayout.LayoutParams(dp(40), dp(40), Gravity.END or Gravity.CENTER_VERTICAL).apply { rightMargin = dp(4) })
         bar.addView(pill, LinearLayout.LayoutParams(0, dp(46), 1f))
-        val write = glass().apply { setOnClickListener { compose() } }
-        write.addView(Icon(this, "compose", fg), FrameLayout.LayoutParams(dp(46), dp(46)))
+        val write = glass().apply { setOnClickListener { if (searching) closeSearch() else compose() } }
+        fun mode() {
+            head.visibility = if (searching) View.GONE else View.VISIBLE
+            write.removeAllViews()
+            write.addView(Icon(this, if (searching) "x" else "compose", fg), FrameLayout.LayoutParams(dp(46), dp(46)))
+        }
+        mode()
         bar.addView(write, LinearLayout.LayoutParams(dp(46), dp(46)).apply { leftMargin = dp(10) })
+        screen.isFocusableInTouchMode = true
+        search.setOnFocusChangeListener { _, focus ->
+            if (focus && !searching) {
+                searching = true; mode(); fill(); scroll?.scrollTo(0, 0)
+                content.setPadding(0, content.paddingTop - dp(48), 0, content.paddingBottom)
+            }
+        }
         screen.addView(bar, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
 
         var top = 0
         var bottom = 0
         scroll!!.setOnScrollChangeListener { _, _, y, _, _ ->
-            small.alpha = ((y - dp(30)) / dp(20).toFloat()).coerceIn(0f, 1f)
+            small.alpha = if (searching) 0f else ((y - dp(30)) / dp(20).toFloat()).coerceIn(0f, 1f)
             redraw()
         }
         content.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> scroll?.post { redraw() } }
         setContentView(screen)
         insets(screen) { t, b ->
             top = t; bottom = b
-            head.setPadding(0, t + dp(4), 0, 0); bar.setPadding(dp(16), dp(8), dp(16), b + dp(10))
-            topFade.layoutParams = topFade.layoutParams.apply { height = t + dp(64) }
+            head.setPadding(0, t + dp(12), 0, 0); bar.setPadding(dp(16), dp(8), dp(16), b + dp(10))
+            topFade.layoutParams = topFade.layoutParams.apply { height = t + dp(86) }
             bottomFade.layoutParams = bottomFade.layoutParams.apply { height = b + dp(64) }
-            content.setPadding(0, top + dp(52), 0, bottom + dp(72))
+            content.setPadding(0, top + dp(if (searching) 12 else 60), 0, bottom + dp(72))
         }
         fill()
     }
@@ -487,20 +519,20 @@ class MainActivity : Activity() {
         screen.addView(bar, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
 
         var top = 0
-        fun pad() { content.setPadding(0, top + dp(108), 0, bar.height + dp(4)) }
+        fun pad() { content.setPadding(0, top + dp(116), 0, bar.height + dp(4)) }
         bar.addOnLayoutChangeListener { _, _, t, _, b, _, oldT, _, oldB ->
             if (b - t != oldB - oldT) bar.post {
                 pad()
                 bottomFade.layoutParams = bottomFade.layoutParams.apply { height = bar.height }
-                scroll?.post { scroll?.fullScroll(View.FOCUS_DOWN); input.requestFocus() }
+                scroll?.post { if (jump == 0L) scroll?.fullScroll(View.FOCUS_DOWN); input.requestFocus() }
             }
         }
         scroll!!.setOnScrollChangeListener { _, _, _, _, _ -> redraw() }
         content.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> scroll?.post { redraw() } }
         setContentView(screen)
         insets(screen) { t, b ->
-            top = t; head.setPadding(0, t, 0, 0); bar.setPadding(dp(16), dp(8), dp(16), b + dp(10))
-            topFade.layoutParams = topFade.layoutParams.apply { height = t + dp(64) }
+            top = t; head.setPadding(0, t + dp(8), 0, 0); bar.setPadding(dp(16), dp(8), dp(16), b + dp(10))
+            topFade.layoutParams = topFade.layoutParams.apply { height = t + dp(86) }
             pad()
         }
         fill()
@@ -685,7 +717,7 @@ class MainActivity : Activity() {
         val box = list ?: return
         box.removeAllViews()
         val to = chat
-        if (to == null) fillHome(box) else fillChat(box, to)
+        if (to != null) fillChat(box, to) else if (searching) fillSearch(box) else fillHome(box)
     }
 
     private fun fillHome(box: LinearLayout) {
@@ -718,6 +750,129 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun closeSearch() {
+        searching = false; query = ""; section = ""
+        getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+            .hideSoftInputFromWindow(window.decorView.windowToken, 0)
+        show()
+    }
+
+    private fun contacts(q: String): List<Pair<String, String>> = try {
+        val out = ArrayList<Pair<String, String>>()
+        val phone = android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_FILTER_URI
+        if (q.isNotBlank()) contentResolver.query(Uri.withAppendedPath(phone, Uri.encode(q)),
+            arrayOf("display_name", "data1"), null, null, null)?.use {
+            while (it.moveToNext() && out.size < 20) out.add((it.getString(0) ?: "") to (it.getString(1) ?: ""))
+        }
+        out
+    } catch (e: Exception) { emptyList() }
+
+    private fun highlight(t: String): CharSequence {
+        val out = SpannableStringBuilder(t)
+        val i = if (query.isBlank()) -1 else t.indexOf(query, 0, true)
+        if (i >= 0) {
+            out.setSpan(ForegroundColorSpan(fg), i, i + query.length, 0)
+            out.setSpan(StyleSpan(Typeface.BOLD), i, i + query.length, 0)
+        }
+        return out
+    }
+
+    private fun openChat(address: String, date: Long = 0L) {
+        jump = date; chat = address; draft = ""; show()
+    }
+
+    private fun fillSearch(box: LinearLayout) {
+        val all = load(null, null)
+        val q = query.trim()
+        fun title(t: String, more: Boolean) {
+            val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(16), dp(18), dp(16), dp(8)) }
+            row.addView(bold(t, 20f), LinearLayout.LayoutParams(0, -2, 1f))
+            if (more || section == t) row.addView(label(if (section == t) "Ver menos" else "Ver todo", 16f, blue).apply {
+                setOnClickListener { section = if (section == t) "" else t; fill(); scroll?.scrollTo(0, 0) }
+            })
+            box.addView(row)
+        }
+
+        val talks = all.distinctBy { it.thread }.filter { it.address.contains(q, true) || who(it.address).name.contains(q, true) }
+        val known = talks.map { key(it.address) }.toSet()
+        val people = (talks.map { who(it.address).name to it.address } +
+            contacts(q).filter { key(it.second) !in known }).distinctBy { key(it.second) }
+
+        if (people.isNotEmpty() && (section == "" || section == "Conversaciones")) {
+            title("Conversaciones", people.size > 4)
+            val cells = if (section == "") people.take(8) else people
+            val row = GridLayout(this).apply { columnCount = 4; setPadding(dp(8), 0, dp(8), 0) }
+            val width = (resources.displayMetrics.widthPixels - dp(16)) / 4
+            cells.take(if (section == "") 4 else cells.size).forEach { (name, number) ->
+                val cell = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
+                    setPadding(dp(4), dp(4), dp(4), dp(8)); setOnClickListener { openChat(number) }
+                }
+                cell.addView(avatar(number, 64), LinearLayout.LayoutParams(dp(64), dp(64)))
+                cell.addView(label("", 13f, dim).apply {
+                    text = highlight(name); isSingleLine = true; gravity = Gravity.CENTER
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                })
+                row.addView(cell, ViewGroup.LayoutParams(width, -2))
+            }
+            box.addView(row)
+            if (q.isNotEmpty() && section == "") people.take(3).forEach { (name, number) ->
+                box.addView(label("", 16f, dim).apply {
+                    text = highlight("👤   Mensajes con: $name"); setPadding(dp(16), dp(14), dp(16), dp(14))
+                    setOnClickListener { openChat(number) }
+                })
+                box.addView(View(this).apply { setBackgroundColor(line) },
+                    LinearLayout.LayoutParams(-1, 1).apply { leftMargin = dp(16); rightMargin = dp(16) })
+            }
+        }
+
+        val found = if (q.isEmpty()) emptyList() else all.filter { it.body.contains(q, true) }
+        if (found.isNotEmpty() && (section == "" || section == "Mensajes")) {
+            title("Mensajes", found.size > 3)
+            found.take(if (section == "") 3 else 100).forEach { m ->
+                val item = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(6), dp(16), dp(10))
+                    setOnClickListener { openChat(m.address, m.date) }
+                }
+                val head = LinearLayout(this)
+                head.addView(bold(who(m.address).name, 14f), LinearLayout.LayoutParams(0, -2, 1f))
+                head.addView(label(day(m.date), 13f, dim))
+                item.addView(head)
+                val from = maxOf(0, m.body.indexOf(q, 0, true) - 40)
+                item.addView(label("", 16f, dim).apply {
+                    text = highlight(m.body.substring(from)); maxLines = 2
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    background = round(soft).apply { cornerRadius = dp(18).toFloat() }
+                    setPadding(dp(14), dp(8), dp(14), dp(8))
+                }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(4) })
+                box.addView(item)
+            }
+        }
+
+        val links = all.flatMap { m ->
+            val f = android.util.Patterns.WEB_URL.matcher(m.body)
+            val out = ArrayList<Pair<String, Msg>>()
+            while (f.find()) out.add(f.group() to m)
+            out
+        }.filter { (url, m) -> url.contains(q, true) || m.body.contains(q, true) || who(m.address).name.contains(q, true) }
+        if (links.isNotEmpty() && (section == "" || section == "Enlaces")) {
+            title("Enlaces", links.size > 3)
+            links.take(if (section == "") 3 else 100).forEach { (url, m) ->
+                val item = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL; background = round(soft).apply { cornerRadius = dp(14).toFloat() }
+                    setPadding(dp(14), dp(10), dp(14), dp(10))
+                    setOnClickListener { open(Intent(Intent.ACTION_VIEW, Uri.parse(if (url.contains("://")) url else "https://$url"))) }
+                }
+                item.addView(label(url, 15f, blue).apply { maxLines = 2 })
+                item.addView(label("${who(m.address).name} · ${day(m.date)}", 13f, dim))
+                box.addView(item, LinearLayout.LayoutParams(-1, -2).apply { leftMargin = dp(16); rightMargin = dp(16); bottomMargin = dp(8) })
+            }
+        }
+
+        if (q.isNotEmpty() && people.isEmpty() && found.isEmpty() && links.isEmpty())
+            box.addView(label("Sin resultados", 17f, dim).apply { gravity = Gravity.CENTER; setPadding(0, dp(60), 0, 0) })
+    }
+
     private fun fillChat(box: LinearLayout, to: String) {
         val thread = android.provider.Telephony.Threads.getOrCreateThreadId(this, to).toString()
         val msgs = load("thread_id=?", arrayOf(thread)).asReversed()
@@ -734,8 +889,19 @@ class MainActivity : Activity() {
             val bubble = label(m.body, 17f, if (mine) Color.WHITE else fg).apply {
                 background = Bubble(if (mine) blue else soft, mine, tail, resources.displayMetrics.density)
                 setPadding(dp(if (mine) 14 else 20), dp(8), dp(if (mine) 20 else 14), dp(8))
-                maxWidth = resources.displayMetrics.widthPixels * 3 / 4; setTextIsSelectable(true)
+                maxWidth = resources.displayMetrics.widthPixels * 3 / 4
             }
+            val wrap = StaticLayout.Builder.obtain(m.body, 0, m.body.length, bubble.paint, bubble.maxWidth - dp(34)).build()
+            if (wrap.lineCount > 8 && m.date !in expanded && m.date != jump) {
+                val text = SpannableStringBuilder(m.body.substring(0, wrap.getLineEnd(7)).trimEnd() + "…\n")
+                val start = text.length
+                text.append("Leer más")
+                text.setSpan(UnderlineSpan(), start, text.length, 0)
+                text.setSpan(StyleSpan(Typeface.BOLD), start, text.length, 0)
+                bubble.text = text
+                bubble.setOnClickListener { expanded.add(m.date); bubble.text = m.body; bubble.setTextIsSelectable(true) }
+            } else bubble.setTextIsSelectable(true)
+            if (m.date == jump) scroll?.postDelayed({ scroll?.scrollTo(0, bubble.top - dp(160)); jump = 0L }, 300)
             box.addView(bubble, LinearLayout.LayoutParams(-2, -2).apply {
                 gravity = if (mine) Gravity.END else Gravity.START
                 leftMargin = dp(10); rightMargin = dp(10); topMargin = dp(2); bottomMargin = dp(if (tail) 6 else 0)
@@ -756,6 +922,6 @@ class MainActivity : Activity() {
             contentResolver.update(Sms.CONTENT_URI, ContentValues().apply { put(Sms.READ, 1) },
                 "thread_id=? AND read=0", arrayOf(thread))
         } catch (_: Exception) {}
-        scroll?.post { scroll?.fullScroll(View.FOCUS_DOWN) }
+        if (jump == 0L) scroll?.post { scroll?.fullScroll(View.FOCUS_DOWN) }
     }
 }
