@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.AbsListView
@@ -63,7 +64,7 @@ class StickerPanel(
     private val editButton = c.text("EDITAR", 13f, dim).apply {
         typeface = Typeface.DEFAULT_BOLD
         background = c.shape(Color.argb(50, 142, 142, 147), 14)
-        setOnClickListener { editing = !editing; select(1) }
+        setOnClickListener { editing = !editing; if (editing) showOrder() else select(tab) }
     }
 
     private val stickers = ("❤️ 😍 🥰 😘 😂 🤣 🥳 😎 🤩 😭 🥺 😡 👍 👎 👏 🙏 💪 🔥 🎉 🎂 🌹 💐 ⭐ 💯 " +
@@ -89,12 +90,20 @@ class StickerPanel(
                     FrameLayout.LayoutParams(c.px(22), c.px(22), Gravity.TOP or Gravity.END))
             }
             val view = old as? TextView ?: c.text("", 34f, Color.BLACK)
-            view.text = if (editing && value != "＋" && value != "↺") "$value✕" else value
+            view.text = value
             view.setTextColor(fg)
-            view.textSize = if (editing) 30f else if (tab == 1 || tab == 3) 46f else 34f
+            view.textSize = if (tab == 1 || tab == 3) 46f else 34f
             view.layoutParams = AbsListView.LayoutParams(-1, c.px(if (tab == 1 || tab == 3) 76 else 58))
             // Los memojis van sobre un círculo de color
             view.background = if (tab == 3) c.shape(circle(i), 38) else null
+            if (value == "＋") return FrameLayout(c).apply {
+                layoutParams = AbsListView.LayoutParams(-1, c.px(76))
+                view.layoutParams = FrameLayout.LayoutParams(c.px(64), c.px(64), Gravity.CENTER)
+                view.textSize = 30f
+                view.background = c.shape(if (dark) Color.rgb(58, 58, 60) else Color.rgb(222, 222, 227), 32)
+                (view.parent as? ViewGroup)?.removeView(view)
+                addView(view)
+            }
             return view
         }
     }
@@ -103,10 +112,69 @@ class StickerPanel(
         verticalSpacing = c.px(4); horizontalSpacing = c.px(4)
         setOnItemClickListener { _, _, i, _ ->
             val value = items[i]
-            if (editing) remove(value)
+            if (value == "＋") addSticker()
             else if (tab == 1 || tab == 3) sendSticker(value, if (tab == 3) circle(i) else null)
             else insert(value)
         }
+    }
+
+    private val names = listOf("Recientes", "Stickers", "Emojis", "Memojis")
+    private val icons = listOf("🕘", "🏷️", "😀", "🐵")
+    private val list = LinearLayout(c).apply { orientation = VERTICAL; visibility = View.GONE }
+
+    private fun order(): MutableList<Int> {
+        val saved = prefs(c).getString("tabOrder", "")!!.split(",").mapNotNull { it.toIntOrNull() }
+        return (saved + listOf(0, 1, 2, 3)).filter { it in 0..3 }.distinct().toMutableList()
+    }
+
+    private fun arrangeTabs() {
+        tabs.removeAllViews()
+        order().forEach { i ->
+            tabs.addView(c.text(icons[i], 22f, fg).apply { tag = i; setOnClickListener { editing = false; select(i) } },
+                LayoutParams(c.px(46), c.px(42)).apply { rightMargin = c.px(4) })
+        }
+        tabs.addView(editButton, LayoutParams(c.px(72), c.px(28)).apply { leftMargin = c.px(4) })
+    }
+
+    // Lista para cambiar el orden arrastrando cada fila
+    private fun showOrder() {
+        list.removeAllViews()
+        val h = c.px(56)
+        order().forEach { i ->
+            val row = LinearLayout(c).apply { tag = i; gravity = Gravity.CENTER_VERTICAL; setPadding(c.px(14), 0, c.px(14), 0) }
+            row.addView(c.text(icons[i], 24f, fg), LayoutParams(c.px(40), -2))
+            row.addView(c.text(names[i], 17f, fg).apply { gravity = Gravity.START; setPadding(c.px(10), 0, 0, 0) }, LayoutParams(0, -2, 1f))
+            row.addView(c.text("≡", 24f, dim))
+            var start = 0f
+            row.setOnTouchListener { v, e ->
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> { start = e.rawY; v.elevation = c.px(6).toFloat(); v.parent.requestDisallowInterceptTouchEvent(true) }
+                    MotionEvent.ACTION_MOVE -> {
+                        val at = list.indexOfChild(v)
+                        val dy = e.rawY - start
+                        val next = if (dy > h * 0.6f) at + 1 else if (dy < -h * 0.6f) at - 1 else at
+                        if (next != at && next in 0 until list.childCount) {
+                            // Se mueve la vecina para no interrumpir el arrastre
+                            val other = list.getChildAt(next)
+                            list.removeView(other); list.addView(other, at)
+                            start += (next - at) * h
+                        }
+                        v.translationY = e.rawY - start
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        v.animate().translationY(0f).setDuration(150).start(); v.elevation = 0f
+                        val saved = (0 until list.childCount).joinToString(",") { "${list.getChildAt(it).tag}" }
+                        prefs(c).edit().putString("tabOrder", saved).apply()
+                        arrangeTabs()
+                    }
+                }
+                true
+            }
+            list.addView(row, LayoutParams(-1, h))
+        }
+        title.text = "ORDEN DE LAS SECCIONES"
+        editButton.text = "LISTO"
+        grid.visibility = View.GONE; list.visibility = View.VISIBLE
     }
 
     init {
@@ -118,52 +186,46 @@ class StickerPanel(
         val top = FrameLayout(c).apply { setOnClickListener { close() } }
         top.addView(handle, FrameLayout.LayoutParams(c.px(38), c.px(5), Gravity.CENTER))
         addView(top, LayoutParams(-1, c.px(18)))
-        listOf("🕘", "🏷️", "😀", "🐵").forEachIndexed { i, icon ->
-            tabs.addView(c.text(icon, 22f, fg).apply { setOnClickListener { editing = false; select(i) } },
-                LayoutParams(c.px(46), c.px(42)).apply { rightMargin = c.px(4) })
-        }
-        tabs.addView(editButton, LayoutParams(c.px(72), c.px(28)).apply { leftMargin = c.px(4) })
+        arrangeTabs()
         addView(tabs, LayoutParams(-1, c.px(46)))
         addView(title)
         addView(grid, LayoutParams(-1, 0, 1f))
+        addView(list, LayoutParams(-1, 0, 1f))
+        // Mantener presionado un sticker propio lo borra
+        grid.setOnItemLongClickListener { _, _, i, _ ->
+            val value = items[i]
+            if (value.startsWith("/")) android.app.AlertDialog.Builder(c).setTitle("¿Borrar este sticker?")
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Borrar") { _, _ -> File(value).delete(); select(1) }.show()
+            value.startsWith("/")
+        }
     }
 
     private fun circle(i: Int) = Color.HSVToColor(90, floatArrayOf(i * 47f % 360, 0.7f, 1f))
-    private fun hidden() = prefs(c).getStringSet("hiddenStickers", emptySet())!!
     private fun mine() = File(c.filesDir, "stickers").listFiles()?.map { it.path }?.sortedDescending() ?: emptyList()
 
-    // En modo editar: tocar quita el sticker, ＋ añade una foto y ↺ recupera los quitados
-    private fun remove(value: String) {
-        when {
-            value == "＋" -> { addSticker(); return }
-            value == "↺" -> prefs(c).edit().remove("hiddenStickers").apply()
-            value.startsWith("/") -> File(value).delete()
-            else -> prefs(c).edit().putStringSet("hiddenStickers", hidden() + value).apply()
-        }
-        select(1)
-    }
-
     fun select(n: Int) {
-        tab = n
+        tab = n; editing = false
+        list.visibility = View.GONE; grid.visibility = View.VISIBLE
         val all = groups()
         items = when (n) {
             0 -> all[0].second
-            1 -> mine() + (stickers - hidden()).let { if (editing) listOf("＋", "↺") + it else it }
+            1 -> listOf("＋") + mine() + stickers
             2 -> all.drop(1).flatMap { it.second }
             else -> memojis
         }
         title.text = listOf("FRECUENTES", "STICKERS", "EMOJIS", "MEMOJIS")[n]
         grid.numColumns = if (n == 1 || n == 3) 4 else 5
-        editButton.visibility = if (n == 1) View.VISIBLE else View.GONE
-        editButton.text = if (editing) "LISTO" else "EDITAR"
+        editButton.text = "EDITAR"
         for (i in 0 until 4) tabs.getChildAt(i).background =
-            if (i == n) c.shape(Color.argb(60, 142, 142, 147), 14) else null
+            if (tabs.getChildAt(i).tag == n) c.shape(Color.argb(60, 142, 142, 147), 14) else null
         grid.adapter = adapter
     }
 }
 
 // Bloques grises que ocupan el lugar del texto mientras carga
-class Skeleton(c: Context, private val dark: Boolean, private val chat: Boolean, private val rows: Int) : View(c) {
+class Skeleton(c: Context, private val dark: Boolean, private val chat: Boolean, private val rows: Int, private val pins: Int = 0) : View(c) {
+    private val top get() = (pins + 2) / 3 * 136 * resources.displayMetrics.density
     private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
     private val d = resources.displayMetrics.density
     private val row = if (chat) 58 else 84
@@ -177,15 +239,21 @@ class Skeleton(c: Context, private val dark: Boolean, private val chat: Boolean,
     override fun onAttachedToWindow() { super.onAttachedToWindow(); pulse.start() }
     override fun onDetachedFromWindow() { pulse.cancel(); super.onDetachedFromWindow() }
     override fun onMeasure(w: Int, h: Int) =
-        setMeasuredDimension(MeasureSpec.getSize(w), (rows * row * d).toInt())
+        setMeasuredDimension(MeasureSpec.getSize(w), (top + rows * row * d).toInt())
 
     private fun bar(canvas: android.graphics.Canvas, x: Float, y: Float, w: Float, h: Float, r: Float) =
         canvas.drawRoundRect(x, y, x + w, y + h, r, r, paint)
 
     override fun onDraw(canvas: android.graphics.Canvas) {
         paint.color = if (dark) Color.rgb(44, 44, 46) else Color.rgb(226, 226, 229)
+        for (i in 0 until pins) {
+            val x = width / 3f * (i % 3 + 0.5f)
+            val y = i / 3 * 136 * d
+            canvas.drawCircle(x, y + 56 * d, 46 * d, paint)
+            bar(canvas, x - 32 * d, y + 112 * d, 64 * d, 12 * d, 5 * d)
+        }
         for (i in 0 until rows) {
-            val y = (i * row + 8) * d
+            val y = top + (i * row + 8) * d
             if (chat) {
                 val w = width * floatArrayOf(0.62f, 0.45f, 0.7f, 0.38f)[i % 4]
                 bar(canvas, if (i % 3 == 1) width - w - 12 * d else 12 * d, y, w, 42 * d, 20 * d)

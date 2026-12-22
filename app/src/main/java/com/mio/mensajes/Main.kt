@@ -802,6 +802,10 @@ class MainActivity : Activity() {
     private var dotsUntil = 0L
     private var field: EditText? = null
     private var openPanel: ((Int) -> Unit)? = null
+    private var openDrawing: (() -> Unit)? = null
+    private var attachSketch: (() -> Unit)? = null
+    private var sketch: Bitmap? = null
+    private var sketchChat: String? = null
     private var closePanel: (() -> Boolean)? = null
     private var stickerPanel: StickerPanel? = null
     private var intro: Intro? = null
@@ -959,7 +963,7 @@ class MainActivity : Activity() {
 
     private fun show() {
         closeProfile()
-        scheduler = null; openPanel = null; closePanel = null
+        scheduler = null; openPanel = null; closePanel = null; openDrawing = null; attachSketch = null
         seenThread = null; riseStart = 0L; dotsAfter = 0L
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, dp(8)) }
         scroll = ScrollView(this).apply { addView(list); isVerticalScrollBarEnabled = false }
@@ -1152,7 +1156,15 @@ class MainActivity : Activity() {
         val up = button("up", Color.WHITE, blue) {
             val t = joined(input.text.toString(), linked)
             val at = laterAt
-            if (t.isNotBlank()) {
+            val drawn = sketch?.takeIf { sketchChat == to }
+            if (drawn != null) {
+                if (at != null) Toast.makeText(this, "El dibujo no se puede programar", Toast.LENGTH_SHORT).show()
+                else {
+                    sendMms(this, to, png(drawn), "image/png", t)
+                    sketch = null; attachSketch?.invoke()
+                    clearPreview(); input.setText(""); draft = ""; fill()
+                }
+            } else if (t.isNotBlank()) {
                 val quoted = replying?.takeIf { key(it.first) == key(to) }
                 val out = if (quoted == null) t else "↪ “${quoted.second}”\n$t"
                 if (at == null) send(this, to, out) else {
@@ -1168,7 +1180,7 @@ class MainActivity : Activity() {
             }
         }
         fun toggle() {
-            val empty = input.text.isBlank() && linked == null
+            val empty = input.text.isBlank() && linked == null && (sketch == null || sketchChat != to)
             wave.visibility = if (empty) View.VISIBLE else View.GONE
             up.visibility = if (empty) View.GONE else View.VISIBLE
         }
@@ -1213,6 +1225,28 @@ class MainActivity : Activity() {
             rightMargin = dp(6); bottomMargin = dp(6)
         })
         stack.addView(line)
+        val preview = FrameLayout(this).apply { setPadding(0, dp(8), 0, 0) }
+        stack.addView(preview, 0, LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        fun showSketch() {
+            preview.removeAllViews()
+            val image = sketch?.takeIf { sketchChat == to }
+            preview.visibility = if (image == null) View.GONE else View.VISIBLE
+            if (image != null) {
+                preview.addView(ImageView(this).apply {
+                    setImageBitmap(image); adjustViewBounds = true; maxHeight = dp(140); maxWidth = dp(200)
+                    background = round(Color.BLACK).apply { cornerRadius = dp(16).toFloat() }; clipToOutline = true
+                })
+                preview.addView(label("✕", 14f, Color.WHITE).apply {
+                    gravity = Gravity.CENTER; background = round(Color.argb(200, 70, 70, 74))
+                    setOnClickListener { sketch = null; showSketch() }
+                }, FrameLayout.LayoutParams(dp(28), dp(28), Gravity.TOP or Gravity.END))
+            }
+            val empty = input.text.isBlank() && linked == null && image == null
+            wave.visibility = if (empty) View.VISIBLE else View.GONE
+            up.visibility = if (empty) View.GONE else View.VISIBLE
+        }
+        attachSketch = { showSketch() }
+        showSketch()
         pill.addView(stack, FrameLayout.LayoutParams(-1, -2))
         bar.addView(pill, LinearLayout.LayoutParams(0, -2, 1f))
         val marks = picked
@@ -1276,10 +1310,21 @@ class MainActivity : Activity() {
             getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(input.windowToken, 0)
             stickers.select(tab); stickers.visibility = View.VISIBLE
         }
+        var canvasPanel: View? = null
         closePanel = {
-            val open = stickers.visibility == View.VISIBLE
+            val open = stickers.visibility == View.VISIBLE || canvasPanel != null
             stickers.visibility = View.GONE
+            canvasPanel?.let { dock.removeView(it) }; canvasPanel = null
             open
+        }
+        openDrawing = {
+            closePanel?.invoke(); panel.visibility = View.GONE
+            getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(input.windowToken, 0)
+            canvasPanel = drawingPad().also {
+                dock.addView(it, LinearLayout.LayoutParams(-1, -2).apply {
+                    leftMargin = dp(6); rightMargin = dp(6); bottomMargin = dp(6)
+                })
+            }
         }
         screen.addView(dock, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
 
@@ -1976,8 +2021,10 @@ class MainActivity : Activity() {
         val box = list ?: return
         box.removeAllViews()
         if (!messagesReady()) {
-            val skeleton = Skeleton(this, dark, chat != null, 9)
-            box.addView(skeleton, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(if (chat == null) 56 else 12) })
+            val pins = if (chat == null && folder == 0) minOf(9, marked(this, "pins").size) else 0
+            box.addView(Skeleton(this, dark, chat != null, 9, pins), LinearLayout.LayoutParams(-1, -2).apply {
+                topMargin = dp(if (chat != null) 12 else if (pins > 0) 0 else 50)
+            })
             return
         }
         val to = chat
@@ -2611,7 +2658,7 @@ class MainActivity : Activity() {
         option("images", "#imágenes", mms)
         option("checkin", "Check In", soon)
         option("touch", "Digital Touch", soon)
-        option("drawing", "Dibujo", soon) { drawingPad(navBottom) }
+        option("drawing", "Dibujo", soon, openDrawing?.takeIf { behind == null })
         option("location", "Ubicación", soon) { shareLocation() }
         option("memoji", "Memoji", soon, openPanel?.takeIf { behind == null }?.let { o -> { o(3) } })
         option("sticker", "Stickers", soon, openPanel?.takeIf { behind == null }?.let { o -> { o(1) } })
@@ -2814,10 +2861,7 @@ class MainActivity : Activity() {
         } catch (e: SecurityException) { toast("Activa el permiso de ubicación precisa") }
     }
 
-    private fun drawingPad(navBottom: Int) {
-        closeProfile()
-        val root = findViewById<FrameLayout>(android.R.id.content)
-        getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(root.windowToken, 0)
+    private fun drawingPad(): View {
         val strokes = ArrayList<Pair<Path, Int>>()
         var color = blue
         val brush = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -2827,6 +2871,7 @@ class MainActivity : Activity() {
         val pad = object : View(this) {
             override fun onDraw(c: Canvas) = paint(c)
             override fun onTouchEvent(e: MotionEvent): Boolean {
+                parent.requestDisallowInterceptTouchEvent(true)
                 if (e.actionMasked == MotionEvent.ACTION_DOWN)
                     strokes.add(Path().apply { moveTo(e.x, e.y); lineTo(e.x + 0.1f, e.y) } to color)
                 else if (e.actionMasked == MotionEvent.ACTION_MOVE) strokes.lastOrNull()?.first?.lineTo(e.x, e.y)
@@ -2837,48 +2882,36 @@ class MainActivity : Activity() {
 
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; isClickable = true
-            setPadding(dp(16), dp(8), dp(16), navBottom + dp(10))
+            setPadding(dp(16), dp(8), dp(16), dp(10))
             background = round(if (dark) Color.rgb(36, 36, 38) else Color.rgb(222, 223, 227))
         }
         val tools = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         fun tool(t: String, run: () -> Unit) = tools.addView(label(t, 16f, blue).apply {
             setPadding(dp(8), dp(8), dp(8), dp(8)); setOnClickListener { run() }
         })
-        tool("Cerrar") { closeProfile() }
+        tool("Cerrar") { closePanel?.invoke() }
         tools.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         tool("Deshacer") { strokes.removeLastOrNull(); pad.invalidate() }
-        tool("Compartir") {
+        tool("Adjuntar") {
             if (strokes.isNotEmpty() && pad.width > 0) {
                 val image = Bitmap.createBitmap(pad.width, pad.height, Bitmap.Config.ARGB_8888)
                 Canvas(image).apply { drawColor(Color.BLACK); paint(this) }
-                val values = ContentValues().apply {
-                    put("_display_name", "dibujo_${System.currentTimeMillis()}.png")
-                    put("mime_type", "image/png"); put("relative_path", "Pictures/Mensajes")
-                }
-                val uri = contentResolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-                if (uri != null) {
-                    contentResolver.openOutputStream(uri)?.use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
-                    closeProfile()
-                    startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("image/png")
-                        .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Compartir dibujo"))
-                }
+                sketch = Bitmap.createScaledBitmap(image, 720, 720 * image.height / image.width, true)
+                sketchChat = chat
+                closePanel?.invoke(); attachSketch?.invoke()
             }
         }
         panel.addView(tools)
-        panel.addView(pad, LinearLayout.LayoutParams(-1, dp(280)))
+        panel.addView(pad, LinearLayout.LayoutParams(-1, minOf(dp(240), resources.displayMetrics.heightPixels / 3)))
         val colors = LinearLayout(this).apply { gravity = Gravity.CENTER }
         listOf("#0A84FF", "#FF3B30", "#FF9500", "#FFCC00", "#34C759", "#FF2DF7", "#FFFFFF").forEach { hex ->
             colors.addView(View(this).apply {
                 background = round(Color.parseColor(hex)); setOnClickListener { color = Color.parseColor(hex) }
-            }, LinearLayout.LayoutParams(dp(30), dp(30)).apply { leftMargin = dp(6); rightMargin = dp(6); topMargin = dp(10) })
+            }, LinearLayout.LayoutParams(dp(30), dp(30)).apply { leftMargin = dp(6); rightMargin = dp(6) })
         }
-        panel.addView(colors)
+        panel.addView(colors, LinearLayout.LayoutParams(-1, dp(52)))
 
-        val shade = FrameLayout(this).apply { setOnClickListener { closeProfile() } }
-        shade.addView(panel, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
-        root.addView(shade)
-        sheet = shade
-        dismiss = { closeProfile() }
+        return panel
     }
 
     private fun closeSearch() {
