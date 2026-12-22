@@ -542,14 +542,21 @@ class Thought(context: Context, private val mine: Boolean, private val dark: Boo
     override fun onDraw(c: Canvas) {
         c.scale(width / 80f, height / 90f)
         if (!mine) c.scale(-1f, 1f, 40f, 45f)
-        p.style = Paint.Style.FILL; p.color = if (dark) Color.rgb(44, 44, 46) else Color.rgb(246, 246, 248)
+        p.style = Paint.Style.FILL
+        p.color = if (emoji != null) Color.rgb(10, 132, 255) else if (dark) Color.rgb(44, 44, 46) else Color.rgb(246, 246, 248)
         c.drawCircle(46f, 36f, 31f, p); c.drawCircle(21f, 64f, 10f, p); c.drawCircle(9f, 81f, 6f, p)
         if (!mine) c.scale(-1f, 1f, 40f, 45f)
         val x = if (mine) 46f else 34f
         val value = emoji
         if (value != null) {
-            p.color = Color.BLACK; p.textAlign = Paint.Align.CENTER; p.textSize = if (value.length > 3 && value == "HAHA") 16f else 32f
-            c.drawText(value, x, 36f - (p.ascent() + p.descent()) / 2, p)
+            p.color = Color.WHITE; p.textAlign = Paint.Align.CENTER
+            if (value == "HAHA") {
+                p.textSize = 19f; p.typeface = Typeface.DEFAULT_BOLD
+                c.drawText("HA", x, 34f, p); c.drawText("HA", x, 53f, p)
+            } else {
+                p.textSize = 32f
+                c.drawText(value, x, 36f - (p.ascent() + p.descent()) / 2, p)
+            }
         } else {
             p.color = Color.rgb(142, 142, 147); p.style = Paint.Style.STROKE; p.strokeWidth = 3.5f
             c.drawCircle(x, 36f, 17f, p)
@@ -1761,6 +1768,17 @@ class MainActivity : Activity() {
         })
     }
 
+    // Texto sin la dirección cuando ya se muestra la vista previa (solo al principio o al final)
+    private fun caption(body: String, url: String?, hide: Boolean): String {
+        if (url == null || !hide) return body
+        val t = body.trim()
+        return when {
+            t.startsWith(url) -> t.removePrefix(url).trim()
+            t.endsWith(url) -> t.removeSuffix(url).trim()
+            else -> body
+        }
+    }
+
     private fun mutedNote(to: String) = LinearLayout(this).apply {
         val tone = if (dark) Color.argb(215, 255, 255, 255) else dim
         gravity = Gravity.CENTER; setPadding(dp(16), dp(16), dp(16), dp(10))
@@ -2104,8 +2122,9 @@ class MainActivity : Activity() {
             val next = msgs.getOrNull(i + 1)
             val tail = next == null || (next.type != Sms.MESSAGE_TYPE_INBOX) != mine
             val link = Links.first(x.body)
-            val onlyLink = link != null && x.body.trim() == link
-            if (!onlyLink) chatBox.addView(withReaction(label(x.body, 16f, if (mine) Color.WHITE else fg).apply {
+            val text = caption(x.body, link, mine || who(m.address).name != m.address)
+            val onlyLink = link != null && (text.isEmpty() || x.body.trim() == link)
+            if (!onlyLink) chatBox.addView(withReaction(label(text, 16f, if (mine) Color.WHITE else fg).apply {
                 background = Bubble(if (mine) blue else incomingColor, mine, tail, resources.displayMetrics.density)
                 setPadding(dp(if (mine) 14 else 20), dp(8), dp(if (mine) 20 else 14), dp(8))
                 maxWidth = resources.displayMetrics.widthPixels * 2 / 3; setOnClickListener { enter() }
@@ -2582,7 +2601,7 @@ class MainActivity : Activity() {
             emojis.addView(label(e, if (isText) 12f else 26f, if (isText) blue else fg).apply {
                 gravity = Gravity.CENTER; includeFontPadding = false
                 if (isText) typeface = Typeface.DEFAULT_BOLD
-                if (current() == value) background = round(blue)
+                if (current() == value) { background = round(blue); setTextColor(Color.WHITE) }
                 setOnClickListener {
                     react(m, if (current() == value) null else value)
                     closeProfile(); refreshChat()
@@ -2596,8 +2615,9 @@ class MainActivity : Activity() {
 
         // El mensaje completo: si es muy largo se encoge todo para que se vea entero
         val link = Links.first(m.body)
-        val onlyLink = link != null && m.body.trim() == link
-        val words = label(m.body, 17f, if (mine) Color.WHITE else fg).apply {
+        val text = caption(m.body, link, mine || who(m.address).name != m.address)
+        val onlyLink = link != null && (text.isEmpty() || m.body.trim() == link)
+        val words = label(text, 17f, if (mine) Color.WHITE else fg).apply {
             maxWidth = resources.displayMetrics.widthPixels * 3 / 4
             background = Bubble(if (mine) blue else soft, mine, true, resources.displayMetrics.density)
             setPadding(dp(if (mine) 14 else 20), dp(9), dp(if (mine) 20 else 14), dp(9))
@@ -2782,25 +2802,27 @@ class MainActivity : Activity() {
                     gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(6))
                 })
             val tail = next == null || next.date - m.date > hour || (next.type != Sms.MESSAGE_TYPE_INBOX) != mine
-            val bubble = label(m.body, 17f, if (mine) Color.WHITE else fg).apply {
+            // A remitentes desconocidos se les deja la dirección a la vista
+            val text = caption(m.body, Links.first(m.body), mine || who(to).name != to)
+            val bubble = label(text, 17f, if (mine) Color.WHITE else fg).apply {
                 background = Bubble(if (mine) blue else soft, mine, tail, resources.displayMetrics.density)
                 setPadding(dp(if (mine) 14 else 20), dp(8), dp(if (mine) 20 else 14), dp(8))
                 maxWidth = resources.displayMetrics.widthPixels * 3 / 4
             }
-            val wrap = StaticLayout.Builder.obtain(m.body, 0, m.body.length, bubble.paint, bubble.maxWidth - dp(34)).build()
+            val wrap = StaticLayout.Builder.obtain(text, 0, text.length, bubble.paint, bubble.maxWidth - dp(34)).build()
             if (wrap.lineCount > 8 && m.date !in expanded && m.date != jump) {
-                val text = SpannableStringBuilder(m.body.substring(0, wrap.getLineEnd(7)).trimEnd() + "…\n")
-                val start = text.length
-                text.append("Leer más")
-                text.setSpan(UnderlineSpan(), start, text.length, 0)
-                text.setSpan(StyleSpan(Typeface.BOLD), start, text.length, 0)
-                bubble.text = text
-                bubble.setOnClickListener { expanded.add(m.date); bubble.text = m.body }
+                val short = SpannableStringBuilder(text.substring(0, wrap.getLineEnd(7)).trimEnd() + "…\n")
+                val start = short.length
+                short.append("Leer más")
+                short.setSpan(UnderlineSpan(), start, short.length, 0)
+                short.setSpan(StyleSpan(Typeface.BOLD), start, short.length, 0)
+                bubble.text = short
+                bubble.setOnClickListener { expanded.add(m.date); bubble.text = text }
             }
             val marks = picked
             val url = Links.first(m.body)
             val card = url?.let { linkCard(it, mine, tail, mine || who(to).name != to) }
-            val onlyLink = card != null && m.body.trim() == url
+            val onlyLink = card != null && (text.isEmpty() || m.body.trim() == url)
             val shown: View = if (onlyLink) card!! else bubble
             if (card != null && !onlyLink) bubble.background = Bubble(if (mine) blue else soft, mine, false, resources.displayMetrics.density)
             if (card != null) {
