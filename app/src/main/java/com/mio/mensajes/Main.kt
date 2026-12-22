@@ -406,7 +406,7 @@ class AppIcon(context: Context, private val kind: String) : View(context) {
         c.scale(width / 44f, width / 44f)
         fill(Color.parseColor(when (kind) {
             "camera" -> "#8E8E93"; "photos" -> "#30B0C7"; "audio" -> "#FF5E3A"; "images" -> "#FF2D55"
-            "checkin" -> "#FFD60A"; "touch" -> "#111113"; "memoji" -> "#5E5CE6"; "sticker" -> "#34C759"
+            "checkin" -> "#FFD60A"; "drawing" -> "#FFFFFF"; "location" -> "#34C759"; "touch" -> "#111113"; "memoji" -> "#5E5CE6"; "sticker" -> "#34C759"
             else -> "#0A84FF"
         }))
         c.drawCircle(22f, 22f, 22f, p)
@@ -429,6 +429,17 @@ class AppIcon(context: Context, private val kind: String) : View(context) {
             }
             "images" -> { stroke(white, 3f); c.drawCircle(20f, 20f, 8f, p); c.drawLine(26f, 26f, 32f, 32f, p) }
             "checkin" -> { stroke(Color.BLACK, 4f); c.drawPath(Path().apply { moveTo(13f, 23f); lineTo(19f, 30f); lineTo(31f, 14f) }, p) }
+            "store" -> {
+                stroke(white, 2.8f); c.drawLine(15f, 32f, 24f, 14f, p); c.drawLine(20f, 14f, 29f, 32f, p); c.drawLine(11f, 27f, 33f, 27f, p)
+            }
+            "drawing" -> {
+                stroke(Color.rgb(200, 200, 205), 1f); c.drawCircle(22f, 22f, 21.5f, p)
+                stroke(Color.BLACK, 3.6f)
+                c.drawPath(Path().apply { moveTo(11f, 27f); cubicTo(20f, 6f, 25f, 14f, 21f, 23f); cubicTo(17f, 34f, 26f, 32f, 29f, 24f); quadTo(31f, 21f, 33f, 28f) }, p)
+            }
+            "location" -> {
+                fill(white); c.drawCircle(22f, 22f, 12f, p); fill(Color.rgb(10, 132, 255)); c.drawCircle(22f, 22f, 8.5f, p)
+            }
             "touch" -> {
                 fill(Color.rgb(255, 55, 95))
                 c.drawPath(Path().apply {
@@ -601,8 +612,8 @@ class Thought(context: Context, private val mine: Boolean, private val dark: Boo
         c.scale(width / 80f, height / 90f)
         if (!mine) c.scale(-1f, 1f, 40f, 45f)
         p.style = Paint.Style.FILL
-        // Nunca el mismo tono que la barra de reacciones (44,44,46 oscuro / 246,246,248 claro)
-        p.color = if (emoji != null) Color.rgb(10, 132, 255) else if (dark) Color.rgb(84, 84, 88) else Color.rgb(209, 209, 214)
+        // Siempre el mismo color que la barra de reacciones
+        p.color = if (dark) Color.rgb(44, 44, 46) else Color.rgb(246, 246, 248)
         c.drawCircle(46f, 36f, 31f, p); c.drawCircle(21f, 64f, 10f, p); c.drawCircle(9f, 81f, 6f, p)
         if (!mine) c.scale(-1f, 1f, 40f, 45f)
         val x = if (mine) 46f else 34f
@@ -610,6 +621,7 @@ class Thought(context: Context, private val mine: Boolean, private val dark: Boo
         if (value != null) {
             p.color = Color.WHITE; p.textAlign = Paint.Align.CENTER
             if (value == "HAHA") {
+                p.color = Color.rgb(10, 132, 255)
                 p.textSize = 19f; p.typeface = Typeface.DEFAULT_BOLD
                 c.drawText("HA", x, 34f, p); c.drawText("HA", x, 53f, p)
             } else {
@@ -831,6 +843,7 @@ class MainActivity : Activity() {
         "android.permission.RECEIVE_SMS", "android.permission.READ_CONTACTS", "android.permission.POST_NOTIFICATIONS"), 2)
     override fun onRequestPermissionsResult(r: Int, p: Array<out String>, g: IntArray) {
         if (r == Intro.REQUEST) { intro?.answered(); return }
+        if (r == 41) { if (g.any { it == 0 }) shareLocation(); return }
         people.clear(); pictures.clear(); watch(); fill() }
     private fun watch() {
         contentResolver.unregisterContentObserver(observer)
@@ -2410,7 +2423,7 @@ class MainActivity : Activity() {
         anchor.getLocationInWindow(spot); root.getLocationInWindow(base)
         val anchorTop = spot[1] - base[1]
         val anchorLeft = spot[0] - base[0]
-        val height = minOf(keyboardHeight() - navBottom - dp(8), anchorTop - statusTop - dp(16))
+        val height = minOf(keyboardHeight() - navBottom + dp(90), anchorTop - statusTop - dp(16))
         fun turn(angle: Float) = anchor.animate().rotation(angle).setDuration(260)
             .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.25f, 1f)).start()
         var closing = false
@@ -2434,28 +2447,31 @@ class MainActivity : Activity() {
                     if (run != null) run() else Toast.makeText(this@MainActivity, note, Toast.LENGTH_SHORT).show()
                 } }
             }
-            row.addView(AppIcon(this, icon), LinearLayout.LayoutParams(dp(34), dp(34)))
-            row.addView(label(text, 19f).apply { setPadding(dp(16), 0, 0, 0); isSingleLine = true })
+            row.addView(AppIcon(this, icon), LinearLayout.LayoutParams(dp(38), dp(38)))
+            row.addView(label(text, 20f).apply { setPadding(dp(16), 0, 0, 0); isSingleLine = true })
             row.tag = icon
-            col.addView(row, LinearLayout.LayoutParams(-1, dp(52)))
+            col.addView(row, LinearLayout.LayoutParams(-1, dp(58)))
         }
         val mms = "Llega con MMS (etapa 5)"
         val soon = "Aún no está disponible"
         option("camera", "Cámara", mms)
         option("photos", "Fotos", mms)
         option("audio", "Audio", mms)
+        option("store", "Store", soon) { openStore() }
         option("images", "#imágenes", mms)
         option("checkin", "Check In", soon)
         option("touch", "Digital Touch", soon)
+        option("drawing", "Dibujo", soon) { drawingPad(navBottom) }
+        option("location", "Ubicación", soon) { shareLocation() }
         option("memoji", "Memoji", soon)
         option("sticker", "Stickers", soon)
         val open = scheduler?.takeIf { behind == null }
         option("later", "Enviar más tarde", soon, open?.let { o -> { o(null) } })
         val scroller = ScrollView(this).apply { addView(col); isVerticalScrollBarEnabled = false }
-        sortable(col, scroller, dp(52))
+        sortable(col, scroller, dp(58))
         panel.addView(scroller, FrameLayout.LayoutParams(-1, -1))
 
-        shade.addView(panel, FrameLayout.LayoutParams(minOf(dp(250), root.width - dp(32)), height,
+        shade.addView(panel, FrameLayout.LayoutParams(minOf(dp(285), root.width - dp(32)), height,
             Gravity.BOTTOM or Gravity.START).apply { leftMargin = anchorLeft; bottomMargin = root.height - anchorTop + dp(8) })
         shade.setOnClickListener { close() }
         window.setOnDismissListener { if (popup === window) popup = null; turn(0f) }
@@ -2617,6 +2633,102 @@ class MainActivity : Activity() {
             override fun onViewAttachedToWindow(v: View) {}
             override fun onViewDetachedFromWindow(v: View) { shown = false; hide() }
         })
+    }
+
+    private fun openStore() {
+        try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://search?q=stickers"))) }
+        catch (e: Exception) { open(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/search?q=stickers&c=apps"))) }
+    }
+
+    // Pone un enlace del mapa en la barra; se envía al tocar la flecha
+    private fun shareLocation() {
+        val fine = "android.permission.ACCESS_FINE_LOCATION"
+        val coarse = "android.permission.ACCESS_COARSE_LOCATION"
+        if (checkSelfPermission(fine) != 0 && checkSelfPermission(coarse) != 0) {
+            requestPermissions(arrayOf(fine, coarse), 41); return
+        }
+        fun toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_SHORT).show()
+        fun put(spot: android.location.Location?) {
+            if (spot == null) { toast("No se pudo obtener la ubicación. Activa el GPS."); return }
+            val link = "https://maps.google.com/?q=${spot.latitude},${spot.longitude}"
+            field?.let { it.append(if (it.text.isEmpty()) link else " $link") }
+        }
+        try {
+            val manager = getSystemService(android.location.LocationManager::class.java)
+            val providers = manager.getProviders(true)
+            val provider = listOf("fused", "network", "gps").firstOrNull { it in providers }
+            if (provider == null) { put(null); return }
+            toast("Buscando ubicación…")
+            if (Build.VERSION.SDK_INT >= 30) manager.getCurrentLocation(provider, null, mainExecutor) { put(it) }
+            else put(manager.getLastKnownLocation(provider))
+        } catch (e: SecurityException) { toast("Activa el permiso de ubicación precisa") }
+    }
+
+    private fun drawingPad(navBottom: Int) {
+        closeProfile()
+        val root = findViewById<FrameLayout>(android.R.id.content)
+        getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(root.windowToken, 0)
+        val strokes = ArrayList<Pair<Path, Int>>()
+        var color = blue
+        val brush = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE; strokeWidth = dp(4).toFloat(); strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+        }
+        fun paint(c: Canvas) = strokes.forEach { brush.color = it.second; c.drawPath(it.first, brush) }
+        val pad = object : View(this) {
+            override fun onDraw(c: Canvas) = paint(c)
+            override fun onTouchEvent(e: MotionEvent): Boolean {
+                if (e.actionMasked == MotionEvent.ACTION_DOWN)
+                    strokes.add(Path().apply { moveTo(e.x, e.y); lineTo(e.x + 0.1f, e.y) } to color)
+                else if (e.actionMasked == MotionEvent.ACTION_MOVE) strokes.lastOrNull()?.first?.lineTo(e.x, e.y)
+                invalidate()
+                return true
+            }
+        }.apply { background = round(Color.BLACK).apply { cornerRadius = dp(20).toFloat() } }
+
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; isClickable = true
+            setPadding(dp(16), dp(8), dp(16), navBottom + dp(10))
+            background = round(if (dark) Color.rgb(36, 36, 38) else Color.rgb(222, 223, 227))
+        }
+        val tools = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        fun tool(t: String, run: () -> Unit) = tools.addView(label(t, 16f, blue).apply {
+            setPadding(dp(8), dp(8), dp(8), dp(8)); setOnClickListener { run() }
+        })
+        tool("Cerrar") { closeProfile() }
+        tools.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        tool("Deshacer") { strokes.removeLastOrNull(); pad.invalidate() }
+        tool("Compartir") {
+            if (strokes.isNotEmpty() && pad.width > 0) {
+                val image = Bitmap.createBitmap(pad.width, pad.height, Bitmap.Config.ARGB_8888)
+                Canvas(image).apply { drawColor(Color.BLACK); paint(this) }
+                val values = ContentValues().apply {
+                    put("_display_name", "dibujo_${System.currentTimeMillis()}.png")
+                    put("mime_type", "image/png"); put("relative_path", "Pictures/Mensajes")
+                }
+                val uri = contentResolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                if (uri != null) {
+                    contentResolver.openOutputStream(uri)?.use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                    closeProfile()
+                    startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("image/png")
+                        .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Compartir dibujo"))
+                }
+            }
+        }
+        panel.addView(tools)
+        panel.addView(pad, LinearLayout.LayoutParams(-1, dp(280)))
+        val colors = LinearLayout(this).apply { gravity = Gravity.CENTER }
+        listOf("#0A84FF", "#FF3B30", "#FF9500", "#FFCC00", "#34C759", "#FF2DF7", "#FFFFFF").forEach { hex ->
+            colors.addView(View(this).apply {
+                background = round(Color.parseColor(hex)); setOnClickListener { color = Color.parseColor(hex) }
+            }, LinearLayout.LayoutParams(dp(30), dp(30)).apply { leftMargin = dp(6); rightMargin = dp(6); topMargin = dp(10) })
+        }
+        panel.addView(colors)
+
+        val shade = FrameLayout(this).apply { setOnClickListener { closeProfile() } }
+        shade.addView(panel, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+        root.addView(shade)
+        sheet = shade
+        dismiss = { closeProfile() }
     }
 
     private fun closeSearch() {
@@ -3032,11 +3144,19 @@ class MainActivity : Activity() {
     // Globo de reacción sobre la esquina superior: derecha en los recibidos, izquierda en los míos
     private fun withSticker(view: View, m: Msg, mine: Boolean): View {
         val sticker = prefs(this).getString("sticker_${m.date}", null) ?: return view
+        // Recibidos: esquina inferior derecha. Míos: esquina inferior izquierda
         val side = if (mine) Gravity.END else Gravity.START
+        val corner = if (mine) Gravity.START else Gravity.END
         val wrap = FrameLayout(this).apply { clipChildren = false }
-        wrap.addView(view, FrameLayout.LayoutParams(-2, -2, side).apply { bottomMargin = dp(22) })
-        wrap.addView(label(sticker, 36f).apply { rotation = if (mine) -12f else 12f; includeFontPadding = false },
-            FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or side).apply { leftMargin = dp(6); rightMargin = dp(6) })
+        wrap.addView(view, FrameLayout.LayoutParams(-2, -2, side).apply {
+            bottomMargin = dp(36)
+            if (mine) leftMargin = dp(18) else rightMargin = dp(18)
+        })
+        val art = label(sticker, 34f).apply {
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 34f)
+            rotation = if (mine) -12f else 12f; includeFontPadding = false; gravity = Gravity.CENTER
+        }
+        wrap.addView(art, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.BOTTOM or corner))
         return wrap
     }
 
