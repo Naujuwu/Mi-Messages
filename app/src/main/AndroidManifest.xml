@@ -34,6 +34,8 @@
   <receiver android:name=".MmsReceiver" android:exported="true" android:permission="android.permission.BROADCAST_WAP_PUSH">
     <intent-filter><action android:name="android.provider.Telephony.WAP_PUSH_DELIVER"/><data android:mimeType="application/vnd.wap.mms-message"/></intent-filter></receiver>
   <receiver android:name=".SentReceiver" android:exported="false"/>
+  <receiver android:name=".MmsStatus" android:exported="false"/>
+  <provider android:name=".PduProvider" android:authorities="com.mio.mensajes.pdu" android:exported="false" android:grantUriPermissions="true"/>
   <receiver android:name=".LaterReceiver" android:exported="false">
     <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter></receiver>
   <service android:name=".ReplyService" android:exported="true" android:permission="android.permission.SEND_RESPOND_VIA_MESSAGE">
