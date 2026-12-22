@@ -569,7 +569,7 @@ class Thought(context: Context, private val mine: Boolean, private val dark: Boo
 
 // Descarga título e imagen de un enlace y los guarda en memoria
 object Links {
-    class Preview(val title: String, val image: Bitmap?)
+    class Preview(val title: String, val image: Bitmap?, val about: String = "")
     private val cache = HashMap<String, Preview>()
     private val waiting = HashMap<String, ArrayList<(Preview) -> Unit>>()
     private val pool = java.util.concurrent.Executors.newFixedThreadPool(4)
@@ -648,6 +648,14 @@ object Links {
             val json = org.json.JSONObject(String(bytes("https://www.youtube.com/oembed?format=json&url=" + Uri.encode(url), 100_000)))
             return Preview(json.getString("title"), picture("https://i.ytimg.com/vi/$video/hqdefault.jpg"))
         }
+        // X no entrega datos en la página: se usa su servicio oficial de publicaciones incrustadas
+        if ((h == "x.com" || h == "twitter.com" || h == "mobile.twitter.com") && uri.pathSegments.contains("status")) {
+            val address = "https://twitter.com" + uri.encodedPath
+            val json = org.json.JSONObject(String(bytes("https://publish.twitter.com/oembed?omit_script=1&url=" + Uri.encode(address), 100_000)))
+            val body = Regex("<p[^>]*>(.*?)</p>", RegexOption.DOT_MATCHES_ALL).find(json.getString("html"))?.groupValues?.get(1) ?: ""
+            val post = android.text.Html.fromHtml(body, 0).toString().replace(Regex("pic\\.twitter\\.com/\\S+"), "").trim()
+            return Preview("${json.getString("author_name")} en X", null, post)
+        }
         val page = String(bytes(url, 600_000))
         val tags = Regex("<meta\\s[^>]*>", RegexOption.IGNORE_CASE).findAll(page).map { it.value }.toList()
         fun meta(name: String): String? {
@@ -661,7 +669,8 @@ object Links {
             ?: host(url)
         val title = android.text.Html.fromHtml(raw, 0).toString().trim()
         val image = meta("og:image")?.let { picture(full(java.net.URL(java.net.URL(url), it.replace("&amp;", "&")).toString())) }
-        return Preview(title, image)
+        val about = android.text.Html.fromHtml(meta("og:description") ?: meta("description") ?: "", 0).toString().trim()
+        return Preview(title, image, about)
     }
 }
 
@@ -1024,7 +1033,7 @@ class MainActivity : Activity() {
         screen.addView(head, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
 
         val bar = LinearLayout(this).apply { gravity = Gravity.BOTTOM; clipToPadding = false }
-        val plus = glass().apply { clear = true; setOnClickListener { attachments() } }
+        val plus = glass().apply { clear = true; setOnClickListener { attachments(anchor = (this as ViewGroup).getChildAt(0)) } }
         plus.addView(Icon(this, "plus", fg), FrameLayout.LayoutParams(dp(40), dp(40)))
         bar.addView(plus, LinearLayout.LayoutParams(dp(40), dp(40)).apply { rightMargin = dp(12); bottomMargin = dp(2) })
         val pill = glass().apply { clear = true }
@@ -1440,7 +1449,11 @@ class MainActivity : Activity() {
         val words = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val title = bold(host, 16f).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }
         val site = label(host, 14f, dim)
-        words.addView(title); words.addView(site)
+        val about = label("", 14f).apply {
+            maxLines = if (host == "x.com" || host == "twitter.com") 5 else 2
+            ellipsize = android.text.TextUtils.TruncateAt.END; visibility = View.GONE
+        }
+        words.addView(title); words.addView(about); words.addView(site)
         info.addView(words, LinearLayout.LayoutParams(0, -2, 1f))
         info.addView(Icon(this, "chevron", dim), LinearLayout.LayoutParams(dp(22), dp(22)))
         content.addView(info)
@@ -1450,13 +1463,15 @@ class MainActivity : Activity() {
 
         fun render(preview: Links.Preview) {
             title.text = preview.title
+            about.text = preview.about
+            about.visibility = if (preview.about.isEmpty()) View.GONE else View.VISIBLE
             val picture = preview.image
             if (picture == null) { media.visibility = View.GONE; return }
             image.setImageBitmap(picture); media.visibility = View.VISIBLE
             // El color de la tarjeta es el más fuerte de la imagen
             val tint = strongColor(picture)
             card.background = Bubble(tint, mine, tail, density)
-            title.setTextColor(Color.WHITE); site.setTextColor(Color.argb(190, 255, 255, 255))
+            about.setTextColor(Color.WHITE); title.setTextColor(Color.WHITE); site.setTextColor(Color.argb(190, 255, 255, 255))
         }
         fun start() {
             if (Links.cached(url) == null) media.visibility = View.VISIBLE
@@ -1618,7 +1633,7 @@ class MainActivity : Activity() {
         panel.addView(ScrollView(this).apply { addView(results) }, LinearLayout.LayoutParams(-1, 0, 1f))
 
         val bar = LinearLayout(this).apply { gravity = Gravity.BOTTOM; setPadding(dp(16), dp(8), dp(16), dp(8)) }
-        bar.addView(button("plus", fg, field2) { attachments(panel) },
+        bar.addView(button("plus", fg, field2) {}.apply { setOnClickListener { attachments(panel, this) } },
             LinearLayout.LayoutParams(dp(44), dp(44)).apply { rightMargin = dp(12) })
         val wave = Icon(this, "wave", dim).apply { setOnClickListener {
             try {
@@ -2285,7 +2300,7 @@ class MainActivity : Activity() {
         anim = tween(0f, 1f, 360) { progress = it; frame(it, 0f); blur(it) }
     }
 
-    private fun attachments(behind: View? = null) {
+    private fun attachments(behind: View? = null, anchor: View) {
         if (behind == null) closeProfile()
         val root = findViewById<FrameLayout>(android.R.id.content)
         val source = behind ?: list ?: return
@@ -2302,12 +2317,21 @@ class MainActivity : Activity() {
             isClippingEnabled = false
         }
         val panel = Glass(this, source, dark, 0, 40).apply { clipToOutline = true; isClickable = true }
-        val height = minOf(keyboardHeight() - navBottom - dp(8), root.height - statusTop - navBottom - dp(80))
+        val spot = IntArray(2); val base = IntArray(2)
+        anchor.getLocationInWindow(spot); root.getLocationInWindow(base)
+        val anchorTop = spot[1] - base[1]
+        val anchorLeft = spot[0] - base[0]
+        val height = minOf(keyboardHeight() - navBottom - dp(8), anchorTop - statusTop - dp(16))
+        fun turn(angle: Float) = anchor.animate().rotation(angle).setDuration(260)
+            .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.25f, 1f)).start()
         var closing = false
         fun close(after: () -> Unit = {}) {
             if (closing) return
             closing = true
-            panel.animate().alpha(0f).scaleX(0.2f).scaleY(0.2f).setDuration(200).withEndAction {
+            turn(0f)
+            panel.animate().alpha(0f).scaleX(0.15f).scaleY(0.15f).setDuration(220)
+                .setInterpolator(android.view.animation.PathInterpolator(0.4f, 0f, 0.8f, 0.4f))
+                .setUpdateListener { panel.invalidate() }.withEndAction {
                 if (popup === window) { popup = null; window.dismiss() }
                 after()
             }.start()
@@ -2341,13 +2365,14 @@ class MainActivity : Activity() {
             FrameLayout.LayoutParams(-1, -1))
 
         shade.addView(panel, FrameLayout.LayoutParams(minOf(dp(250), root.width - dp(32)), height,
-            Gravity.BOTTOM or Gravity.START).apply { leftMargin = dp(16); bottomMargin = navBottom + dp(8) })
+            Gravity.BOTTOM or Gravity.START).apply { leftMargin = anchorLeft; bottomMargin = root.height - anchorTop + dp(8) })
         shade.setOnClickListener { close() }
-        window.setOnDismissListener { if (popup === window) popup = null }
+        window.setOnDismissListener { if (popup === window) popup = null; turn(0f) }
         popup = window
         window.showAtLocation(root, Gravity.NO_GRAVITY, 0, 0)
-        panel.pivotX = dp(28).toFloat(); panel.pivotY = height.toFloat()
-        panel.alpha = 0f; panel.scaleX = 0.2f; panel.scaleY = 0.2f
+        turn(45f)
+        panel.pivotX = anchor.width / 2f; panel.pivotY = height + dp(8) + anchor.height / 2f
+        panel.alpha = 0f; panel.scaleX = 0.15f; panel.scaleY = 0.15f
         panel.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(280)
             .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.25f, 1f))
             .setUpdateListener { panel.invalidate() }.start()
