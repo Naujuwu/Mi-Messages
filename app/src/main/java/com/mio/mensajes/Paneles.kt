@@ -119,7 +119,6 @@ class StickerPanel(
     }
 
     private val names = listOf("Recientes", "Stickers", "Emojis", "Memojis")
-    private val icons = listOf("🕘", "🏷️", "😀", "🐵")
     private val list = LinearLayout(c).apply { orientation = VERTICAL; visibility = View.GONE }
 
     private fun order(): MutableList<Int> {
@@ -130,7 +129,7 @@ class StickerPanel(
     private fun arrangeTabs() {
         tabs.removeAllViews()
         order().forEach { i ->
-            tabs.addView(c.text(icons[i], 22f, fg).apply { tag = i; setOnClickListener { editing = false; select(i) } },
+            tabs.addView(TabIcon(c, i, fg).apply { tag = i; setOnClickListener { editing = false; select(i) } },
                 LayoutParams(c.px(46), c.px(42)).apply { rightMargin = c.px(4) })
         }
         tabs.addView(editButton, LayoutParams(c.px(72), c.px(28)).apply { leftMargin = c.px(4) })
@@ -142,7 +141,7 @@ class StickerPanel(
         val h = c.px(56)
         order().forEach { i ->
             val row = LinearLayout(c).apply { tag = i; gravity = Gravity.CENTER_VERTICAL; setPadding(c.px(14), 0, c.px(14), 0) }
-            row.addView(c.text(icons[i], 24f, fg), LayoutParams(c.px(40), -2))
+            row.addView(TabIcon(c, i, fg), LayoutParams(c.px(40), c.px(40)))
             row.addView(c.text(names[i], 17f, fg).apply { gravity = Gravity.START; setPadding(c.px(10), 0, 0, 0) }, LayoutParams(0, -2, 1f))
             row.addView(c.text("≡", 24f, dim))
             var start = 0f
@@ -187,6 +186,8 @@ class StickerPanel(
         top.addView(handle, FrameLayout.LayoutParams(c.px(38), c.px(5), Gravity.CENTER))
         addView(top, LayoutParams(-1, c.px(18)))
         arrangeTabs()
+        editButton.background = c.shape(Color.argb(40, 142, 142, 147), 14)
+        editButton.gravity = Gravity.CENTER
         addView(tabs, LayoutParams(-1, c.px(46)))
         addView(title)
         addView(grid, LayoutParams(-1, 0, 1f))
@@ -262,6 +263,37 @@ class Skeleton(c: Context, private val dark: Boolean, private val chat: Boolean,
                 bar(canvas, 86 * d, y + 8 * d, width * 0.36f, 14 * d, 5 * d)
                 bar(canvas, 86 * d, y + 32 * d, width * 0.62f, 12 * d, 5 * d)
                 bar(canvas, 86 * d, y + 51 * d, width * 0.45f, 12 * d, 5 * d)
+            }
+        }
+    }
+}
+
+// Iconos de las pestañas: 0 recientes, 1 stickers, 2 emojis, 3 memojis
+class TabIcon(c: Context, private val kind: Int, private val color: Int) : View(c) {
+    private val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        strokeCap = android.graphics.Paint.Cap.ROUND; strokeJoin = android.graphics.Paint.Join.ROUND; strokeWidth = 2.8f
+    }
+    private val line = android.graphics.Paint.Style.STROKE
+    private val full = android.graphics.Paint.Style.FILL
+    override fun onDraw(c: android.graphics.Canvas) {
+        val u = minOf(width, height) / 40f
+        c.translate((width - 40 * u) / 2, (height - 40 * u) / 2); c.scale(u, u)
+        p.color = color; p.alpha = 190; p.style = line
+        when (kind) {
+            0 -> { c.drawCircle(20f, 20f, 12f, p); c.drawLine(20f, 13f, 20f, 20f, p); c.drawLine(20f, 20f, 15f, 20f, p) }
+            1 -> c.drawPath(android.graphics.Path().apply {
+                moveTo(32f, 20f); arcTo(8f, 8f, 32f, 32f, 0f, -270f, false)
+                cubicTo(21f, 24f, 25f, 20f, 32f, 20f); lineTo(20f, 32f)
+            }, p)
+            2 -> {
+                p.alpha = 255; p.style = line; c.drawCircle(20f, 20f, 12f, p)
+                p.style = full; c.drawCircle(15.5f, 17f, 2f, p); c.drawCircle(24.5f, 17f, 2f, p)
+                c.drawArc(13f, 14f, 27f, 28f, 20f, 140f, true, p)
+            }
+            else -> listOf(Triple(12f, 17f, 0xFF8E5CF7), Triple(28f, 17f, 0xFF34B3F1), Triple(20f, 24f, 0xFFFFB340)).forEach { (x, y, face) ->
+                p.style = full; p.color = face.toInt(); c.drawCircle(x, y, 9f, p)
+                p.color = 0xFF2B2B2E.toInt(); c.drawCircle(x - 3f, y - 1.5f, 1.3f, p); c.drawCircle(x + 3f, y - 1.5f, 1.3f, p)
+                p.style = line; p.strokeWidth = 1.4f; c.drawArc(x - 4f, y - 3f, x + 4f, y + 4.5f, 30f, 120f, false, p)
             }
         }
     }

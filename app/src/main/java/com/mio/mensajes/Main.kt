@@ -115,7 +115,7 @@ class ReplyService : Service() {
 data class Msg(val thread: Long, val address: String, val body: String, val date: Long, val type: Int, val read: Boolean, val image: String? = null)
 data class Who(val name: String, val photo: String?)
 
-class Bubble(private val color: Int, private val mine: Boolean, private val tail: Boolean, private val d: Float,
+class Bubble(private val color: Int, private val mine: Boolean, val tail: Boolean, private val d: Float,
     private val dashed: Boolean = false) : Drawable() {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = this@Bubble.color }
     override fun draw(c: Canvas) {
@@ -151,6 +151,41 @@ class Bubble(private val color: Int, private val mine: Boolean, private val tail
     @Deprecated("") override fun getOpacity() = PixelFormat.TRANSLUCENT
 }
 
+// Foto o video con la forma de la burbuja
+class PhotoView(context: Context, private val mine: Boolean, private val tail: Boolean, private val video: Boolean,
+    private val empty: Int) : ImageView(context) {
+    var sticker = false
+    private val d = resources.displayMetrics.density
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    override fun onDraw(c: Canvas) {
+        if (sticker) { super.onDraw(c); return }
+        val w = width.toFloat(); val h = height.toFloat(); val t = 6 * d; val r = 19 * d
+        val path = Path().apply { addRoundRect(0f, 0f, w - t, h, r, r, Path.Direction.CW) }
+        if (tail) path.op(Path().apply {
+            moveTo(w - t, h - 16 * d)
+            quadTo(w - t, h - 4 * d, w, h)
+            quadTo(w - 10 * d, h + d, w - 18 * d, h - 5 * d)
+            close()
+        }, Path.Op.UNION)
+        if (!mine) path.transform(Matrix().apply { setScale(-1f, 1f, w / 2, h / 2) })
+        val bitmap = (drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+        paint.color = if (bitmap == null) empty else Color.BLACK
+        paint.shader = bitmap?.let {
+            val k = maxOf(w / it.width, h / it.height)
+            BitmapShader(it, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+                setLocalMatrix(Matrix().apply { setScale(k, k); postTranslate((w - it.width * k) / 2, (h - it.height * k) / 2) })
+            }
+        }
+        c.drawPath(path, paint)
+        if (video) {
+            paint.shader = null; paint.color = Color.argb(150, 0, 0, 0)
+            c.drawCircle(w / 2, h / 2, 26 * d, paint)
+            paint.color = Color.WHITE
+            c.drawPath(Path().apply { moveTo(w / 2 - 8 * d, h / 2 - 12 * d); lineTo(w / 2 + 13 * d, h / 2); lineTo(w / 2 - 8 * d, h / 2 + 12 * d); close() }, paint)
+        }
+    }
+}
+
 class Icon(context: Context, private val kind: String, var color: Int) : View(context) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
@@ -167,6 +202,10 @@ class Icon(context: Context, private val kind: String, var color: Int) : View(co
                 p.style = Paint.Style.STROKE; p.color = Color.WHITE; p.strokeWidth = 4f
                 c.drawLine(22f, 11f, 22f, 22f, p); c.drawLine(22f, 22f, 30f, 25f, p)
             }
+            "save" -> c.drawPath(Path().apply {
+                moveTo(17f, 17f); lineTo(13f, 17f); lineTo(13f, 32f); lineTo(31f, 32f); lineTo(31f, 17f); lineTo(27f, 17f)
+                moveTo(22f, 9f); lineTo(22f, 25f); moveTo(17f, 21f); lineTo(22f, 26f); lineTo(27f, 21f)
+            }, p)
             "back" -> c.drawPath(Path().apply { moveTo(25f, 13f); lineTo(16f, 22f); lineTo(25f, 31f) }, p)
             "up" -> c.drawPath(Path().apply { moveTo(22f, 32f); lineTo(22f, 13f); moveTo(14f, 20f); lineTo(22f, 12f); lineTo(30f, 20f) }, p)
             "filter" -> { c.drawLine(12f, 15f, 32f, 15f, p); c.drawLine(15f, 22f, 29f, 22f, p); c.drawLine(19f, 29f, 25f, 29f, p) }
@@ -806,6 +845,13 @@ class MainActivity : Activity() {
     private var attachSketch: (() -> Unit)? = null
     private var sketch: Bitmap? = null
     private var sketchChat: String? = null
+    private var sketchPhoto = false
+
+    // Deja la imagen en el cajón de texto; se envía al tocar la flecha
+    private fun attachImage(image: Bitmap, photo: Boolean) {
+        sketch = image; sketchChat = chat; sketchPhoto = photo
+        attachSketch?.invoke()
+    }
     private var closePanel: (() -> Boolean)? = null
     private var stickerPanel: StickerPanel? = null
     private var intro: Intro? = null
@@ -1158,11 +1204,14 @@ class MainActivity : Activity() {
             val at = laterAt
             val drawn = sketch?.takeIf { sketchChat == to }
             if (drawn != null) {
-                if (at != null) Toast.makeText(this, "El dibujo no se puede programar", Toast.LENGTH_SHORT).show()
+                if (at != null) Toast.makeText(this, "La imagen no se puede programar", Toast.LENGTH_SHORT).show()
                 else {
-                    sendMms(this, to, png(drawn), "image/png", t)
+                    if (sketchPhoto) Thread {
+                        val data = jpeg(drawn, t)
+                        runOnUiThread { sendMms(this, to, data, "image/jpeg", t); fill() }
+                    }.start() else { sendMms(this, to, png(drawn), "image/png", t); fill() }
                     sketch = null; attachSketch?.invoke()
-                    clearPreview(); input.setText(""); draft = ""; fill()
+                    clearPreview(); input.setText(""); draft = ""
                 }
             } else if (t.isNotBlank()) {
                 val quoted = replying?.takeIf { key(it.first) == key(to) }
@@ -1237,7 +1286,7 @@ class MainActivity : Activity() {
                     background = round(Color.BLACK).apply { cornerRadius = dp(16).toFloat() }; clipToOutline = true
                 })
                 preview.addView(label("✕", 14f, Color.WHITE).apply {
-                    gravity = Gravity.CENTER; background = round(Color.argb(200, 70, 70, 74))
+                    gravity = Gravity.CENTER; setShadowLayer(dp(3).toFloat(), 0f, 0f, Color.BLACK)
                     setOnClickListener { sketch = null; showSketch() }
                 }, FrameLayout.LayoutParams(dp(28), dp(28), Gravity.TOP or Gravity.END))
             }
@@ -1295,9 +1344,9 @@ class MainActivity : Activity() {
             input.text.replace(from, until, value)
             remember(value)
         }, { value, circle ->
-            if (value.startsWith("/")) sendMms(this, to, java.io.File(value).readBytes(), "image/png")
-            else { sendMms(this, to, png(emojiImage(value, circle)), "image/png"); remember(value) }
-            fill()
+            val image = if (value.startsWith("/")) android.graphics.BitmapFactory.decodeFile(value)
+                else emojiImage(value, circle).also { remember(value) }
+            if (image != null) { closePanel?.invoke(); attachImage(image, false) }
         }, { pickImage(52) }, { closePanel?.invoke() })
         stickerPanel = stickers
         stickers.visibility = View.GONE
@@ -1482,44 +1531,79 @@ class MainActivity : Activity() {
             stickerPanel?.select(1)
             return
         }
-        val to = chat ?: return
-        val caption = EditText(this).apply { hint = "Añadir comentario" }
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(16), dp(20), 0)
-            addView(ImageView(this@MainActivity).apply { setImageBitmap(image); adjustViewBounds = true },
-                LinearLayout.LayoutParams(-1, dp(260)))
-            addView(caption)
-        }
-        AlertDialog.Builder(this).setView(box).setNegativeButton("Cancelar", null)
-            .setPositiveButton("Enviar") { _, _ ->
-                val note = caption.text.toString()
-                Thread {
-                    val data = jpeg(image, note)
-                    runOnUiThread { sendMms(this, to, data, "image/jpeg", note); fill() }
-                }.start()
-            }.show()
+        attachImage(image, true)
     }
 
     private fun photoBubble(m: Msg, words: View): View = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        gravity = if (m.type != Sms.MESSAGE_TYPE_INBOX) Gravity.END else Gravity.START
-        val image = ImageView(this@MainActivity).apply {
-            adjustViewBounds = true; scaleType = ImageView.ScaleType.FIT_CENTER
-            maxWidth = resources.displayMetrics.widthPixels * 3 / 5; maxHeight = dp(320)
-            background = round(soft).apply { cornerRadius = dp(18).toFloat() }
-            clipToOutline = true
-            minimumWidth = dp(200); minimumHeight = dp(200)
+        val mine = m.type != Sms.MESSAGE_TYPE_INBOX
+        gravity = if (!mine) Gravity.START else Gravity.END
+        val uri = m.image!!
+        val video = uri.endsWith("#video")
+        val caption = m.body != PHOTO_TEXT && m.body != VIDEO_TEXT
+        // La cola va en el último mensaje del grupo, salvo que debajo haya texto
+        val tail = !caption && (words.background as? Bubble)?.tail == true
+        val wide = resources.displayMetrics.widthPixels * 2 / 3
+        val image = PhotoView(this@MainActivity, mine, tail, video, soft)
+        val row = LinearLayout(this@MainActivity).apply { gravity = Gravity.CENTER_VERTICAL }
+        row.addView(image, LinearLayout.LayoutParams(wide, dp(220)))
+        if (!mine && picked == null && Build.VERSION.SDK_INT >= 29)
+            row.addView(button("save", blue, soft) { saveMedia(uri) }, LinearLayout.LayoutParams(dp(36), dp(36)).apply { leftMargin = dp(8) })
+        addView(row, LinearLayout.LayoutParams(-2, -2))
+        if (picked == null) {
+            image.setOnClickListener { view(uri) }
+            image.setOnLongClickListener { actions(m); true }
         }
-        addView(image, LinearLayout.LayoutParams(-2, -2))
-        showPicture(image, m.image!!) { bitmap ->
+        showPicture(image, uri) { bitmap ->
             val atEnd = scroll?.let { s -> s.getChildAt(0).height - s.height - s.scrollY < dp(80) } ?: false
-            image.minimumWidth = 0; image.minimumHeight = 0
-            (image.background as GradientDrawable).setColor(Color.TRANSPARENT)
             // Los stickers (320 px) se muestran pequeños
-            if (bitmap.width == 320) image.layoutParams = image.layoutParams.apply { width = dp(140) }
+            image.sticker = bitmap.width == 320 && !video
+            val w = if (image.sticker) dp(140) else wide
+            val h = (w.toFloat() * bitmap.height / bitmap.width).toInt().coerceIn(dp(100), dp(380))
+            image.layoutParams = image.layoutParams.apply { width = w; height = h }
             if (atEnd && jump == 0L) scroll?.post { scroll?.fullScroll(View.FOCUS_DOWN) }
         }
-        if (m.body != PHOTO_TEXT) addView(words, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(3) })
+        if (caption) addView(words, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(3) })
+    }
+
+    // Foto a pantalla completa; los videos se abren en el reproductor
+    private fun view(uri: String) {
+        val source = Uri.parse(uri.substringBefore('#'))
+        try {
+            if (uri.endsWith("#video")) {
+                java.io.File(cacheDir, "video.3gp").outputStream().use { out -> contentResolver.openInputStream(source)!!.use { it.copyTo(out) } }
+                startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(pduUri("video.3gp"), "video/*")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+            } else {
+                val dialog = android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+                dialog.setContentView(ImageView(this).apply {
+                    setImageBitmap(decode(ImageDecoder.createSource(contentResolver, source), 2560))
+                    setOnClickListener { dialog.dismiss() }
+                })
+                dialog.show()
+            }
+        } catch (e: Exception) { Toast.makeText(this, "No se pudo abrir", Toast.LENGTH_SHORT).show() }
+    }
+
+    private fun saveMedia(uri: String) {
+        val video = uri.endsWith("#video")
+        val source = Uri.parse(uri.substringBefore('#'))
+        Thread {
+            val ok = try {
+                val type = contentResolver.getType(source)?.takeIf { it.startsWith("image/") || it.startsWith("video/") }
+                    ?: if (video) "video/3gpp" else "image/jpeg"
+                val values = ContentValues().apply {
+                    put("_display_name", "mensaje_${System.currentTimeMillis()}"); put("mime_type", type)
+                    put("relative_path", if (video) "Movies/Mensajes" else "Pictures/Mensajes")
+                }
+                val table = if (video) android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                    else android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                val target = contentResolver.insert(table, values)!!
+                contentResolver.openOutputStream(target)!!.use { out -> contentResolver.openInputStream(source)!!.use { it.copyTo(out) } }
+                true
+            } catch (e: Exception) { false }
+            runOnUiThread { Toast.makeText(this, if (ok) "Guardado" else "No se pudo guardar", Toast.LENGTH_SHORT).show() }
+        }.start()
     }
 
     private fun remember(value: String) {
@@ -1777,7 +1861,7 @@ class MainActivity : Activity() {
         fun attach(url: String) {
             attached = url; box.removeAllViews(); box.visibility = View.VISIBLE
             box.addView(linkCard(url, true, false, true, resources.displayMetrics.widthPixels - dp(100)))
-            box.addView(button("x", Color.WHITE, Color.argb(190, 60, 60, 64)) {
+            box.addView(button("x", fg, Color.TRANSPARENT) {
                 clear()
             }, FrameLayout.LayoutParams(dp(28), dp(28), Gravity.TOP or Gravity.END).apply { topMargin = dp(6); rightMargin = dp(12) })
             changed(url)
@@ -2732,8 +2816,6 @@ class MainActivity : Activity() {
                 start = finger; startScroll = scroller.scrollY
                 scroller.requestDisallowInterceptTouchEvent(true)
                 row.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
-                row.background = round(if (dark) Color.argb(235, 58, 58, 62) else Color.argb(240, 255, 255, 255))
-                row.elevation = dp(8).toFloat()
                 row.animate().scaleX(1.04f).scaleY(1.04f).setDuration(160).start()
                 scroller.postOnAnimation(edge)
                 true
@@ -2751,7 +2833,6 @@ class MainActivity : Activity() {
                                 order.remove(row); order.add(to, row)
                                 col.removeAllViews()
                                 order.forEach { it.animate().cancel(); it.translationY = 0f; col.addView(it) }
-                                row.background = null; row.elevation = 0f
                                 prefs(this).edit().putString("plusOrder", order.joinToString(",") { it.tag as String }).apply()
                             }.start()
                     }
@@ -2896,9 +2977,8 @@ class MainActivity : Activity() {
             if (strokes.isNotEmpty() && pad.width > 0) {
                 val image = Bitmap.createBitmap(pad.width, pad.height, Bitmap.Config.ARGB_8888)
                 Canvas(image).apply { drawColor(Color.BLACK); paint(this) }
-                sketch = Bitmap.createScaledBitmap(image, 720, 720 * image.height / image.width, true)
-                sketchChat = chat
-                closePanel?.invoke(); attachSketch?.invoke()
+                closePanel?.invoke()
+                attachImage(Bitmap.createScaledBitmap(image, 720, 720 * image.height / image.width, true), false)
             }
         }
         panel.addView(tools)
@@ -3016,6 +3096,26 @@ class MainActivity : Activity() {
             }
         }
 
+        val media = all.filter { it.image != null && (q.isEmpty() || it.body.contains(q, true) || who(it.address).name.contains(q, true)) }
+        if (media.isNotEmpty() && (section == "" || section == "Fotos")) {
+            title("Fotos", media.size > 4)
+            val grid = GridLayout(this).apply { columnCount = 2; setPadding(dp(11), 0, dp(11), 0) }
+            val size = (resources.displayMetrics.widthPixels - dp(22)) / 2 - dp(10)
+            media.take(if (section == "") 4 else 60).forEach { m ->
+                val tile = FrameLayout(this).apply { setOnClickListener { openChat(m.address, m.date) } }
+                val image = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(soft) }
+                tile.addView(image, FrameLayout.LayoutParams(-1, -1))
+                tile.addView(avatar(m.address, 30), FrameLayout.LayoutParams(dp(30), dp(30), Gravity.TOP or Gravity.END).apply {
+                    topMargin = dp(6); rightMargin = dp(6)
+                })
+                showPicture(image, m.image!!) {}
+                grid.addView(tile, GridLayout.LayoutParams().apply {
+                    width = size; height = size; setMargins(dp(5), dp(5), dp(5), dp(5))
+                })
+            }
+            box.addView(grid)
+        }
+
         val links = all.mapNotNull { m -> Links.first(m.body)?.let { it to m } }
             .filter { (url, m) -> url.contains(q, true) || m.body.contains(q, true) || who(m.address).name.contains(q, true) ||
                 Links.cached(url)?.title?.contains(q, true) == true }
@@ -3032,7 +3132,7 @@ class MainActivity : Activity() {
             box.addView(grid)
         }
 
-        if (q.isNotEmpty() && people.isEmpty() && found.isEmpty() && links.isEmpty())
+        if (q.isNotEmpty() && people.isEmpty() && found.isEmpty() && links.isEmpty() && media.isEmpty())
             box.addView(label("Sin resultados", 17f, dim).apply { gravity = Gravity.CENTER; setPadding(0, dp(60), 0, 0) })
     }
 
@@ -3184,7 +3284,19 @@ class MainActivity : Activity() {
             setPadding(dp(if (mine) 14 else 20), dp(9), dp(if (mine) 20 else 14), dp(9))
             isClickable = true
         }
-        val bubble: View = if (link == null) words else {
+        val thumb = m.image?.let {
+            picture(applicationContext, it)
+        }
+        val bubble: View = if (thumb != null) LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = side
+            val fit = minOf(dp(220).toFloat() / thumb.width, dp(240).toFloat() / thumb.height)
+            addView(ImageView(this@MainActivity).apply {
+                setImageBitmap(thumb); scaleType = ImageView.ScaleType.FIT_CENTER
+                background = round(Color.TRANSPARENT).apply { cornerRadius = dp(18).toFloat() }
+                clipToOutline = true
+            }, LinearLayout.LayoutParams((thumb.width * fit).toInt(), (thumb.height * fit).toInt()))
+            if (m.body != PHOTO_TEXT && m.body != VIDEO_TEXT) addView(words, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(3) })
+        } else if (link == null) words else {
             val card = linkCard(link, mine, true, mine || who(m.address).name != m.address)
             if (onlyLink) card else LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL; gravity = side

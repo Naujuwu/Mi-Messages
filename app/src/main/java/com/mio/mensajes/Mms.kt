@@ -21,6 +21,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 private const val AUTHORITY = "com.mio.mensajes.pdu"
 const val PHOTO_TEXT = "📷 Foto"
+const val VIDEO_TEXT = "🎥 Video"
 
 fun pduUri(name: String): Uri = Uri.parse("content://$AUTHORITY/$name")
 
@@ -51,8 +52,15 @@ fun decode(source: ImageDecoder.Source, max: Int): Bitmap =
     }
 
 fun picture(c: Context, uri: String): Bitmap? = cache.get(uri) ?: try {
-    decode(ImageDecoder.createSource(c.contentResolver, Uri.parse(uri)), 720).also { cache.put(uri, it) }
+    (if (uri.endsWith("#video")) frame(c, Uri.parse(uri.substringBefore('#')))
+    else decode(ImageDecoder.createSource(c.contentResolver, Uri.parse(uri)), 720))?.also { cache.put(uri, it) }
 } catch (e: Exception) { null }
+
+// Primer cuadro de un video
+private fun frame(c: Context, uri: Uri): Bitmap? {
+    val reader = android.media.MediaMetadataRetriever()
+    return try { reader.setDataSource(c, uri); reader.frameAtTime } finally { reader.release() }
+}
 
 // Tamaño máximo de MMS que informa la operadora (300 KB si no lo dice)
 private fun carrierLimit(): Int {
@@ -202,7 +210,7 @@ private fun parts(r: Reader): List<Part> {
         val head = Reader(r.take(headers))
         val type = typeName(head.value())
         val data = r.take(length)
-        if (type == "text/plain" || type.startsWith("image/")) out.add(Part(type, data))
+        if (type == "text/plain" || type.startsWith("image/") || type.startsWith("video/")) out.add(Part(type, data))
     }
     return out
 }
@@ -331,11 +339,11 @@ private fun readMms(c: Context): List<Msg> {
     val texts = HashMap<Long, String>()
     val images = HashMap<Long, String>()
     r.query(Uri.parse("content://mms/part"), arrayOf("_id", "ct", "text", "mid"),
-        "ct='text/plain' OR ct LIKE 'image/%'", null, null)?.use { p ->
+        "ct='text/plain' OR ct LIKE 'image/%' OR ct LIKE 'video/%'", null, null)?.use { p ->
         while (p.moveToNext()) {
             val id = p.getLong(3)
             if (p.getString(1) == "text/plain") texts[id] = p.getString(2) ?: ""
-            else images[id] = "content://mms/part/${p.getLong(0)}"
+            else images[id] = "content://mms/part/${p.getLong(0)}" + if (p.getString(1).startsWith("video/")) "#video" else ""
         }
     }
     val out = ArrayList<Msg>()
@@ -348,7 +356,7 @@ private fun readMms(c: Context): List<Msg> {
                 "type=${if (box == 1) 137 else 151}", null, null)?.use { a -> if (a.moveToFirst()) a.getString(0) else null }
                 ?.also { a -> addresses[id] = a } ?: ""
             val image = images[id]
-            val text = texts[id].orEmpty().ifEmpty { if (image != null) PHOTO_TEXT else "MMS" }
+            val text = texts[id].orEmpty().ifEmpty { if (image == null) "MMS" else if (image.endsWith("#video")) VIDEO_TEXT else PHOTO_TEXT }
             out.add(Msg(it.getLong(1), address, text, it.getLong(2) * 1000, box, box != 1 || it.getInt(4) == 1, image))
         }
     }
