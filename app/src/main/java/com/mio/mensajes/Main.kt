@@ -987,6 +987,9 @@ class MainActivity : Activity() {
         v.requestApplyInsets()
     }
 
+    // Altura del teclado (se aprende la primera vez que se abre)
+    private fun keyboardHeight() = prefs(this).getInt("keyboard", dp(300))
+
     private fun redraw() = glasses.forEach { it.invalidate() }
 
     private fun chatScreen(to: String) {
@@ -1116,8 +1119,8 @@ class MainActivity : Activity() {
             wheels.addView(w, LinearLayout.LayoutParams(0, -1, weight))
         }
         panel.addView(wheels, FrameLayout.LayoutParams(-1, -1))
-        dock.addView(panel, LinearLayout.LayoutParams(-1, dp(216)).apply {
-            leftMargin = dp(16); rightMargin = dp(16); bottomMargin = dp(10)
+        dock.addView(panel, LinearLayout.LayoutParams(-1, dp(260)).apply {
+            leftMargin = dp(16); rightMargin = dp(16); bottomMargin = dp(8)
         })
         screen.addView(dock, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
 
@@ -1148,6 +1151,9 @@ class MainActivity : Activity() {
         fun openWheels() {
             getSystemService(android.view.inputmethod.InputMethodManager::class.java)
                 .hideSoftInputFromWindow(input.windowToken, 0)
+            val nav = if (Build.VERSION.SDK_INT >= 30)
+                window.decorView.rootWindowInsets?.getInsets(WindowInsets.Type.systemBars())?.bottom ?: 0 else 0
+            panel.layoutParams = panel.layoutParams.apply { height = keyboardHeight() - nav - dp(8) }
             panel.visibility = View.VISIBLE
         }
         closeLater = { laterAt = null; laterId = null; chip.visibility = View.GONE; panel.visibility = View.GONE }
@@ -1168,6 +1174,7 @@ class MainActivity : Activity() {
         }
 
         var top = 0
+        var typing = false
         fun pad() { content.setPadding(0, top + dp(116), 0, dock.height + dp(4)) }
         dock.addOnLayoutChangeListener { _, _, t, _, b, _, oldT, _, oldB ->
             if (b - t != oldB - oldT) dock.post {
@@ -1181,6 +1188,10 @@ class MainActivity : Activity() {
         setContentView(screen)
         insets(screen) { t, b ->
             top = t; head.setPadding(0, t + dp(8), 0, 0); bar.setPadding(dp(16), dp(8), dp(16), dp(10)); dock.setPadding(0, 0, 0, b)
+            val keyboard = b > dp(180)
+            if (keyboard) prefs(this).edit().putInt("keyboard", b).apply()
+            if (keyboard && !typing) panel.visibility = View.GONE
+            typing = keyboard
             input.maxHeight = maxOf(dp(88), resources.displayMetrics.heightPixels - t - b - dp(140))
             topFade.layoutParams = topFade.layoutParams.apply { height = t + dp(86) }
             pad()
@@ -1705,6 +1716,13 @@ class MainActivity : Activity() {
         return "$date, $time"
     }
 
+    private fun mutedNote(to: String) = LinearLayout(this).apply {
+        val tone = if (dark) Color.argb(215, 255, 255, 255) else dim
+        gravity = Gravity.CENTER; setPadding(dp(16), dp(16), dp(16), dp(10))
+        addView(Icon(this@MainActivity, "moon", tone), LinearLayout.LayoutParams(dp(20), dp(20)).apply { rightMargin = dp(4) })
+        addView(label("${who(to).name} tiene las notificaciones silenciadas", 13f, tone))
+    }
+
     private fun fillLater(box: LinearLayout, to: String) {
         val items = Later.all(this).filter { key(it.to) == key(to) }.sortedBy { it.at }
         items.forEachIndexed { i, item ->
@@ -2042,18 +2060,18 @@ class MainActivity : Activity() {
             val tail = next == null || (next.type != Sms.MESSAGE_TYPE_INBOX) != mine
             val link = Links.first(x.body)
             val onlyLink = link != null && x.body.trim() == link
-            if (!onlyLink) chatBox.addView(label(x.body, 16f, if (mine) Color.WHITE else fg).apply {
+            if (!onlyLink) chatBox.addView(withReaction(label(x.body, 16f, if (mine) Color.WHITE else fg).apply {
                 background = Bubble(if (mine) blue else incomingColor, mine, tail, resources.displayMetrics.density)
                 setPadding(dp(if (mine) 14 else 20), dp(8), dp(if (mine) 20 else 14), dp(8))
                 maxWidth = resources.displayMetrics.widthPixels * 2 / 3; setOnClickListener { enter() }
-            }, LinearLayout.LayoutParams(-2, -2).apply {
+            }, x, mine), LinearLayout.LayoutParams(-2, -2).apply {
                 gravity = if (mine) Gravity.END else Gravity.START; topMargin = dp(2); bottomMargin = dp(if (tail) 5 else 0)
             })
             if (link != null) {
                 val auto = mine || who(m.address).name != m.address
                 val card = linkCard(link, mine, tail, auto)
                 if (auto) card.setOnClickListener { enter() }
-                chatBox.addView(card, LinearLayout.LayoutParams(-2, -2).apply {
+                chatBox.addView(if (onlyLink) withReaction(card, x, mine) else card, LinearLayout.LayoutParams(-2, -2).apply {
                     gravity = if (mine) Gravity.END else Gravity.START; topMargin = dp(2); bottomMargin = dp(if (tail) 5 else 0)
                 })
             }
@@ -2065,6 +2083,7 @@ class MainActivity : Activity() {
                 gravity = Gravity.END; typeface = Typeface.DEFAULT_BOLD; setPadding(0, 0, dp(18), 0)
             })
         }
+        if (prefs(this).getBoolean("mute_$k", false)) chatBox.addView(mutedNote(m.address))
         if (where == 0 && who(m.address).name == m.address) {
             chatBox.addView(caption("Si no esperabas este mensaje de un remitente desconocido, puede ser spam.").apply {
                 setPadding(dp(8), dp(22), dp(8), dp(10))
@@ -2219,7 +2238,7 @@ class MainActivity : Activity() {
             isClippingEnabled = false
         }
         val panel = Glass(this, source, dark, 0, 40).apply { clipToOutline = true; isClickable = true }
-        val height = minOf(dp(456), root.height - statusTop - navBottom - dp(80))
+        val height = minOf(keyboardHeight() - navBottom - dp(8), root.height - statusTop - navBottom - dp(80))
         var closing = false
         fun close(after: () -> Unit = {}) {
             if (closing) return
@@ -2240,7 +2259,7 @@ class MainActivity : Activity() {
             }
             row.addView(AppIcon(this, icon), LinearLayout.LayoutParams(dp(38), dp(38)))
             row.addView(label(text, 22f).apply { setPadding(dp(26), 0, 0, 0) })
-            col.addView(row, LinearLayout.LayoutParams(-1, dp(66)))
+            col.addView(row, LinearLayout.LayoutParams(-1, dp(56)))
         }
         val mms = "Llega con MMS (etapa 5)"
         val soon = "Aún no está disponible"
@@ -2257,8 +2276,8 @@ class MainActivity : Activity() {
         panel.addView(ScrollView(this).apply { addView(col); isVerticalScrollBarEnabled = false },
             FrameLayout.LayoutParams(-1, -1))
 
-        shade.addView(panel, FrameLayout.LayoutParams(minOf(dp(320), root.width - dp(20)), height,
-            Gravity.BOTTOM or Gravity.START).apply { leftMargin = dp(10); bottomMargin = navBottom + dp(40) })
+        shade.addView(panel, FrameLayout.LayoutParams(root.width - dp(32), height,
+            Gravity.BOTTOM or Gravity.START).apply { leftMargin = dp(16); bottomMargin = navBottom + dp(8) })
         shade.setOnClickListener { close() }
         window.setOnDismissListener { if (popup === window) popup = null }
         popup = window
@@ -2665,6 +2684,18 @@ class MainActivity : Activity() {
         shade.animate().alpha(1f).setDuration(160).start()
     }
 
+    // Globo de reacción sobre la esquina superior: derecha en los recibidos, izquierda en los míos
+    private fun withReaction(view: View, m: Msg, mine: Boolean): View {
+        val reaction = prefs(this).getString("react_${m.date}", null) ?: return view
+        val wrap = FrameLayout(this)
+        wrap.addView(view, FrameLayout.LayoutParams(-2, -2, if (mine) Gravity.END else Gravity.START).apply {
+            topMargin = dp(18); if (mine) leftMargin = dp(14) else rightMargin = dp(14)
+        })
+        wrap.addView(Tapback(this, reaction, blue, !mine),
+            FrameLayout.LayoutParams(dp(40), dp(44), Gravity.TOP or (if (mine) Gravity.START else Gravity.END)))
+        return wrap
+    }
+
     private fun fillChat(box: LinearLayout, to: String) {
         val thread = android.provider.Telephony.Threads.getOrCreateThreadId(this, to).toString()
         val msgs = load("thread_id=?", arrayOf(thread)).asReversed()
@@ -2710,18 +2741,13 @@ class MainActivity : Activity() {
             if (card != null) {
                 if (marks == null) card.setOnLongClickListener { actions(m); true }
             }
-            if (m.date == jump) scroll?.postDelayed({ scroll?.scrollTo(0, shown.top - dp(160)); jump = 0L }, 300)
+            if (m.date == jump) scroll?.postDelayed({ scroll?.scrollTo(0, (if (shown.parent === list) shown.top else (shown.parent as View).top) - dp(160)); jump = 0L }, 300)
             val side = if (mine) Gravity.END else Gravity.START
-            val reaction = prefs(this).getString("react_${m.date}", null)
-            if (reaction != null) box.addView(label(reaction, 15f).apply {
-                background = round(soft); setPadding(dp(8), dp(3), dp(8), dp(3)); elevation = dp(4).toFloat()
-            }, LinearLayout.LayoutParams(-2, -2).apply {
-                gravity = side; leftMargin = dp(24); rightMargin = dp(24); bottomMargin = -dp(8)
-            })
+            val placed = withReaction(shown, m, mine)
             val spacing = if (tail) 6 else 0
             if (marks == null) {
                 shown.setOnLongClickListener { actions(m); true }
-                box.addView(shown, LinearLayout.LayoutParams(-2, -2).apply {
+                box.addView(placed, LinearLayout.LayoutParams(-2, -2).apply {
                     gravity = side; leftMargin = dp(10); rightMargin = dp(10); topMargin = dp(2); bottomMargin = dp(spacing)
                 })
             } else {
@@ -2737,7 +2763,7 @@ class MainActivity : Activity() {
                 }
                 paint()
                 row.addView(check, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.START or Gravity.CENTER_VERTICAL).apply { leftMargin = dp(12) })
-                row.addView(shown, FrameLayout.LayoutParams(-2, -2, side).apply {
+                row.addView(placed, FrameLayout.LayoutParams(-2, -2, side).apply {
                     leftMargin = dp(if (mine) 10 else 46); rightMargin = dp(10)
                 })
                 val pick = View.OnClickListener { if (!marks.remove(m.date)) marks.add(m.date); paint() }
@@ -2757,13 +2783,7 @@ class MainActivity : Activity() {
                 gravity = Gravity.END; setPadding(0, 0, dp(18), 0)
             })
         }
-        if (prefs(this).getBoolean("mute_" + key(to), false)) {
-            val tone = if (dark) Color.argb(215, 255, 255, 255) else dim
-            val note = LinearLayout(this).apply { gravity = Gravity.CENTER; setPadding(dp(16), dp(16), dp(16), dp(10)) }
-            note.addView(Icon(this, "moon", tone), LinearLayout.LayoutParams(dp(20), dp(20)).apply { rightMargin = dp(4) })
-            note.addView(label("${who(to).name} tiene las notificaciones silenciadas", 13f, tone))
-            box.addView(note)
-        }
+        if (prefs(this).getBoolean("mute_" + key(to), false)) box.addView(mutedNote(to))
         fillLater(box, to)
         markRead(thread, to)
         updateBadge(thread)
@@ -2895,5 +2915,29 @@ class Wheel(context: Context, private val items: List<String>, private val loop:
             }
         }
         return true
+    }
+}
+
+// Reacción: círculo con dos puntitos apuntando a la burbuja
+class Tapback(context: Context, private val value: String, private val color: Int, private val right: Boolean) : View(context) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD }
+    override fun onDraw(c: Canvas) {
+        val u = width / 40f
+        c.scale(u, u)
+        if (right) c.scale(-1f, 1f, 20f, 0f)
+        paint.color = color
+        c.drawCircle(20f, 18f, 17f, paint)
+        c.drawCircle(10f, 32f, 5f, paint)
+        c.drawCircle(5f, 40f, 2.5f, paint)
+        if (right) c.scale(-1f, 1f, 20f, 0f)
+        val x = 20f
+        paint.color = Color.WHITE
+        if (value == "HAHA") {
+            paint.textSize = 10f
+            c.drawText("HA", x, 17f, paint); c.drawText("HA", x, 27f, paint)
+        } else {
+            paint.textSize = 18f
+            c.drawText(value, x, 18f - (paint.ascent() + paint.descent()) / 2, paint)
+        }
     }
 }
