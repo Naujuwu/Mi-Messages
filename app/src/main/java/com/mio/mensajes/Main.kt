@@ -13,6 +13,12 @@ import android.provider.ContactsContract.PhoneLookup
 import android.provider.Telephony.Sms
 import android.telephony.SmsManager
 import android.text.format.DateUtils
+import android.graphics.drawable.Drawable
+import android.text.Editable
+import android.text.TextWatcher
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import android.view.*
 import android.widget.*
 
@@ -82,19 +88,69 @@ class ReplyService : Service() {
     }
 }
 
-data class Msg(val thread: Long, val address: String, val body: String, val date: Long, val type: Int)
+data class Msg(val thread: Long, val address: String, val body: String, val date: Long, val type: Int, val read: Boolean)
+data class Who(val name: String, val photo: String?)
+
+class Bubble(private val color: Int, private val mine: Boolean, private val tail: Boolean, private val d: Float) : Drawable() {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = this@Bubble.color }
+    override fun draw(c: Canvas) {
+        val w = bounds.width().toFloat(); val h = bounds.height().toFloat(); val t = 6 * d
+        val r = minOf(19 * d, h / 2)
+        c.save()
+        if (!mine) c.scale(-1f, 1f, w / 2, h / 2)
+        c.drawRoundRect(0f, 0f, w - t, h, r, r, paint)
+        if (tail) c.drawPath(Path().apply {
+            moveTo(w - t, h - 16 * d)
+            quadTo(w - t, h - 4 * d, w, h)
+            quadTo(w - 10 * d, h + d, w - 18 * d, h - 5 * d)
+            close()
+        }, paint)
+        c.restore()
+    }
+    override fun setAlpha(a: Int) {}
+    override fun setColorFilter(f: ColorFilter?) {}
+    @Deprecated("") override fun getOpacity() = PixelFormat.TRANSLUCENT
+}
+
+class Icon(context: Context, private val kind: String, private val color: Int) : View(context) {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+    }
+    override fun onDraw(c: Canvas) {
+        val u = width / 44f
+        c.scale(u, u)
+        p.color = color; p.strokeWidth = 2.4f
+        when (kind) {
+            "back" -> c.drawPath(Path().apply { moveTo(25f, 13f); lineTo(16f, 22f); lineTo(25f, 31f) }, p)
+            "up" -> c.drawPath(Path().apply { moveTo(22f, 32f); lineTo(22f, 13f); moveTo(14f, 20f); lineTo(22f, 12f); lineTo(30f, 20f) }, p)
+            "filter" -> { c.drawLine(12f, 15f, 32f, 15f, p); c.drawLine(15f, 22f, 29f, 22f, p); c.drawLine(19f, 29f, 25f, 29f, p) }
+            "compose" -> {
+                c.drawPath(Path().apply {
+                    moveTo(21f, 12f); lineTo(14f, 12f); quadTo(11f, 12f, 11f, 15f); lineTo(11f, 30f)
+                    quadTo(11f, 33f, 14f, 33f); lineTo(29f, 33f); quadTo(32f, 33f, 32f, 30f); lineTo(32f, 23f)
+                }, p)
+                c.drawLine(20f, 24f, 32f, 12f, p)
+            }
+        }
+    }
+}
 
 class MainActivity : Activity() {
     private var chat: String? = null
     private var draft = ""
+    private var query = ""
+    private var onlyUnread = false
     private var list: LinearLayout? = null
     private var scroll: ScrollView? = null
-    private val names = HashMap<String, String>()
-    private val blue = Color.rgb(0, 122, 255)
+    private val people = HashMap<String, Who>()
+    private val es = Locale("es", "CO")
+    private val blue = Color.rgb(10, 132, 255)
     private val dark get() = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
     private val bg get() = if (dark) Color.BLACK else Color.WHITE
     private val fg get() = if (dark) Color.WHITE else Color.BLACK
-    private val gray get() = if (dark) Color.rgb(38, 38, 41) else Color.rgb(233, 233, 235)
+    private val soft get() = if (dark) Color.rgb(38, 38, 41) else Color.rgb(233, 233, 235)
+    private val line get() = if (dark) Color.rgb(44, 44, 46) else Color.rgb(220, 220, 222)
+    private val dim = Color.rgb(142, 142, 147)
     private val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
         override fun onChange(self: Boolean) = fill()
     }
@@ -102,6 +158,10 @@ class MainActivity : Activity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         requestWindowFeature(Window.FEATURE_NO_TITLE)
+        window.statusBarColor = bg; window.navigationBarColor = bg
+        @Suppress("DEPRECATION")
+        if (!dark) window.decorView.systemUiVisibility =
+            View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         chat = b?.getString("chat")
         if (b == null) read(intent)
         val roles = getSystemService(RoleManager::class.java)
@@ -113,7 +173,7 @@ class MainActivity : Activity() {
     override fun onActivityResult(r: Int, c: Int, d: Intent?) = ask()
     private fun ask() = requestPermissions(arrayOf("android.permission.READ_SMS", "android.permission.SEND_SMS",
         "android.permission.RECEIVE_SMS", "android.permission.READ_CONTACTS", "android.permission.POST_NOTIFICATIONS"), 2)
-    override fun onRequestPermissionsResult(r: Int, p: Array<out String>, g: IntArray) { names.clear(); watch(); fill() }
+    override fun onRequestPermissionsResult(r: Int, p: Array<out String>, g: IntArray) { people.clear(); watch(); fill() }
     private fun watch() {
         contentResolver.unregisterContentObserver(observer)
         try { contentResolver.registerContentObserver(Uri.parse("content://mms-sms/"), true, observer) } catch (_: Exception) {}
@@ -131,40 +191,94 @@ class MainActivity : Activity() {
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
-    private fun round(color: Int) = GradientDrawable().apply { setColor(color); cornerRadius = dp(20).toFloat() }
+    private fun round(color: Int) = GradientDrawable().apply { setColor(color); cornerRadius = dp(30).toFloat() }
     private fun label(t: String, size: Float, color: Int = fg) = TextView(this).apply { text = t; textSize = size; setTextColor(color) }
-    private fun name(a: String) = names.getOrPut(a) {
+    private fun bold(t: String, size: Float) = label(t, size).apply { typeface = Typeface.DEFAULT_BOLD }
+    private fun button(kind: String, color: Int, back: Int, action: () -> Unit) =
+        Icon(this, kind, color).apply { background = round(back); setOnClickListener { action() } }
+
+    private fun who(a: String) = people.getOrPut(a) {
         try {
             contentResolver.query(Uri.withAppendedPath(PhoneLookup.CONTENT_FILTER_URI, Uri.encode(a)),
-                arrayOf(PhoneLookup.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else a } ?: a
-        } catch (e: Exception) { a }
+                arrayOf(PhoneLookup.DISPLAY_NAME, PhoneLookup.PHOTO_THUMBNAIL_URI), null, null, null)
+                ?.use { if (it.moveToFirst()) Who(it.getString(0) ?: a, it.getString(1)) else null } ?: Who(a, null)
+        } catch (e: Exception) { Who(a, null) }
+    }
+
+    private fun avatar(a: String, size: Int): View {
+        val w = who(a)
+        val circle = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.rgb(142, 146, 160)) }
+        if (w.photo != null) return ImageView(this).apply {
+            setImageURI(Uri.parse(w.photo)); scaleType = ImageView.ScaleType.CENTER_CROP
+            background = circle; clipToOutline = true
+        }
+        val initials = w.name.split(" ").filter { it.firstOrNull()?.isLetter() == true }.take(2)
+            .joinToString("") { it.take(1).uppercase() }
+        return label(initials.ifEmpty { "👤" }, size / 2.6f, Color.WHITE).apply {
+            gravity = Gravity.CENTER; background = circle; typeface = Typeface.DEFAULT_BOLD
+        }
+    }
+
+    private fun format(d: Long, p: String) = SimpleDateFormat(p, es).format(Date(d))
+    private fun day(d: Long): String {
+        val now = System.currentTimeMillis()
+        return when {
+            DateUtils.isToday(d) -> "hoy"
+            DateUtils.isToday(d + DateUtils.DAY_IN_MILLIS) -> "ayer"
+            now - d < 6 * DateUtils.DAY_IN_MILLIS -> format(d, "EEEE")
+            else -> format(d, "d/MM/yy")
+        }
     }
 
     private fun show() {
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(bg) }
-        val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(16), dp(12), dp(16), dp(12)) }
-        val to = chat
-        if (to != null) top.addView(label("‹  ", 34f, blue).apply { setOnClickListener { onBackPressed() } })
-        top.addView(label(if (to == null) "Mensajes" else name(to), if (to == null) 32f else 20f).apply {
-            typeface = Typeface.DEFAULT_BOLD }, LinearLayout.LayoutParams(0, -2, 1f))
-        if (to == null) top.addView(label("✎", 30f, blue).apply { setOnClickListener { compose() } })
-        root.addView(top)
-        list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(12), dp(8)) }
+        list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, dp(8)) }
         scroll = ScrollView(this).apply { addView(list) }
-        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
-        if (to != null) {
-            val input = EditText(this).apply {
-                hint = "Mensaje de texto"; setText(draft); maxLines = 5; setTextColor(fg)
-                setHintTextColor(Color.GRAY); background = round(gray); setPadding(dp(16), dp(10), dp(16), dp(10))
-            }
-            val bar = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(12), dp(8), dp(12), dp(8)) }
-            bar.addView(input, LinearLayout.LayoutParams(0, -2, 1f))
-            bar.addView(label("  ⬆  ", 26f, blue).apply { setOnClickListener {
-                val t = input.text.toString()
-                if (t.isNotBlank()) { send(this@MainActivity, to, t); input.setText(""); draft = ""; fill() }
-            } })
-            root.addView(bar)
+        val bar = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(16), dp(8), dp(16), dp(10)) }
+        fun field(h: String, value: String) = EditText(this).apply {
+            hint = h; setText(value); textSize = 17f; setTextColor(fg); setHintTextColor(dim)
+            background = round(soft); setPadding(dp(18), dp(10), dp(18), dp(10)); minHeight = dp(46)
         }
+        val to = chat
+        if (to == null) {
+            val top = FrameLayout(this).apply { setPadding(dp(16), dp(10), dp(16), 0) }
+            top.addView(button("filter", if (onlyUnread) Color.WHITE else fg, if (onlyUnread) blue else soft) {
+                onlyUnread = !onlyUnread; show()
+            }, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.END))
+            root.addView(top)
+            root.addView(bold("Mensajes", 34f).apply { setPadding(dp(18), 0, 0, dp(6)) })
+            root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+            val search = field("🔍  Buscar", query).apply { isSingleLine = true }
+            search.addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(s: Editable?) { query = s.toString(); fill() }
+            })
+            bar.addView(search, LinearLayout.LayoutParams(0, -2, 1f))
+            bar.addView(button("compose", fg, soft) { compose() },
+                LinearLayout.LayoutParams(dp(46), dp(46)).apply { leftMargin = dp(10) })
+        } else {
+            val top = FrameLayout(this).apply { setPadding(dp(16), dp(8), dp(16), dp(8)) }
+            val center = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+            center.addView(avatar(to, 52), LinearLayout.LayoutParams(dp(52), dp(52)))
+            center.addView(bold(who(to).name, 14f).apply { background = round(soft); setPadding(dp(12), dp(4), dp(12), dp(4)) },
+                LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(2) })
+            top.addView(center, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_HORIZONTAL))
+            top.addView(button("back", fg, soft) { onBackPressed() }, FrameLayout.LayoutParams(dp(44), dp(44)))
+            root.addView(top)
+            root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+            val input = field("Mensaje de texto", draft).apply {
+                maxLines = 5
+                inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                    android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            }
+            bar.addView(input, LinearLayout.LayoutParams(0, -2, 1f))
+            bar.addView(button("up", Color.WHITE, blue) {
+                val t = input.text.toString()
+                if (t.isNotBlank()) { send(this, to, t); input.setText(""); draft = ""; fill() }
+            }, LinearLayout.LayoutParams(dp(40), dp(40)).apply { leftMargin = dp(8) })
+        }
+        root.addView(bar)
         setContentView(root)
         fill()
     }
@@ -172,15 +286,15 @@ class MainActivity : Activity() {
     private fun compose() {
         val e = EditText(this).apply { inputType = android.text.InputType.TYPE_CLASS_PHONE; hint = "Número" }
         AlertDialog.Builder(this).setTitle("Nuevo mensaje").setView(e).setNegativeButton("Cancelar", null)
-            .setPositiveButton("Aceptar") { _, _ -> if (e.text.isNotBlank()) { chat = e.text.toString(); show() } }.show()
+            .setPositiveButton("Aceptar") { _, _ -> if (e.text.isNotBlank()) { chat = e.text.toString(); draft = ""; show() } }.show()
     }
 
     private fun load(where: String?, args: Array<String>?): List<Msg> = try {
         val out = ArrayList<Msg>()
-        contentResolver.query(Sms.CONTENT_URI, arrayOf(Sms.THREAD_ID, Sms.ADDRESS, Sms.BODY, Sms.DATE, Sms.TYPE),
+        contentResolver.query(Sms.CONTENT_URI, arrayOf(Sms.THREAD_ID, Sms.ADDRESS, Sms.BODY, Sms.DATE, Sms.TYPE, Sms.READ),
             where, args, "date DESC")?.use {
             while (it.moveToNext() && out.size < 2000)
-                out.add(Msg(it.getLong(0), it.getString(1) ?: "", it.getString(2) ?: "", it.getLong(3), it.getInt(4)))
+                out.add(Msg(it.getLong(0), it.getString(1) ?: "", it.getString(2) ?: "", it.getLong(3), it.getInt(4), it.getInt(5) == 1))
         }
         out
     } catch (e: SecurityException) { emptyList() }
@@ -189,28 +303,68 @@ class MainActivity : Activity() {
         val box = list ?: return
         box.removeAllViews()
         val to = chat
-        if (to == null) {
-            load(null, null).distinctBy { it.thread }.forEach { m ->
-                val row = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(8), dp(12), dp(8), dp(12)) }
-                row.addView(label(name(m.address), 17f).apply { typeface = Typeface.DEFAULT_BOLD })
-                row.addView(label(m.body, 15f, Color.GRAY).apply { maxLines = 2 })
-                row.addView(label(DateUtils.getRelativeTimeSpanString(m.date).toString(), 12f, Color.GRAY))
-                row.setOnClickListener { chat = m.address; draft = ""; show() }
-                box.addView(row)
-            }
-            return
+        if (to == null) fillHome(box) else fillChat(box, to)
+    }
+
+    private fun fillHome(box: LinearLayout) {
+        val all = load(null, null)
+        val unread = all.filter { !it.read }.map { it.thread }.toSet()
+        val found = if (query.isBlank()) all else all.filter {
+            it.body.contains(query, true) || who(it.address).name.contains(query, true)
         }
+        found.distinctBy { it.thread }.filter { !onlyUnread || it.thread in unread }.forEach { m ->
+            val row = LinearLayout(this).apply { setOnClickListener { chat = m.address; draft = ""; show() } }
+            val dot = View(this)
+            if (m.thread in unread) dot.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(blue) }
+            row.addView(dot, LinearLayout.LayoutParams(dp(10), dp(10)).apply {
+                leftMargin = dp(6); rightMargin = dp(6); gravity = Gravity.CENTER_VERTICAL
+            })
+            row.addView(avatar(m.address, 48), LinearLayout.LayoutParams(dp(48), dp(48)).apply { gravity = Gravity.CENTER_VERTICAL })
+            val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(9), dp(14), 0) }
+            val head = LinearLayout(this)
+            head.addView(bold(who(m.address).name, 17f).apply { isSingleLine = true }, LinearLayout.LayoutParams(0, -2, 1f))
+            val time = if (DateUtils.isToday(m.date)) format(m.date, "h:mm a") else day(m.date)
+            head.addView(label("$time  ›", 15f, dim))
+            col.addView(head)
+            col.addView(label(m.body, 15f, dim).apply { setLines(2); ellipsize = android.text.TextUtils.TruncateAt.END })
+            col.addView(View(this).apply { setBackgroundColor(line) },
+                LinearLayout.LayoutParams(-1, 1).apply { topMargin = dp(9) })
+            row.addView(col, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(12) })
+            box.addView(row)
+        }
+    }
+
+    private fun fillChat(box: LinearLayout, to: String) {
         val thread = android.provider.Telephony.Threads.getOrCreateThreadId(this, to).toString()
-        load("thread_id=?", arrayOf(thread)).asReversed().forEach { m ->
+        val msgs = load("thread_id=?", arrayOf(thread)).asReversed()
+        val hour = DateUtils.HOUR_IN_MILLIS
+        msgs.forEachIndexed { i, m ->
             val mine = m.type != Sms.MESSAGE_TYPE_INBOX
+            val prev = msgs.getOrNull(i - 1)
+            val next = msgs.getOrNull(i + 1)
+            if (prev == null || m.date - prev.date > hour)
+                box.addView(label("${day(m.date)} ${format(m.date, "h:mm a")}", 12f, dim).apply {
+                    gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(6))
+                })
+            val tail = next == null || next.date - m.date > hour || (next.type != Sms.MESSAGE_TYPE_INBOX) != mine
             val bubble = label(m.body, 17f, if (mine) Color.WHITE else fg).apply {
-                background = round(if (mine) blue else gray); setPadding(dp(14), dp(8), dp(14), dp(8))
+                background = Bubble(if (mine) blue else soft, mine, tail, resources.displayMetrics.density)
+                setPadding(dp(if (mine) 14 else 20), dp(8), dp(if (mine) 20 else 14), dp(8))
                 maxWidth = resources.displayMetrics.widthPixels * 3 / 4; setTextIsSelectable(true)
             }
-            val side = if (mine) Gravity.END else Gravity.START
-            box.addView(bubble, LinearLayout.LayoutParams(-2, -2).apply { gravity = side; topMargin = dp(4) })
-            if (m.type == Sms.MESSAGE_TYPE_FAILED)
-                box.addView(label("No enviado", 12f, Color.RED).apply { gravity = Gravity.END })
+            box.addView(bubble, LinearLayout.LayoutParams(-2, -2).apply {
+                gravity = if (mine) Gravity.END else Gravity.START
+                leftMargin = dp(10); rightMargin = dp(10); topMargin = dp(2); bottomMargin = dp(if (tail) 6 else 0)
+            })
+            val status = when {
+                m.type == Sms.MESSAGE_TYPE_FAILED -> "No enviado"
+                m.type == Sms.MESSAGE_TYPE_OUTBOX -> "Enviando…"
+                mine && next == null -> "Enviado"
+                else -> null
+            }
+            if (status != null) box.addView(label(status, 11f, if (status == "No enviado") Color.RED else dim).apply {
+                gravity = Gravity.END; setPadding(0, 0, dp(18), 0)
+            })
         }
         try {
             contentResolver.update(Sms.CONTENT_URI, ContentValues().apply { put(Sms.READ, 1) },
