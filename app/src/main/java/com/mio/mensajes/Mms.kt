@@ -49,16 +49,27 @@ fun picture(c: Context, uri: String): Bitmap? = cache.get(uri) ?: try {
     decode(ImageDecoder.createSource(c.contentResolver, Uri.parse(uri)), 720).also { cache.put(uri, it) }
 } catch (e: Exception) { null }
 
-// Reduce la foto hasta que la operadora la acepte
-fun jpeg(source: Bitmap): ByteArray {
+// Tamaño máximo de MMS que informa la operadora (300 KB si no lo dice)
+private fun carrierLimit(): Int {
+    val value = try {
+        @Suppress("DEPRECATION")
+        SmsManager.getDefault().carrierConfigValues.getInt(SmsManager.MMS_CONFIG_MAX_MESSAGE_SIZE)
+    } catch (e: Exception) { 0 }
+    return if (value > 0) minOf(value, 3 * 1024 * 1024) else 300 * 1024
+}
+
+// Usa la mayor calidad que quepa en el límite
+fun jpeg(source: Bitmap, caption: String = ""): ByteArray {
+    // Deja espacio para las cabeceras y el comentario
+    val max = carrierLimit() * 9 / 10 - caption.toByteArray().size
     var image = source
     while (true) {
-        for (quality in intArrayOf(85, 70, 55)) {
+        for (quality in intArrayOf(95, 90, 82, 75)) {
             val out = ByteArrayOutputStream()
             image.compress(Bitmap.CompressFormat.JPEG, quality, out)
-            if (out.size() < 280_000) return out.toByteArray()
+            if (out.size() <= max || image.width < 320) return out.toByteArray()
         }
-        image = Bitmap.createScaledBitmap(image, image.width * 3 / 4, image.height * 3 / 4, true)
+        image = Bitmap.createScaledBitmap(image, image.width * 85 / 100, maxOf(1, image.height * 85 / 100), true)
     }
 }
 

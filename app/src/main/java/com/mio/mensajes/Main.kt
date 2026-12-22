@@ -1419,7 +1419,7 @@ class MainActivity : Activity() {
     private fun received(code: Int, data: Intent?) {
         val uri = if (code == 51) pduUri("camera.jpg") else data?.data ?: return
         val image = try {
-            decode(ImageDecoder.createSource(contentResolver, uri), if (code == 52) 320 else 1280)
+            decode(ImageDecoder.createSource(contentResolver, uri), if (code == 52) 320 else 2560)
         } catch (e: Exception) { Toast.makeText(this, "No se pudo abrir la imagen", Toast.LENGTH_SHORT).show(); return }
         if (code == 52) {
             val folder = java.io.File(filesDir, "stickers").apply { mkdirs() }
@@ -1437,7 +1437,7 @@ class MainActivity : Activity() {
         }
         AlertDialog.Builder(this).setView(box).setNegativeButton("Cancelar", null)
             .setPositiveButton("Enviar") { _, _ ->
-                sendMms(this, to, jpeg(image), "image/jpeg", caption.text.toString()); fill()
+                sendMms(this, to, jpeg(image, caption.text.toString()), "image/jpeg", caption.text.toString()); fill()
             }.show()
     }
 
