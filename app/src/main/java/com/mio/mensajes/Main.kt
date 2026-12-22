@@ -96,8 +96,10 @@ fun notify(c: Context, from: String, body: String) {
 }
 
 class MmsReceiver : BroadcastReceiver() {
-    override fun onReceive(c: Context, i: Intent) =
-        notify(c, "MMS recibido", "Esta versión aún no puede descargarlo.")
+    override fun onReceive(c: Context, i: Intent) {
+        val data = i.getByteArrayExtra("data") ?: return
+        try { downloadMms(c, data) } catch (e: Exception) { notify(c, "MMS", "No se pudo descargar.") }
+    }
 }
 
 class ReplyService : Service() {
@@ -110,7 +112,7 @@ class ReplyService : Service() {
     }
 }
 
-data class Msg(val thread: Long, val address: String, val body: String, val date: Long, val type: Int, val read: Boolean)
+data class Msg(val thread: Long, val address: String, val body: String, val date: Long, val type: Int, val read: Boolean, val image: String? = null)
 data class Who(val name: String, val photo: String?)
 
 class Bubble(private val color: Int, private val mine: Boolean, private val tail: Boolean, private val d: Float,
@@ -795,6 +797,9 @@ class MainActivity : Activity() {
     private var dotsAfter = 0L
     private var dotsUntil = 0L
     private var field: EditText? = null
+    private var openPanel: ((Int) -> Unit)? = null
+    private var closePanel: (() -> Boolean)? = null
+    private var stickerPanel: StickerPanel? = null
     private var intro: Intro? = null
     private val glasses = ArrayList<Glass>()
     private val people = HashMap<String, Who>()
@@ -835,6 +840,7 @@ class MainActivity : Activity() {
         else ask()
     }
     override fun onActivityResult(r: Int, c: Int, d: Intent?) {
+        if (r in 50..52) { if (c == RESULT_OK) received(r, d); return }
         if (r != 3) { ask(); return }
         val said = d?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull() ?: return
         field?.let { it.append(if (it.text.isEmpty()) said else " $said") }
@@ -843,6 +849,7 @@ class MainActivity : Activity() {
         "android.permission.RECEIVE_SMS", "android.permission.READ_CONTACTS", "android.permission.POST_NOTIFICATIONS"), 2)
     override fun onRequestPermissionsResult(r: Int, p: Array<out String>, g: IntArray) {
         if (r == Intro.REQUEST) { intro?.answered(); return }
+        if (r == 42) { if (g.any { it == 0 }) takePhoto(); return }
         if (r == 41) { if (g.any { it == 0 }) shareLocation(); return }
         people.clear(); pictures.clear(); watch(); fill() }
     private fun watch() {
@@ -861,7 +868,7 @@ class MainActivity : Activity() {
         draft = i.getStringExtra("sms_body") ?: i.getStringExtra(Intent.EXTRA_TEXT) ?: ""
     }
     @Deprecated("") override fun onBackPressed() {
-        if (sheet != null) dismiss?.invoke() ?: closeProfile() else if (picked != null) { picked = null; show() } else if (chat != null) { chat = null; show() } else if (searching) closeSearch() else if (folder != 0) { folder = 0; show() } else super.onBackPressed()
+        if (sheet != null) dismiss?.invoke() ?: closeProfile() else if (closePanel?.invoke() == true) Unit else if (picked != null) { picked = null; show() } else if (chat != null) { chat = null; show() } else if (searching) closeSearch() else if (folder != 0) { folder = 0; show() } else super.onBackPressed()
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -946,7 +953,7 @@ class MainActivity : Activity() {
 
     private fun show() {
         closeProfile()
-        scheduler = null
+        scheduler = null; openPanel = null; closePanel = null
         seenThread = null; riseStart = 0L; dotsAfter = 0L
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, dp(8)) }
         scroll = ScrollView(this).apply { addView(list); isVerticalScrollBarEnabled = false }
@@ -1211,11 +1218,10 @@ class MainActivity : Activity() {
             }
             val thread = android.provider.Telephony.Threads.getOrCreateThreadId(this, to).toString()
             bar.addView(tool("trash") {
-                AlertDialog.Builder(this).setTitle("¿Borrar ${marks.size} mensaje(s)?").setMessage("No se podrán recuperar.")
-                    .setNegativeButton("Cancelar", null).setPositiveButton("Borrar") { _, _ ->
-                        marks.forEach { contentResolver.delete(Sms.CONTENT_URI, "thread_id=? AND date=?", arrayOf(thread, "$it")) }
-                        picked = null; show()
-                    }.show()
+                confirmDelete(if (marks.size == 1) "Eliminar mensaje" else "Eliminar ${marks.size} mensajes") {
+                    marks.forEach { deleteAt(this, thread, it) }
+                    picked = null; show()
+                }
             }, LinearLayout.LayoutParams(dp(48), dp(48)))
             bar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
             bar.addView(tool("share") {
@@ -1243,6 +1249,32 @@ class MainActivity : Activity() {
         dock.addView(panel, LinearLayout.LayoutParams(-1, dp(260)).apply {
             leftMargin = dp(16); rightMargin = dp(16); bottomMargin = dp(8)
         })
+        val stickers = StickerPanel(this, dark, { emojiGroups() }, { value ->
+            val from = minOf(input.selectionStart, input.selectionEnd).coerceAtLeast(0)
+            val until = maxOf(input.selectionStart, input.selectionEnd).coerceAtLeast(0)
+            input.text.replace(from, until, value)
+            remember(value)
+        }, { value, circle ->
+            if (value.startsWith("/")) sendMms(this, to, java.io.File(value).readBytes(), "image/png")
+            else { sendMms(this, to, png(emojiImage(value, circle)), "image/png"); remember(value) }
+            fill()
+        }, { pickImage(52) }, { closePanel?.invoke() })
+        stickerPanel = stickers
+        stickers.visibility = View.GONE
+        dock.addView(stickers, LinearLayout.LayoutParams(-1,
+            minOf(dp(360), resources.displayMetrics.heightPixels / 2)).apply {
+            leftMargin = dp(6); rightMargin = dp(6); bottomMargin = dp(6)
+        })
+        openPanel = { tab ->
+            panel.visibility = View.GONE
+            getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(input.windowToken, 0)
+            stickers.select(tab); stickers.visibility = View.VISIBLE
+        }
+        closePanel = {
+            val open = stickers.visibility == View.VISIBLE
+            stickers.visibility = View.GONE
+            open
+        }
         screen.addView(dock, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
 
         fun setWheels(at: Long) {
@@ -1283,8 +1315,9 @@ class MainActivity : Activity() {
             if (laterId != null) { input.setText(""); draft = "" }
             closeLater()
         }
-        input.setOnClickListener { panel.visibility = View.GONE }
+        input.setOnClickListener { panel.visibility = View.GONE; closePanel?.invoke() }
         scheduler = { item ->
+            closePanel?.invoke()
             laterId = item?.id
             if (item != null) { input.setText(item.text); input.setSelection(input.length()) }
             val at = item?.at ?: java.util.Calendar.getInstance().apply {
@@ -1311,7 +1344,7 @@ class MainActivity : Activity() {
             top = t; head.setPadding(0, t + dp(8), 0, 0); bar.setPadding(dp(16), dp(8), dp(16), dp(10)); dock.setPadding(0, 0, 0, b)
             val keyboard = b > dp(180)
             if (keyboard) prefs(this).edit().putInt("keyboard", b).apply()
-            if (keyboard && !typing) panel.visibility = View.GONE
+            if (keyboard && !typing) { panel.visibility = View.GONE; closePanel?.invoke() }
             typing = keyboard
             input.maxHeight = maxOf(dp(88), resources.displayMetrics.heightPixels - t - b - dp(140))
             topFade.layoutParams = topFade.layoutParams.apply { height = t + dp(86) }
@@ -1367,6 +1400,88 @@ class MainActivity : Activity() {
     private var composing = false
     private var linked: String? = null
     private var replying: Pair<String, String>? = null
+
+    private fun pickImage(code: Int) =
+        startActivityForResult(Intent(Intent.ACTION_GET_CONTENT).setType("image/*"), code)
+
+    private fun takePhoto() {
+        if (checkSelfPermission("android.permission.CAMERA") != 0) {
+            requestPermissions(arrayOf("android.permission.CAMERA"), 42); return
+        }
+        java.io.File(cacheDir, "camera.jpg").writeBytes(ByteArray(0))
+        try {
+            startActivityForResult(Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE)
+                .putExtra(android.provider.MediaStore.EXTRA_OUTPUT, pduUri("camera.jpg"))
+                .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION), 51)
+        } catch (e: Exception) { Toast.makeText(this, "No hay app de cámara", Toast.LENGTH_SHORT).show() }
+    }
+
+    private fun received(code: Int, data: Intent?) {
+        val uri = if (code == 51) pduUri("camera.jpg") else data?.data ?: return
+        val image = try {
+            decode(ImageDecoder.createSource(contentResolver, uri), if (code == 52) 320 else 1280)
+        } catch (e: Exception) { Toast.makeText(this, "No se pudo abrir la imagen", Toast.LENGTH_SHORT).show(); return }
+        if (code == 52) {
+            val folder = java.io.File(filesDir, "stickers").apply { mkdirs() }
+            java.io.File(folder, "${System.currentTimeMillis()}.png").writeBytes(png(image))
+            stickerPanel?.select(1)
+            return
+        }
+        val to = chat ?: return
+        val caption = EditText(this).apply { hint = "Añadir comentario" }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(16), dp(20), 0)
+            addView(ImageView(this@MainActivity).apply { setImageBitmap(image); adjustViewBounds = true },
+                LinearLayout.LayoutParams(-1, dp(260)))
+            addView(caption)
+        }
+        AlertDialog.Builder(this).setView(box).setNegativeButton("Cancelar", null)
+            .setPositiveButton("Enviar") { _, _ ->
+                sendMms(this, to, jpeg(image), "image/jpeg", caption.text.toString()); fill()
+            }.show()
+    }
+
+    private fun photoBubble(m: Msg, words: View): View = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = if (m.type != Sms.MESSAGE_TYPE_INBOX) Gravity.END else Gravity.START
+        val image = ImageView(this@MainActivity).apply {
+            adjustViewBounds = true; scaleType = ImageView.ScaleType.FIT_CENTER
+            maxWidth = resources.displayMetrics.widthPixels * 3 / 5; maxHeight = dp(320)
+            background = round(Color.TRANSPARENT).apply { cornerRadius = dp(18).toFloat() }
+            clipToOutline = true
+            setImageBitmap(picture(this@MainActivity, m.image!!))
+        }
+        val small = (picture(this@MainActivity, m.image!!)?.width ?: 0) == 320
+        addView(image, LinearLayout.LayoutParams(if (small) dp(140) else -2, -2))
+        if (m.body != PHOTO_TEXT) addView(words, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(3) })
+    }
+
+    private fun remember(value: String) {
+        val recent = (listOf(value) + emojiGroups()[0].second.filter { it != value }).take(30)
+        prefs(this).edit().putString("recent", recent.joinToString(" ")).apply()
+    }
+
+    private fun confirmDelete(title: String, delete: () -> Unit) {
+        closeProfile()
+        val root = findViewById<FrameLayout>(android.R.id.content)
+        getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(root.windowToken, 0)
+        var navBottom = 0
+        if (Build.VERSION.SDK_INT >= 30) root.rootWindowInsets?.getInsets(WindowInsets.Type.systemBars())?.let {
+            navBottom = it.bottom
+        }
+        // Tocar fuera de la tarjeta cancela
+        val shade = FrameLayout(this).apply { setOnClickListener { closeProfile() } }
+        val card = deleteCard(this, dark, title) { closeProfile(); delete() }
+        shade.addView(card, FrameLayout.LayoutParams(dp(250), -2, Gravity.BOTTOM or Gravity.START).apply {
+            leftMargin = dp(10); bottomMargin = navBottom + dp(10)
+        })
+        root.addView(shade)
+        sheet = shade
+        dismiss = { closeProfile() }
+        card.pivotX = 0f; card.pivotY = dp(82).toFloat()
+        card.alpha = 0f; card.scaleX = 0.6f; card.scaleY = 0.6f
+        card.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(220).start()
+    }
 
     private fun closeProfile() {
         val root = findViewById<FrameLayout>(android.R.id.content)
@@ -1804,11 +1919,12 @@ class MainActivity : Activity() {
                 out.add(Msg(it.getLong(0), address, it.getString(2) ?: "", date, type, read))
             }
         }
-        out
+        (out + loadMms(this, where, args)).sortedByDescending { it.date }
     } catch (e: SecurityException) { emptyList() }
 
     private fun markRead(thread: String, address: String) {
         val k = key(address)
+        try { contentResolver.update(Uri.parse("content://mms"), ContentValues().apply { put("read", 1) }, "thread_id=? AND read=0", arrayOf(thread)) } catch (_: Exception) {}
         val pending = load(null, null).filter { !it.read && ("${it.thread}" == thread || key(it.address) == k) }
         val edit = prefs(this).edit()
         pending.groupBy { key(it.address) }.forEach { (number, msgs) -> edit.putLong("seen_$number", msgs.maxOf { it.date }) }
@@ -1907,9 +2023,11 @@ class MainActivity : Activity() {
         items.forEachIndexed { i, item ->
             fun menu() {
                 AlertDialog.Builder(this).setItems(arrayOf("Editar hora o texto", "Enviar ahora", "Eliminar")) { _, which ->
-                    if (which == 0) scheduler?.invoke(item) else {
+                    if (which == 0) scheduler?.invoke(item)
+                    else if (which == 2) confirmDelete("Eliminar mensaje") { Later.remove(this, item.id); fill() }
+                    else {
                         Later.remove(this, item.id)
-                        if (which == 1) send(this, item.to, item.text)
+                        send(this, item.to, item.text)
                         fill()
                     }
                 }.show()
@@ -2108,7 +2226,7 @@ class MainActivity : Activity() {
         add(view.trailing, if (muted) "bellon" else "bellfill", Color.rgb(97, 85, 245), 54, 45,
             if (muted) "Mostrar alertas" else "Ocultar alertas") { prefs(this).edit().putBoolean("mute_$k", !muted).apply() }
         add(view.trailing, "trashfill", Color.rgb(255, 56, 60), 54, 45, "Eliminar chat") {
-            prefs(this).edit().putLong("del_$k", m.date).apply()
+            confirmDelete("Eliminar chat") { prefs(this).edit().putLong("del_$k", m.date).apply(); fill() }
         }
         return view
     }
@@ -2300,11 +2418,10 @@ class MainActivity : Activity() {
         if (where == 2) {
             item("bubbles", "Recuperar", fg) { prefs(this).edit().remove("del_$k").apply(); show() }
             item("trash", "Borrar para siempre", red) {
-                AlertDialog.Builder(this).setTitle("¿Borrar esta conversación?").setMessage("No se podrá recuperar.")
-                    .setNegativeButton("Cancelar", null).setPositiveButton("Borrar") { _, _ ->
-                        contentResolver.delete(Uri.parse("content://mms-sms/conversations/${m.thread}"), null, null)
-                        prefs(this).edit().remove("del_$k").apply(); show()
-                    }.show()
+                confirmDelete("Borrar para siempre") {
+                    contentResolver.delete(Uri.parse("content://mms-sms/conversations/${m.thread}"), null, null)
+                    prefs(this).edit().remove("del_$k").apply(); show()
+                }
             }
         } else {
             val unread = load("thread_id=?", arrayOf("${m.thread}")).any { !it.read }
@@ -2319,7 +2436,9 @@ class MainActivity : Activity() {
                 prefs(this).edit().putBoolean("mute_$k", !muted).apply(); fill()
             }
             if (k in marked(this, "junk")) item("junk", "Quitar de No deseados", fg) { toggle(this, "junk", k); show() }
-            item("trash", "Eliminar", red) { prefs(this).edit().putLong("del_$k", m.date).apply(); show() }
+            item("trash", "Eliminar", red) {
+                confirmDelete("Eliminar chat") { prefs(this).edit().putLong("del_$k", m.date).apply(); show() }
+            }
         }
 
         val menuHeight = menuCard.childCount * dp(44) + dp(24)
@@ -2452,10 +2571,10 @@ class MainActivity : Activity() {
             row.tag = icon
             col.addView(row, LinearLayout.LayoutParams(-1, dp(58)))
         }
-        val mms = "Llega con MMS (etapa 5)"
+        val mms = "Abre un chat para usarlo"
         val soon = "Aún no está disponible"
-        option("camera", "Cámara", mms)
-        option("photos", "Fotos", mms)
+        option("camera", "Cámara", mms, if (behind == null && chat != null) ({ takePhoto() }) else null)
+        option("photos", "Fotos", mms, if (behind == null && chat != null) ({ pickImage(50) }) else null)
         option("audio", "Audio", mms)
         option("store", "Store", soon) { openStore() }
         option("images", "#imágenes", mms)
@@ -2463,8 +2582,8 @@ class MainActivity : Activity() {
         option("touch", "Digital Touch", soon)
         option("drawing", "Dibujo", soon) { drawingPad(navBottom) }
         option("location", "Ubicación", soon) { shareLocation() }
-        option("memoji", "Memoji", soon)
-        option("sticker", "Stickers", soon)
+        option("memoji", "Memoji", soon, openPanel?.takeIf { behind == null }?.let { o -> { o(3) } })
+        option("sticker", "Stickers", soon, openPanel?.takeIf { behind == null }?.let { o -> { o(1) } })
         val open = scheduler?.takeIf { behind == null }
         option("later", "Enviar más tarde", soon, open?.let { o -> { o(null) } })
         val scroller = ScrollView(this).apply { addView(col); isVerticalScrollBarEnabled = false }
@@ -3049,6 +3168,12 @@ class MainActivity : Activity() {
             AlertDialog.Builder(this).setView(ScrollView(this).apply { addView(text) }).setPositiveButton("Listo", null).show()
         }
         item("more", "Más…") { picked = hashSetOf(m.date); jump = m.date; show() }
+        item("trash", "Eliminar") {
+            confirmDelete("Eliminar mensaje") {
+                deleteAt(this, "${m.thread}", m.date)
+                show()
+            }
+        }
 
         val thought = Thought(this, mine, dark).apply { emoji = current() }
         val cross = Icon(this, "x", fg).apply { background = round(panelColor); visibility = View.GONE }
@@ -3247,7 +3372,7 @@ class MainActivity : Activity() {
             val url = Links.first(m.body)
             val card = url?.let { linkCard(it, mine, tail, mine || who(to).name != to) }
             val onlyLink = card != null && (text.isEmpty() || m.body.trim() == url)
-            val shown: View = if (onlyLink) card!! else bubble
+            val shown: View = if (onlyLink) card!! else if (m.image != null) photoBubble(m, bubble) else bubble
             if (card != null && !onlyLink) bubble.background = Bubble(if (mine) blue else soft, mine, false, resources.displayMetrics.density)
             if (card != null) {
                 if (marks == null) card.setOnLongClickListener { actions(m); true }
