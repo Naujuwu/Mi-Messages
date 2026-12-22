@@ -160,6 +160,16 @@ class Icon(context: Context, private val kind: String, private val color: Int) :
                 c.drawLine(11f, 14f, 33f, 14f, p); c.drawLine(18f, 10f, 26f, 10f, p)
                 c.drawPath(Path().apply { moveTo(14f, 14f); lineTo(16f, 33f); lineTo(28f, 33f); lineTo(30f, 14f) }, p)
             }
+            "check" -> c.drawPath(Path().apply { moveTo(13f, 23f); lineTo(19f, 30f); lineTo(31f, 14f) }, p)
+            "pushpin" -> {
+                p.style = Paint.Style.FILL_AND_STROKE; p.strokeWidth = 2f
+                c.drawPath(Path().apply {
+                    moveTo(16f, 10f); lineTo(28f, 10f); lineTo(26f, 14f); lineTo(27f, 20f); lineTo(31f, 25f)
+                    lineTo(13f, 25f); lineTo(17f, 20f); lineTo(18f, 14f); close()
+                }, p)
+                c.drawLine(22f, 25f, 22f, 35f, p)
+                p.style = Paint.Style.STROKE
+            }
             "pin" -> {
                 c.drawPath(Path().apply { moveTo(16f, 11f); lineTo(28f, 11f); lineTo(26f, 21f); lineTo(30f, 25f); lineTo(14f, 25f); lineTo(18f, 21f); close() }, p)
                 c.drawLine(22f, 25f, 22f, 34f, p)
@@ -414,17 +424,21 @@ class MainActivity : Activity() {
         val small = bold(folderName(), 17f).apply { gravity = Gravity.CENTER; alpha = if (compact) 1f else 0f }
         head.addView(small, FrameLayout.LayoutParams(-1, dp(44)))
         if (pins) {
-            val edit = glass().apply { setOnClickListener { editing = !editing; show() } }
-            edit.addView(label(if (editing) "Listo" else "Editar", 16f).apply {
-                gravity = Gravity.CENTER; setPadding(dp(18), 0, dp(18), 0)
-            }, FrameLayout.LayoutParams(-2, -1))
-            head.addView(edit, FrameLayout.LayoutParams(-2, dp(44), Gravity.START).apply { leftMargin = dp(16) })
+            val toggleEdit = { editing = !editing; show() }
+            if (editing) head.addView(button("check", Color.WHITE, blue, toggleEdit),
+                FrameLayout.LayoutParams(dp(44), dp(44), Gravity.START).apply { leftMargin = dp(16) })
+            else {
+                val edit = glass().apply { setOnClickListener { toggleEdit() } }
+                edit.addView(label("Editar", 16f).apply { gravity = Gravity.CENTER; setPadding(dp(18), 0, dp(18), 0) },
+                    FrameLayout.LayoutParams(-2, -1))
+                head.addView(edit, FrameLayout.LayoutParams(-2, dp(44), Gravity.START).apply { leftMargin = dp(16) })
+            }
         }
         val filter = glass()
         filter.setOnClickListener { filterMenu(filter) }
         if (onlyUnread) filter.addView(View(this).apply { background = round(blue) }, FrameLayout.LayoutParams(dp(44), dp(44)))
         filter.addView(Icon(this, "filter", if (onlyUnread) Color.WHITE else fg), FrameLayout.LayoutParams(dp(44), dp(44)))
-        head.addView(filter, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.END).apply { rightMargin = dp(16) })
+        if (!editing) head.addView(filter, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.END).apply { rightMargin = dp(16) })
         screen.addView(head, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
 
         val bar = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; clipToPadding = false }
@@ -789,7 +803,7 @@ class MainActivity : Activity() {
             face.addView(avatar(m.address, 92), FrameLayout.LayoutParams(dp(92), dp(92), Gravity.CENTER))
             if (editing) face.addView(label("−", 20f, Color.WHITE).apply {
                 gravity = Gravity.CENTER; includeFontPadding = false; background = round(Color.rgb(120, 120, 128))
-            }, FrameLayout.LayoutParams(dp(28), dp(28)))
+            }, FrameLayout.LayoutParams(dp(30), dp(30), Gravity.TOP or Gravity.START).apply { leftMargin = dp(2); topMargin = dp(2) })
             cell.addView(face, LinearLayout.LayoutParams(dp(100), dp(100)))
             val dot = if (m.thread in unread) "● " else ""
             cell.addView(label("", 13f, dim).apply {
@@ -818,8 +832,7 @@ class MainActivity : Activity() {
             val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(9), dp(16), 0) }
             val head = LinearLayout(this)
             head.addView(bold(who(m.address).name, 17f).apply { isSingleLine = true }, LinearLayout.LayoutParams(0, -2, 1f))
-            if (editing) head.addView(label("Fijar", 15f, blue))
-            else {
+            if (!editing) {
                 head.addView(label(if (DateUtils.isToday(m.date)) format(m.date, "h:mm a") else day(m.date), 15f, dim))
                 head.addView(Icon(this, "chev", dim), LinearLayout.LayoutParams(dp(22), dp(22)).apply {
                     gravity = Gravity.CENTER_VERTICAL; rightMargin = -dp(7)
@@ -829,6 +842,11 @@ class MainActivity : Activity() {
             col.addView(label(m.body, 15f, dim).apply { setLines(2); ellipsize = android.text.TextUtils.TruncateAt.END })
             col.addView(View(this).apply { setBackgroundColor(line) }, LinearLayout.LayoutParams(-1, 1).apply { topMargin = dp(9) })
             row.addView(col, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(12) })
+            if (editing) {
+                col.setPadding(0, dp(9), 0, 0)
+                row.addView(button("pushpin", Color.WHITE, Color.rgb(255, 204, 0)) { pin(m); show() },
+                    LinearLayout.LayoutParams(dp(34), dp(34)).apply { gravity = Gravity.CENTER_VERTICAL; rightMargin = dp(16) })
+            }
             box.addView(row)
         }
         if (talks.isEmpty()) box.addView(label("No hay conversaciones", 16f, dim).apply {
