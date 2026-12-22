@@ -498,6 +498,32 @@ class SwipeRow(context: Context, private val front: View, private val pressed: I
     companion object { private var opened: SwipeRow? = null }
 }
 
+// Burbuja de pensamiento con la carita o el emoji elegido
+class Thought(context: Context, private val mine: Boolean, private val dark: Boolean) : View(context) {
+    var emoji: String? = null
+        set(value) { field = value; invalidate() }
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    override fun onDraw(c: Canvas) {
+        c.scale(width / 80f, height / 90f)
+        if (!mine) c.scale(-1f, 1f, 40f, 45f)
+        p.style = Paint.Style.FILL; p.color = if (dark) Color.rgb(58, 58, 61) else Color.rgb(238, 238, 240)
+        c.drawCircle(46f, 36f, 31f, p); c.drawCircle(21f, 64f, 10f, p); c.drawCircle(9f, 81f, 6f, p)
+        if (!mine) c.scale(-1f, 1f, 40f, 45f)
+        val x = if (mine) 46f else 34f
+        val value = emoji
+        if (value != null) {
+            p.color = Color.BLACK; p.textAlign = Paint.Align.CENTER; p.textSize = if (value.length > 3 && value == "HAHA") 16f else 32f
+            c.drawText(value, x, 36f - (p.ascent() + p.descent()) / 2, p)
+        } else {
+            p.color = Color.rgb(142, 142, 147); p.style = Paint.Style.STROKE; p.strokeWidth = 3.5f
+            c.drawCircle(x, 36f, 17f, p)
+            p.style = Paint.Style.FILL
+            c.drawCircle(x - 6f, 30f, 2.8f, p); c.drawCircle(x + 6f, 30f, 2.8f, p)
+            c.drawArc(x - 10f, 29f, x + 10f, 47f, 0f, 180f, true, p)
+        }
+    }
+}
+
 class Toggle(context: Context, private var on: Boolean, private val dark: Boolean, changed: (Boolean) -> Unit) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var pos = if (on) 1f else 0f
@@ -623,6 +649,8 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER; background = circle; typeface = Typeface.DEFAULT_BOLD
         }
     }
+
+    private fun service(a: String) = if (who(a).name != a) "iMessage" else "Número Desconocido"
 
     private fun format(d: Long, p: String) = SimpleDateFormat(p, es).format(Date(d))
     private fun day(d: Long): String {
@@ -791,8 +819,8 @@ class MainActivity : Activity() {
         bar.addView(plus, LinearLayout.LayoutParams(dp(44), dp(44)).apply { rightMargin = dp(12) })
         val pill = glass()
         val input = EditText(this).apply {
-            hint = "Mensaje de texto"; setText(draft); textSize = 17f; setTextColor(fg); setHintTextColor(dim)
-            background = null; maxLines = 5; minHeight = dp(44); setPadding(dp(18), dp(9), dp(48), dp(9))
+            hint = service(to); setText(draft); textSize = 17f; setTextColor(fg); setHintTextColor(dim)
+            background = null; minHeight = dp(44); gravity = Gravity.CENTER_VERTICAL; setPadding(dp(18), dp(9), dp(48), dp(9))
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
                 android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
         }
@@ -861,6 +889,7 @@ class MainActivity : Activity() {
         setContentView(screen)
         insets(screen) { t, b ->
             top = t; head.setPadding(0, t + dp(8), 0, 0); bar.setPadding(dp(16), dp(8), dp(16), b + dp(10))
+            input.maxHeight = maxOf(dp(88), resources.displayMetrics.heightPixels - t - b - dp(140))
             topFade.layoutParams = topFade.layoutParams.apply { height = t + dp(86) }
             pad()
         }
@@ -1315,7 +1344,7 @@ class MainActivity : Activity() {
         fun caption(t: CharSequence) = label("", 12f, dim).apply {
             text = t; gravity = Gravity.CENTER; includeFontPadding = false; setPadding(dp(8), dp(1), dp(8), dp(1))
         }
-        chatBox.addView(caption("iMessage"))
+        chatBox.addView(caption(service(m.address)))
         val secure = LinearLayout(this).apply { gravity = Gravity.CENTER }
         secure.addView(Icon(this, "lock", dim), LinearLayout.LayoutParams(dp(15), dp(15)))
         secure.addView(label("Encrypted", 12f, dim).apply { includeFontPadding = false; setPadding(dp(2), 0, 0, 0) })
@@ -1677,19 +1706,97 @@ class MainActivity : Activity() {
             box.addView(label("Sin resultados", 17f, dim).apply { gravity = Gravity.CENTER; setPadding(0, dp(60), 0, 0) })
     }
 
+    private fun react(m: Msg, value: String?) {
+        val e = prefs(this).edit()
+        if (value == null) e.remove("react_${m.date}") else e.putString("react_${m.date}", value)
+        e.apply()
+    }
+
+    private fun refreshChat() {
+        val y = scroll?.scrollY ?: 0
+        fill(); scroll?.post { scroll?.scrollTo(0, y) }
+    }
+
+    private fun emojiGroups(): List<Pair<String, List<String>>> {
+        fun list(t: String) = t.split(" ").filter { it.isNotEmpty() }
+        val recent = prefs(this).getString("recent", null)
+            ?: "😂 ❤️ 😍 😒 👌 ☺️ 😊 😘 😭 😩 💕 😔 😏 😁 😳 👍 ✌️ 😉 😌 💁 🙈 😎 🎶 👀 😑 😴 😄 😜 😋 👏"
+        return listOf(
+            "🕘" to list(recent),
+            "😀" to list("😀 😃 😄 😁 😆 🥹 😅 😂 🤣 🥲 ☺️ 😊 😇 🙂 🙃 😉 😌 😍 🥰 😘 😗 😙 😚 😋 😛 😝 😜 🤪 🤨 🧐 🤓 😎 🥸 🤩 🥳 😏 😒 😞 😔 😟 😕 🙁 😣 😖 😫 😩 🥺 😢 😭 😤 😠 😡 🤬 🤯 😳 🥵 🥶 😱 😨 😰 😥 😓 🤗 🤔 🫣 🤭 🤫 🤥 😶 😐 😑 😬 🙄 😯 😦 😧 😮 😲 🥱 😴 🤤 😪 😵 🤐 🥴 🤢 🤮 🤧 😷 🤒 🤕 🤑 🤠 😈 👿 👻 💀 👽 🤖 💩 👍 👎 👊 ✊ 🤛 🤜 👏 🙌 👐 🤲 🤝 🙏 ✌️ 🤞 🤟 🤘 👌 🤌 👈 👉 👆 👇 ☝️ ✋ 🤚 🖐️ 🖖 👋 🤙 💪 👀 👁️ 👅 👄 💋 👶 🧒 👦 👧 🧑 👨 👩 🧓 👴 👵"),
+            "🐻" to list("🐶 🐱 🐭 🐹 🐰 🦊 🐻 🐼 🐨 🐯 🦁 🐮 🐷 🐸 🐵 🙈 🙉 🙊 🐔 🐧 🐦 🐤 🦆 🦅 🦉 🦇 🐺 🐗 🐴 🦄 🐝 🐛 🦋 🐌 🐞 🐜 🐢 🐍 🦎 🐙 🦑 🦐 🦀 🐡 🐠 🐟 🐬 🐳 🐋 🦈 🐊 🐅 🐆 🦓 🦍 🐘 🦒 🐄 🐎 🐖 🐑 🐐 🦌 🐕 🐈 🌵 🎄 🌲 🌳 🌴 🌱 🌿 🍀 🍁 🍂 🌷 🌹 🌺 🌸 🌼 🌻 🌞 🌝 🌙 ⭐ ✨ ⚡ 🔥 🌈 ☀️ ☁️ ❄️ 💧 🌊"),
+            "🍔" to list("🍏 🍎 🍐 🍊 🍋 🍌 🍉 🍇 🍓 🫐 🍈 🍒 🍑 🥭 🍍 🥥 🥝 🍅 🍆 🥑 🥦 🥒 🌶️ 🌽 🥕 🧄 🧅 🥔 🥐 🍞 🥖 🧀 🥚 🍳 🥞 🧇 🥓 🥩 🍗 🍖 🌭 🍔 🍟 🍕 🥪 🌮 🌯 🥗 🍝 🍜 🍲 🍛 🍣 🍱 🥟 🍤 🍙 🍚 🍦 🍨 🍩 🍪 🎂 🍰 🧁 🍫 🍬 🍭 🍮 🍯 🥛 ☕ 🍵 🧃 🥤 🍺 🍻 🥂 🍷 🥃 🍸 🍹"),
+            "⚽" to list("⚽ 🏀 🏈 ⚾ 🥎 🎾 🏐 🏉 🥏 🎱 🏓 🏸 🏒 🏑 🥍 🏏 🥅 ⛳ 🏹 🎣 🤿 🥊 🥋 🎽 🛹 🛼 🛷 ⛸️ 🥌 🎿 🏆 🥇 🥈 🥉 🏅 🎖️ 🎫 🎟️ 🎪 🎭 🎨 🎬 🎤 🎧 🎼 🎹 🥁 🎷 🎺 🎸 🪕 🎻 🎲 ♟️ 🎯 🎳 🎮 🎰 🧩 🎉 🎊 🎈 🎁"),
+            "🚗" to list("🚗 🚕 🚙 🚌 🚎 🏎️ 🚓 🚑 🚒 🚐 🛻 🚚 🚛 🚜 🛵 🏍️ 🛺 🚲 🛴 🚨 🚃 🚄 🚅 🚂 🚆 🚇 ✈️ 🛫 🛬 🚀 🛸 🚁 🛶 ⛵ 🚤 🛳️ 🚢 ⚓ ⛽ 🚧 🚦 🗺️ 🗿 🗽 🗼 🏰 🏯 🏟️ 🎡 🎢 🎠 ⛲ 🏖️ 🏝️ 🏜️ 🌋 ⛰️ 🏔️ 🗻 🏕️ ⛺ 🏠 🏡 🏢 🏥 🏦 🏨 🏪 🏫 ⛪ 🌆 🌃 🌉"),
+            "💡" to list("⌚ 📱 💻 ⌨️ 🖥️ 🖨️ 🖱️ 💽 💾 💿 📷 📸 📹 🎥 📞 ☎️ 📺 📻 🎙️ ⏰ ⌛ 📡 🔋 🔌 💡 🔦 🕯️ 🧯 💸 💵 💰 💳 💎 ⚖️ 🔧 🔨 ⚒️ 🛠️ ⛏️ 🔩 ⚙️ 🧱 🔫 💣 🔪 🛡️ 🚬 🔮 💈 🔭 🔬 💊 💉 🌡️ 🚽 🚿 🛁 🔑 🗝️ 🚪 🛋️ 🛏️ 🧸 🖼️ 🛍️ 🛒 ✉️ 📩 📦 📜 📄 📊 📅 📌 📎 ✂️ 🖊️ ✏️ 📝 🔍 🔒 🔓"),
+            "#" to list("❤️ 🧡 💛 💚 💙 💜 🖤 🤍 🤎 💔 ❣️ 💕 💞 💓 💗 💖 💘 💝 💯 💢 💥 💫 💦 💨 💬 💭 💤 ✅ ❌ ⭕ 🚫 ⛔ ❗ ❓ ‼️ ⁉️ ⚠️ 🔱 ♻️ ✳️ ❇️ 🌀 ➕ ➖ ➗ ✖️ ♾️ 💲 ©️ ®️ ™️ 🔴 🟠 🟡 🟢 🔵 🟣 ⚫ ⚪ 🟥 🟧 🟨 🟩 🟦 🟪 ⬛ ⬜ 🔔 🔕 🎵 🎶"),
+            "🏳️" to list("🏳️ 🏴 🏁 🚩 🏳️‍🌈 🇨🇴 🇲🇽 🇺🇸 🇪🇸 🇦🇷 🇨🇱 🇵🇪 🇪🇨 🇻🇪 🇧🇴 🇵🇾 🇺🇾 🇧🇷 🇵🇦 🇨🇷 🇳🇮 🇭🇳 🇸🇻 🇬🇹 🇨🇺 🇩🇴 🇵🇷 🇨🇦 🇬🇧 🇫🇷 🇩🇪 🇮🇹 🇵🇹 🇳🇱 🇧🇪 🇨🇭 🇸🇪 🇳🇴 🇯🇵 🇰🇷 🇨🇳 🇮🇳 🇦🇺")
+        )
+    }
+
+    private fun emojiPanel(navBottom: Int, pick: (String) -> Unit): View {
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; isClickable = true
+            setPadding(dp(8), dp(12), dp(8), navBottom + dp(6))
+            background = GradientDrawable().apply {
+                setColor(if (dark) Color.rgb(36, 36, 38) else Color.rgb(222, 223, 227))
+                val r = dp(30).toFloat(); cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+            }
+        }
+        val groups = emojiGroups()
+        val names = listOf("FRECUENTES", "CARAS Y PERSONAS", "ANIMALES Y NATURALEZA", "COMIDA Y BEBIDA", "ACTIVIDAD",
+            "VIAJES Y LUGARES", "OBJETOS", "SÍMBOLOS", "BANDERAS")
+        var current = groups[0].second
+        val title = label(names[0], 13f, dim).apply { typeface = Typeface.DEFAULT_BOLD; setPadding(dp(10), 0, 0, dp(6)) }
+        val adapter = object : BaseAdapter() {
+            override fun getCount() = current.size
+            override fun getItem(i: Int) = current[i]
+            override fun getItemId(i: Int) = i.toLong()
+            override fun getView(i: Int, old: View?, parent: ViewGroup): View =
+                (old as? TextView ?: label("", 30f, Color.BLACK).apply {
+                    gravity = Gravity.CENTER; includeFontPadding = false
+                    layoutParams = AbsListView.LayoutParams(-1, dp(48))
+                }).apply { text = current[i] }
+        }
+        val grid = GridView(this).apply {
+            numColumns = 7; this.adapter = adapter; isVerticalScrollBarEnabled = false
+            setOnItemClickListener { _, _, i, _ -> pick(current[i]) }
+        }
+        val tabs = LinearLayout(this)
+        fun select(n: Int) {
+            current = groups[n].second; title.text = names[n]; adapter.notifyDataSetChanged(); grid.setSelection(0)
+            for (i in 0 until tabs.childCount) tabs.getChildAt(i).background =
+                if (i == n) round(Color.argb(80, 130, 130, 140)) else null
+        }
+        groups.forEachIndexed { i, g ->
+            tabs.addView(label(g.first, 18f, dim).apply { gravity = Gravity.CENTER; setOnClickListener { select(i) } },
+                LinearLayout.LayoutParams(0, dp(36), 1f))
+        }
+        panel.addView(title)
+        panel.addView(grid, LinearLayout.LayoutParams(-1, 0, 1f))
+        panel.addView(tabs)
+        select(0)
+        return panel
+    }
+
     private fun actions(m: Msg) {
         closeProfile()
         val root = findViewById<FrameLayout>(android.R.id.content)
         getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(root.windowToken, 0)
         if (Build.VERSION.SDK_INT >= 31)
             root.getChildAt(0)?.setRenderEffect(RenderEffect.createBlurEffect(dp(18).toFloat(), dp(18).toFloat(), Shader.TileMode.CLAMP))
+        var statusTop = 0
+        var navBottom = 0
+        if (Build.VERSION.SDK_INT >= 30) root.rootWindowInsets?.getInsets(WindowInsets.Type.systemBars())?.let {
+            statusTop = it.top; navBottom = it.bottom
+        }
         val mine = m.type != Sms.MESSAGE_TYPE_INBOX
         val side = if (mine) Gravity.END else Gravity.START
-        val panel = if (dark) Color.argb(235, 44, 44, 46) else Color.argb(240, 248, 248, 250)
+        val panelColor = if (dark) Color.argb(235, 44, 44, 46) else Color.argb(240, 248, 248, 250)
         val shade = FrameLayout(this).apply {
             setBackgroundColor(Color.argb(if (dark) 120 else 60, 0, 0, 0)); setOnClickListener { closeProfile() }
         }
-        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(40), dp(14), dp(30)) }
+        fun current() = prefs(this).getString("react_${m.date}", null)
 
         val emojis = LinearLayout(this).apply { setPadding(dp(8), 0, dp(8), 0); gravity = Gravity.CENTER_VERTICAL }
         listOf("🩷", "👍", "👎", "HA\nHA", "‼️", "❓", "😂", "❤️").forEach { e ->
@@ -1698,32 +1805,31 @@ class MainActivity : Activity() {
             emojis.addView(label(e, if (isText) 12f else 26f, if (isText) blue else fg).apply {
                 gravity = Gravity.CENTER; includeFontPadding = false
                 if (isText) typeface = Typeface.DEFAULT_BOLD
-                if (prefs(this@MainActivity).getString("react_${m.date}", null) == value) background = round(blue)
+                if (current() == value) background = round(blue)
                 setOnClickListener {
-                    val p = prefs(this@MainActivity)
-                    if (p.getString("react_${m.date}", null) == value) p.edit().remove("react_${m.date}").apply()
-                    else p.edit().putString("react_${m.date}", value).apply()
-                    closeProfile()
-                    val y = scroll?.scrollY ?: 0
-                    fill(); scroll?.post { scroll?.scrollTo(0, y) }
+                    react(m, if (current() == value) null else value)
+                    closeProfile(); refreshChat()
                 }
             }, LinearLayout.LayoutParams(dp(48), dp(48)))
         }
         val strip = HorizontalScrollView(this).apply {
-            addView(emojis); isHorizontalScrollBarEnabled = false; background = round(panel); clipToOutline = true
+            addView(emojis); isHorizontalScrollBarEnabled = false; background = round(panelColor); clipToOutline = true
         }
-        col.addView(strip, LinearLayout.LayoutParams(-2, dp(56)).apply { gravity = side })
 
-        col.addView(label(m.body, 17f, if (mine) Color.WHITE else fg).apply {
-            maxLines = 10; ellipsize = android.text.TextUtils.TruncateAt.END
+        // El mensaje completo: si es muy largo se encoge todo para que se vea entero
+        val bubble = label(m.body, 17f, if (mine) Color.WHITE else fg).apply {
             maxWidth = resources.displayMetrics.widthPixels * 3 / 4
-            background = round(if (mine) blue else soft).apply { cornerRadius = dp(19).toFloat() }
-            setPadding(dp(14), dp(9), dp(14), dp(9))
-        }, LinearLayout.LayoutParams(-2, -2).apply { gravity = side; topMargin = dp(10) })
+            background = Bubble(if (mine) blue else soft, mine, true, resources.displayMetrics.density)
+            setPadding(dp(if (mine) 14 else 20), dp(9), dp(if (mine) 20 else 14), dp(9))
+            isClickable = true
+        }
+        bubble.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+        val bw = bubble.measuredWidth
+        val bh = bubble.measuredHeight
 
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(8), dp(14), dp(8))
-            background = round(panel).apply { cornerRadius = dp(28).toFloat() }
+            background = round(panelColor).apply { cornerRadius = dp(28).toFloat() }
         }
         fun item(icon: String, text: String, run: () -> Unit) {
             val row = LinearLayout(this).apply {
@@ -1731,7 +1837,7 @@ class MainActivity : Activity() {
             }
             row.addView(Icon(this, icon, fg), LinearLayout.LayoutParams(dp(36), dp(36)))
             row.addView(label(text, 17f).apply { setPadding(dp(12), 0, 0, 0) })
-            card.addView(row, LinearLayout.LayoutParams(-1, dp(48)))
+            card.addView(row, LinearLayout.LayoutParams(-1, dp(46)))
         }
         item("copy", "Copiar") {
             getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("mensaje", m.body))
@@ -1742,12 +1848,94 @@ class MainActivity : Activity() {
             AlertDialog.Builder(this).setView(ScrollView(this).apply { addView(text) }).setPositiveButton("Listo", null).show()
         }
         item("more", "Más…") { picked = hashSetOf(m.date); jump = m.date; show() }
-        col.addView(card, LinearLayout.LayoutParams(dp(250), -2).apply { gravity = side; topMargin = dp(10) })
 
-        col.isClickable = false
-        shade.addView(col, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL))
+        val thought = Thought(this, mine, dark).apply { emoji = current() }
+        val cross = Icon(this, "x", fg).apply { background = round(panelColor); visibility = View.GONE }
+
+        val screenW = root.width
+        val screenH = root.height
+        val stripH = dp(56)
+        val thoughtH = dp(70)
+        val menuH = card.childCount * dp(46) + dp(16)
+        val panelH = dp(340) + navBottom
+        val top = statusTop + dp(8)
+        val bottom = screenH - navBottom - dp(12)
+
+        val bubbleX = if (mine) screenW - dp(14) - bw else dp(14)
+        bubble.pivotX = if (mine) bw.toFloat() else 0f; bubble.pivotY = 0f
+        shade.addView(bubble, FrameLayout.LayoutParams(bw, bh).apply { leftMargin = bubbleX })
+
+        val scale = minOf(1f, maxOf(dp(60), bottom - top - stripH - thoughtH - menuH - dp(10)).toFloat() / bh)
+        val shown = bh * scale
+        val groupTop = top + maxOf(0f, (bottom - top - (stripH + thoughtH + shown + dp(10) + menuH)) / 2)
+        val bubbleY = groupTop + stripH + thoughtH
+        bubble.scaleX = scale; bubble.scaleY = scale; bubble.translationY = bubbleY
+
+        val bubbleEdge = if (mine) screenW - dp(14) - bw * scale else dp(14) + bw * scale
+        val thoughtW = dp(64)
+        val thoughtX = (if (mine) bubbleEdge - thoughtW * 0.8f else bubbleEdge - thoughtW * 0.2f)
+            .coerceIn(dp(10).toFloat(), (screenW - thoughtW - dp(10)).toFloat())
+        val thoughtY = groupTop + stripH + dp(2)
+        shade.addView(thought, FrameLayout.LayoutParams(thoughtW, dp(72)))
+        thought.translationX = thoughtX; thought.translationY = thoughtY
+        thought.pivotX = thoughtW / 2f; thought.pivotY = 0f
+
+        shade.addView(strip, FrameLayout.LayoutParams(-2, stripH, side or Gravity.TOP).apply {
+            leftMargin = dp(12); rightMargin = dp(12)
+        })
+        strip.translationY = groupTop
+        shade.addView(card, FrameLayout.LayoutParams(dp(250), -2, side or Gravity.TOP).apply {
+            leftMargin = dp(14); rightMargin = dp(14)
+        })
+        card.translationY = bubbleY + shown + dp(10)
+        shade.addView(cross, FrameLayout.LayoutParams(dp(30), dp(30)))
+
+        var picking = false
+        var panel: View? = null
+        fun back() {
+            picking = false
+            val old = panel; panel = null
+            old?.animate()?.translationY(panelH.toFloat())?.setDuration(220)?.withEndAction { shade.removeView(old) }?.start()
+            cross.visibility = View.GONE
+            strip.visibility = View.VISIBLE; card.visibility = View.VISIBLE
+            strip.animate().alpha(1f).setDuration(180).start()
+            card.animate().alpha(1f).setDuration(180).start()
+            bubble.animate().scaleX(scale).scaleY(scale).translationY(bubbleY).setDuration(220).start()
+            thought.animate().scaleX(1f).scaleY(1f).translationX(thoughtX).translationY(thoughtY).setDuration(220).start()
+        }
+        fun openEmojis() {
+            if (picking) return
+            picking = true
+            val view = emojiPanel(navBottom) { value ->
+                react(m, value)
+                thought.emoji = value
+                val recent = (listOf(value) + emojiGroups()[0].second.filter { it != value }).take(30)
+                prefs(this).edit().putString("recent", recent.joinToString(" ")).apply()
+                // El emoji queda en la burbuja y en el mensaje
+                thought.postDelayed({ if (sheet === shade) { closeProfile(); refreshChat() } }, 500)
+            }
+            panel = view
+            shade.addView(view, FrameLayout.LayoutParams(-1, panelH, Gravity.BOTTOM))
+            view.translationY = panelH.toFloat()
+            view.animate().translationY(0f).setDuration(250).start()
+            strip.animate().alpha(0f).setDuration(150).withEndAction { strip.visibility = View.GONE }.start()
+            card.animate().alpha(0f).setDuration(150).withEndAction { card.visibility = View.GONE }.start()
+            val bigTop = top + dp(130)
+            val small = minOf(1f, maxOf(dp(60), screenH - panelH - dp(16) - bigTop).toFloat() / bh)
+            bubble.animate().scaleX(small).scaleY(small).translationY(bigTop.toFloat()).setDuration(250).start()
+            val edge = if (mine) screenW - dp(14) - bw * small else dp(14) + bw * small
+            val x = (edge - thoughtW / 2f).coerceIn(dp(30).toFloat(), (screenW - thoughtW - dp(44)).toFloat())
+            thought.animate().scaleX(1.55f).scaleY(1.55f).translationX(x).translationY(top.toFloat() + dp(12)).setDuration(250).start()
+            cross.translationX = x + thoughtW * 1.1f; cross.translationY = top.toFloat() + dp(8)
+            cross.visibility = View.VISIBLE; cross.bringToFront()
+        }
+        thought.setOnClickListener { openEmojis() }
+        cross.setOnClickListener { back() }
+        shade.setOnClickListener { if (picking) back() else closeProfile() }
+
         root.addView(shade)
         sheet = shade
+        dismiss = { if (picking) back() else closeProfile() }
         shade.alpha = 0f
         shade.animate().alpha(1f).setDuration(160).start()
     }
@@ -1756,7 +1944,7 @@ class MainActivity : Activity() {
         val thread = android.provider.Telephony.Threads.getOrCreateThreadId(this, to).toString()
         val msgs = load("thread_id=?", arrayOf(thread)).asReversed()
         val hour = DateUtils.HOUR_IN_MILLIS
-        box.addView(label("iMessage", 12f, dim).apply {
+        box.addView(label(service(to), 12f, dim).apply {
             gravity = Gravity.CENTER; includeFontPadding = false; setPadding(0, dp(8), 0, 0)
         })
         val secure = LinearLayout(this).apply { gravity = Gravity.CENTER }
