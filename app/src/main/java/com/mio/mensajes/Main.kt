@@ -249,6 +249,15 @@ class Icon(context: Context, private val kind: String, var color: Int) : View(co
                 c.drawArc(14f, 8f, 30f, 28f, 180f, 180f, false, p)
                 p.style = Paint.Style.FILL; c.drawRoundRect(9f, 19f, 35f, 38f, 4f, 4f, p); p.style = Paint.Style.STROKE
             }
+            "reply" -> c.drawPath(Path().apply {
+                moveTo(19f, 11f); lineTo(9f, 20f); lineTo(19f, 29f); lineTo(19f, 24f)
+                cubicTo(27f, 24f, 32f, 27f, 35f, 34f); cubicTo(35f, 23f, 29f, 16f, 19f, 16f); close()
+            }, p)
+            "sticker" -> {
+                c.drawArc(9f, 9f, 35f, 35f, 135f, 315f, false, p)
+                c.drawPath(Path().apply { moveTo(35f, 22f); quadTo(23f, 21f, 22f, 9f) }, p)
+                c.drawLine(8f, 34f, 18f, 34f, p); c.drawLine(13f, 29f, 13f, 39f, p)
+            }
             "copy" -> {
                 c.drawRoundRect(10f, 15f, 26f, 34f, 3f, 3f, p)
                 c.drawPath(Path().apply { moveTo(18f, 15f); lineTo(18f, 10f); lineTo(28f, 10f); lineTo(34f, 16f); lineTo(34f, 29f); lineTo(26f, 29f) }, p)
@@ -275,7 +284,7 @@ class Icon(context: Context, private val kind: String, var color: Int) : View(co
             "chev" -> { p.strokeWidth = 3.4f; c.drawPath(Path().apply { moveTo(19f, 12f); lineTo(27.5f, 22f); lineTo(19f, 32f) }, p) }
             "chevron" -> {
                 p.strokeWidth = 3.8f; p.alpha = 190
-                c.drawPath(Path().apply { moveTo(18f, 11f); lineTo(27f, 22f); lineTo(18f, 33f) }, p)
+                c.drawPath(Path().apply { moveTo(19f, 12f); lineTo(24.5f, 22f); lineTo(19f, 32f) }, p)
                 p.alpha = 255
             }
             "phone" -> {
@@ -986,6 +995,7 @@ class MainActivity : Activity() {
         val bar = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; clipToPadding = false }
         val pill = glass()
         val search = EditText(this).apply {
+            iosEdit(this)
             hint = "Buscar"; setText(query); textSize = 17f; setTextColor(fg); setHintTextColor(dim)
             isSingleLine = true; background = null; setPadding(dp(44), 0, dp(44), 0)
             imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
@@ -1097,6 +1107,7 @@ class MainActivity : Activity() {
         val pill = glass().apply { clear = true }
         val faint = if (dark) Color.argb(150, 235, 235, 245) else dim
         val input = EditText(this).apply {
+            iosEdit(this)
             hint = service(to); setText(draft); textSize = 17f; setTextColor(fg); setHintTextColor(faint)
             background = null; minHeight = dp(44); gravity = Gravity.CENTER_VERTICAL; setPadding(dp(18), dp(9), dp(56), dp(9))
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
@@ -1116,14 +1127,18 @@ class MainActivity : Activity() {
             val t = joined(input.text.toString(), linked)
             val at = laterAt
             if (t.isNotBlank()) {
-                if (at == null) send(this, to, t) else {
+                val quoted = replying?.takeIf { key(it.first) == key(to) }
+                val out = if (quoted == null) t else "↪ “${quoted.second}”\n$t"
+                if (at == null) send(this, to, out) else {
                     if (at <= System.currentTimeMillis()) {
                         Toast.makeText(this, "Elige una hora futura", Toast.LENGTH_SHORT).show(); return@button
                     }
                     laterId?.let { Later.remove(this, it) }
-                    Later.add(this, to, t, at)
+                    Later.add(this, to, out, at)
                 }
-                clearPreview(); input.setText(""); draft = ""; closeLater(); fill()
+                val wasReply = quoted != null
+                if (wasReply) replying = null
+                clearPreview(); input.setText(""); draft = ""; closeLater(); if (wasReply) show() else fill()
             }
         }
         fun toggle() {
@@ -1153,6 +1168,17 @@ class MainActivity : Activity() {
         val chipClose = Icon(this, "x", blue)
         chip.addView(chipClose, LinearLayout.LayoutParams(dp(34), dp(34)))
         stack.addView(chip, LinearLayout.LayoutParams(-1, dp(34)).apply { leftMargin = dp(8); rightMargin = dp(8); topMargin = dp(8) })
+        replying?.takeIf { key(it.first) == key(to) }?.let { quoted ->
+            val answer = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(14), 0, dp(4), 0) }
+            answer.addView(Icon(this, "reply", blue), LinearLayout.LayoutParams(dp(20), dp(20)).apply { rightMargin = dp(8) })
+            answer.addView(label(quoted.second, 14f, dim).apply {
+                isSingleLine = true; ellipsize = android.text.TextUtils.TruncateAt.END
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            answer.addView(Icon(this, "x", dim).apply {
+                setOnClickListener { replying = null; answer.visibility = View.GONE }
+            }, LinearLayout.LayoutParams(dp(34), dp(34)))
+            stack.addView(answer, LinearLayout.LayoutParams(-1, dp(36)))
+        }
         clearPreview = composerPreview(stack, input, linked) { linked = it; toggle() }
         val line = FrameLayout(this)
         line.addView(input, FrameLayout.LayoutParams(-1, -2))
@@ -1313,7 +1339,7 @@ class MainActivity : Activity() {
         name.addView(bold(who(to).name, 17f).apply {
             isSingleLine = true; maxWidth = dp(200); ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
         })
-        name.addView(Icon(this, "chevron", dim), LinearLayout.LayoutParams(dp(24), dp(24)))
+        name.addView(Icon(this, "chevron", dim), LinearLayout.LayoutParams(dp(24), dp(24)).apply { leftMargin = dp(-7) })
         pill.addView(name, FrameLayout.LayoutParams(-2, -1))
         frame.addView(pill, FrameLayout.LayoutParams(-2, dp(33), Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(61) })
         frame.addView(avatar(to, 60).apply { elevation = dp(8).toFloat(); setOnClickListener { contact() } },
@@ -1327,6 +1353,7 @@ class MainActivity : Activity() {
     private var popup: PopupWindow? = null
     private var composing = false
     private var linked: String? = null
+    private var replying: Pair<String, String>? = null
 
     private fun closeProfile() {
         val root = findViewById<FrameLayout>(android.R.id.content)
@@ -1641,6 +1668,7 @@ class MainActivity : Activity() {
         }
         toRow.addView(chip, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(6) })
         val who2 = EditText(this).apply {
+            iosEdit(this)
             textSize = 16f; setTextColor(fg); isSingleLine = true; background = null
             inputType = android.text.InputType.TYPE_CLASS_TEXT
         }
@@ -1648,6 +1676,7 @@ class MainActivity : Activity() {
         val results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
         val input = EditText(this).apply {
+            iosEdit(this)
             hint = "iMessage"; textSize = 17f; setTextColor(fg); setHintTextColor(dim)
             background = null; minHeight = dp(44); maxHeight = dp(160); setPadding(dp(18), dp(9), dp(56), dp(9))
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
@@ -1855,8 +1884,9 @@ class MainActivity : Activity() {
     private fun mutedNote(to: String) = LinearLayout(this).apply {
         val tone = if (dark) Color.argb(215, 255, 255, 255) else dim
         gravity = Gravity.CENTER; setPadding(dp(16), dp(16), dp(16), dp(10))
-        addView(Icon(this@MainActivity, "moon", tone), LinearLayout.LayoutParams(dp(20), dp(20)).apply { rightMargin = dp(4) })
-        addView(label("${who(to).name} tiene las notificaciones silenciadas", 13f, tone))
+        val text = SpannableStringBuilder("\u263E  ${who(to).name} tiene las notificaciones silenciadas")
+        text.setSpan(MoonSpan(), 0, 1, 0)
+        addView(label("", 13f, tone).apply { this.text = text; this.gravity = Gravity.CENTER })
     }
 
     private fun fillLater(box: LinearLayout, to: String) {
@@ -2406,6 +2436,7 @@ class MainActivity : Activity() {
             }
             row.addView(AppIcon(this, icon), LinearLayout.LayoutParams(dp(34), dp(34)))
             row.addView(label(text, 19f).apply { setPadding(dp(16), 0, 0, 0); isSingleLine = true })
+            row.tag = icon
             col.addView(row, LinearLayout.LayoutParams(-1, dp(52)))
         }
         val mms = "Llega con MMS (etapa 5)"
@@ -2420,8 +2451,9 @@ class MainActivity : Activity() {
         option("sticker", "Stickers", soon)
         val open = scheduler?.takeIf { behind == null }
         option("later", "Enviar más tarde", soon, open?.let { o -> { o(null) } })
-        panel.addView(ScrollView(this).apply { addView(col); isVerticalScrollBarEnabled = false },
-            FrameLayout.LayoutParams(-1, -1))
+        val scroller = ScrollView(this).apply { addView(col); isVerticalScrollBarEnabled = false }
+        sortable(col, scroller, dp(52))
+        panel.addView(scroller, FrameLayout.LayoutParams(-1, -1))
 
         shade.addView(panel, FrameLayout.LayoutParams(minOf(dp(250), root.width - dp(32)), height,
             Gravity.BOTTOM or Gravity.START).apply { leftMargin = anchorLeft; bottomMargin = root.height - anchorTop + dp(8) })
@@ -2435,6 +2467,156 @@ class MainActivity : Activity() {
         panel.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(280)
             .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.25f, 1f))
             .setUpdateListener { panel.invalidate() }.start()
+    }
+
+    // Mantener presionado un elemento del menú + para cambiarlo de lugar
+    private fun sortable(col: LinearLayout, scroller: ScrollView, h: Int) {
+        val saved = prefs(this).getString("plusOrder", "")!!.split(",")
+        val rows = (0 until col.childCount).map { col.getChildAt(it) }
+            .sortedBy { val i = saved.indexOf(it.tag); if (i < 0) saved.size else i }
+        col.removeAllViews()
+        rows.forEach { col.addView(it) }
+        val ease = android.view.animation.PathInterpolator(0.2f, 0.9f, 0.25f, 1f)
+
+        rows.forEach { row ->
+            var dragging = false
+            var from = 0
+            var to = 0
+            var finger = 0f
+            var start = 0f
+            var startScroll = 0
+
+            fun follow() {
+                val last = col.childCount - 1
+                val dy = (finger - start + scroller.scrollY - startScroll).coerceIn(-from * h.toFloat(), (last - from) * h.toFloat())
+                row.translationY = dy
+                val next = Math.round((from * h + dy) / h)
+                if (next == to) return
+                to = next
+                row.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                for (i in 0..last) {
+                    val v = col.getChildAt(i)
+                    if (v === row) continue
+                    val shift = if (i > from && i <= to) -h else if (i >= to && i < from) h else 0
+                    v.animate().translationY(shift.toFloat()).setDuration(220).setInterpolator(ease).start()
+                }
+            }
+            // Desplaza la lista cuando el dedo llega al borde
+            val edge = object : Runnable {
+                override fun run() {
+                    if (!dragging) return
+                    val spot = IntArray(2)
+                    scroller.getLocationOnScreen(spot)
+                    val step = if (finger < spot[1] + h * 0.7f) -dp(6) else if (finger > spot[1] + scroller.height - h * 0.7f) dp(6) else 0
+                    if (step != 0 && scroller.canScrollVertically(step)) { scroller.scrollBy(0, step); follow() }
+                    scroller.postOnAnimation(this)
+                }
+            }
+
+            row.setOnLongClickListener {
+                dragging = true
+                from = col.indexOfChild(row); to = from
+                start = finger; startScroll = scroller.scrollY
+                scroller.requestDisallowInterceptTouchEvent(true)
+                row.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                row.background = round(if (dark) Color.argb(235, 58, 58, 62) else Color.argb(240, 255, 255, 255))
+                row.elevation = dp(8).toFloat()
+                row.animate().scaleX(1.04f).scaleY(1.04f).setDuration(160).start()
+                scroller.postOnAnimation(edge)
+                true
+            }
+            row.setOnTouchListener { _, e ->
+                finger = e.rawY
+                if (!dragging) false else {
+                    if (e.actionMasked == MotionEvent.ACTION_MOVE) follow()
+                    else if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) {
+                        dragging = false
+                        row.isPressed = false
+                        row.animate().translationY((to - from) * h.toFloat()).scaleX(1f).scaleY(1f)
+                            .setDuration(220).setInterpolator(ease).withEndAction {
+                                val order = (0 until col.childCount).map { col.getChildAt(it) }.toMutableList()
+                                order.remove(row); order.add(to, row)
+                                col.removeAllViews()
+                                order.forEach { it.animate().cancel(); it.translationY = 0f; col.addView(it) }
+                                row.background = null; row.elevation = 0f
+                                prefs(this).edit().putString("plusOrder", order.joinToString(",") { it.tag as String }).apply()
+                            }.start()
+                    }
+                    true
+                }
+            }
+        }
+    }
+
+    // Barra de edición estilo iOS en lugar de la de Android
+    private fun iosEdit(field: EditText) {
+        var bar: PopupWindow? = null
+        var page = 0
+        var shown = false
+        fun hide() { bar?.dismiss(); bar = null }
+        fun draw() {
+            hide()
+            if (!shown || !field.isAttachedToWindow) return
+            val selected = field.selectionStart != field.selectionEnd
+            val all = selected && Math.abs(field.selectionEnd - field.selectionStart) == field.length()
+            val paste = getSystemService(android.content.ClipboardManager::class.java).hasPrimaryClip()
+            val items = ArrayList<Pair<String, () -> Unit>>()
+            fun system(name: String, id: Int) { items.add(name to { field.onTextContextMenuItem(id); Unit }) }
+            if (selected) { system("Cortar", android.R.id.cut); system("Copiar", android.R.id.copy) }
+            if (paste) system("Pegar", android.R.id.paste)
+            if (!all && field.length() > 0) system("Seleccionar todo", android.R.id.selectAll)
+            if (selected) items.add("Compartir" to {
+                val t = field.text.substring(minOf(field.selectionStart, field.selectionEnd), maxOf(field.selectionStart, field.selectionEnd))
+                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, t), "Compartir"))
+            })
+            if (items.isEmpty()) return
+            val pages = items.chunked(3)
+            page = page.coerceIn(0, pages.size - 1)
+            val row = LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL; setPadding(dp(6), 0, dp(6), 0)
+                background = round(if (dark) Color.rgb(38, 38, 40) else Color.rgb(250, 250, 250))
+                elevation = dp(6).toFloat()
+            }
+            fun cell(t: String, size: Float, run: () -> Unit) = row.addView(label(t, size).apply {
+                gravity = Gravity.CENTER; isSingleLine = true; setPadding(dp(13), 0, dp(13), 0)
+                setOnClickListener { run() }
+            }, LinearLayout.LayoutParams(-2, dp(44)))
+            fun divider() = row.addView(View(this).apply { setBackgroundColor(Color.argb(70, 142, 142, 147)) },
+                LinearLayout.LayoutParams(dp(1), dp(20)))
+            if (page > 0) { cell("‹", 24f) { page--; draw() }; divider() }
+            pages[page].forEachIndexed { i, item -> if (i > 0) divider(); cell(item.first, 15f, item.second) }
+            if (page < pages.size - 1) { divider(); cell("›", 24f) { page++; draw() } }
+            val wrap = FrameLayout(this).apply { setPadding(dp(8), dp(8), dp(8), dp(8)); addView(row) }
+            wrap.measure(0, 0)
+            val spot = IntArray(2)
+            field.getLocationInWindow(spot)
+            bar = PopupWindow(wrap, wrap.measuredWidth, wrap.measuredHeight, false).apply {
+                inputMethodMode = PopupWindow.INPUT_METHOD_NOT_NEEDED
+                isClippingEnabled = false
+                val x = ((field.rootView.width - wrap.measuredWidth) / 2).coerceAtLeast(0)
+                showAtLocation(field, Gravity.NO_GRAVITY, x, (spot[1] - wrap.measuredHeight - dp(2)).coerceAtLeast(dp(30)))
+            }
+        }
+        val callback = object : android.view.ActionMode.Callback {
+            override fun onCreateActionMode(mode: android.view.ActionMode, menu: android.view.Menu): Boolean {
+                page = 0; shown = true; menu.clear()
+                field.post { draw() }
+                return true
+            }
+            override fun onPrepareActionMode(mode: android.view.ActionMode, menu: android.view.Menu): Boolean {
+                menu.clear()
+                field.post { draw() }
+                return true
+            }
+            override fun onActionItemClicked(mode: android.view.ActionMode, item: android.view.MenuItem) = false
+            override fun onDestroyActionMode(mode: android.view.ActionMode) { shown = false; hide() }
+        }
+        field.customSelectionActionModeCallback = callback
+        field.customInsertionActionModeCallback = callback
+        field.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {}
+            override fun onViewDetachedFromWindow(v: View) { shown = false; hide() }
+        })
     }
 
     private fun closeSearch() {
@@ -2732,6 +2914,20 @@ class MainActivity : Activity() {
             row.addView(label(text, 17f).apply { setPadding(dp(12), 0, 0, 0) })
             card.addView(row, LinearLayout.LayoutParams(-1, dp(46)))
         }
+        item("reply", "Responder") {
+            replying = m.address to m.body.lines().joinToString(" ").let { if (it.length > 60) it.take(60) + "…" else it }
+            show()
+            field?.let { f -> f.postDelayed({
+                f.requestFocus()
+                getSystemService(android.view.inputmethod.InputMethodManager::class.java).showSoftInput(f, 0)
+            }, 150) }
+        }
+        item("sticker", "Añadir sticker") { stickerPicker(m, navBottom) }
+        if (prefs(this).contains("sticker_${m.date}")) item("x", "Quitar sticker") {
+            prefs(this).edit().remove("sticker_${m.date}").apply(); refreshChat()
+        }
+        card.addView(View(this).apply { setBackgroundColor(Color.argb(60, 142, 142, 147)) },
+            LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(4); bottomMargin = dp(4) })
         item("copy", "Copiar") {
             getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("mensaje", m.body))
         }
@@ -2749,7 +2945,7 @@ class MainActivity : Activity() {
         val screenH = root.height
         val stripH = dp(56)
         val thoughtH = dp(62)
-        val menuH = card.childCount * dp(46) + dp(16)
+        val menuH = (card.childCount - 1) * dp(46) + dp(25)
         val panelH = dp(340) + navBottom
         val top = statusTop + dp(8)
         val bottom = screenH - navBottom - dp(12)
@@ -2834,7 +3030,31 @@ class MainActivity : Activity() {
     }
 
     // Globo de reacción sobre la esquina superior: derecha en los recibidos, izquierda en los míos
-    private fun withReaction(view: View, m: Msg, mine: Boolean): View {
+    private fun withSticker(view: View, m: Msg, mine: Boolean): View {
+        val sticker = prefs(this).getString("sticker_${m.date}", null) ?: return view
+        val side = if (mine) Gravity.END else Gravity.START
+        val wrap = FrameLayout(this).apply { clipChildren = false }
+        wrap.addView(view, FrameLayout.LayoutParams(-2, -2, side).apply { bottomMargin = dp(22) })
+        wrap.addView(label(sticker, 36f).apply { rotation = if (mine) -12f else 12f; includeFontPadding = false },
+            FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or side).apply { leftMargin = dp(6); rightMargin = dp(6) })
+        return wrap
+    }
+
+    private fun stickerPicker(m: Msg, navBottom: Int) {
+        val root = findViewById<FrameLayout>(android.R.id.content)
+        val shade = FrameLayout(this).apply { setOnClickListener { closeProfile() } }
+        val view = emojiPanel(navBottom) { value ->
+            prefs(this).edit().putString("sticker_${m.date}", value).apply()
+            closeProfile(); refreshChat()
+        }
+        shade.addView(view, FrameLayout.LayoutParams(-1, dp(340) + navBottom, Gravity.BOTTOM))
+        root.addView(shade)
+        sheet = shade
+        dismiss = { closeProfile() }
+    }
+
+    private fun withReaction(source: View, m: Msg, mine: Boolean): View {
+        val view = withSticker(source, m, mine)
         val reaction = prefs(this).getString("react_${m.date}", null) ?: return view
         val wrap = FrameLayout(this)
         wrap.addView(view, FrameLayout.LayoutParams(-2, -2, if (mine) Gravity.END else Gravity.START).apply {
@@ -3137,5 +3357,31 @@ class TypingDots(context: Context, color: Int, private val dot: Int) : View(cont
             c.drawCircle(center + (i - 1) * 13 * d, height / 2f, (4f + 0.6f * wave) * d, paint)
         }
         postInvalidateOnAnimation()
+    }
+}
+
+// Luna del mismo tamaño y altura que las letras
+class MoonSpan : android.text.style.ReplacementSpan() {
+    private fun cap(paint: Paint) = android.graphics.Rect().also { paint.getTextBounds("H", 0, 1, it) }.height().toFloat()
+
+    override fun getSize(paint: Paint, text: CharSequence?, start: Int, end: Int, fm: Paint.FontMetricsInt?): Int {
+        if (fm != null) paint.getFontMetricsInt(fm)
+        return Math.ceil(cap(paint).toDouble()).toInt()
+    }
+
+    override fun draw(c: Canvas, text: CharSequence?, start: Int, end: Int, x: Float, top: Int, y: Int, bottom: Int, paint: Paint) {
+        val moon = Path().apply { addCircle(21f, 23f, 15f, Path.Direction.CW) }
+        moon.op(Path().apply { addCircle(30f, 16f, 13f, Path.Direction.CW) }, Path.Op.DIFFERENCE)
+        val box = android.graphics.RectF().also { moon.computeBounds(it, true) }
+        val scale = cap(paint) / box.height()
+        c.save()
+        c.translate(x, y - cap(paint))
+        c.scale(scale, scale)
+        c.translate(-box.left, -box.top)
+        val style = paint.style
+        paint.style = Paint.Style.FILL
+        c.drawPath(moon, paint)
+        paint.style = style
+        c.restore()
     }
 }
