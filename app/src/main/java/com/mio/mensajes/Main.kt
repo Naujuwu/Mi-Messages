@@ -513,7 +513,7 @@ class Thought(context: Context, private val mine: Boolean, private val dark: Boo
     override fun onDraw(c: Canvas) {
         c.scale(width / 80f, height / 90f)
         if (!mine) c.scale(-1f, 1f, 40f, 45f)
-        p.style = Paint.Style.FILL; p.color = if (dark) Color.rgb(58, 58, 61) else Color.rgb(238, 238, 240)
+        p.style = Paint.Style.FILL; p.color = if (dark) Color.rgb(44, 44, 46) else Color.rgb(246, 246, 248)
         c.drawCircle(46f, 36f, 31f, p); c.drawCircle(21f, 64f, 10f, p); c.drawCircle(9f, 81f, 6f, p)
         if (!mine) c.scale(-1f, 1f, 40f, 45f)
         val x = if (mine) 46f else 34f
@@ -605,7 +605,7 @@ object Links {
         val uri = Uri.parse(url)
         val h = uri.host?.removePrefix("www.")?.removePrefix("m.") ?: ""
         val video = if (h == "youtu.be") uri.pathSegments.firstOrNull()
-            else if (h == "youtube.com") uri.getQueryParameter("v")
+            else if (h == "youtube.com" || h == "music.youtube.com") uri.getQueryParameter("v")
                 ?: uri.pathSegments.getOrNull(1)?.takeIf { uri.pathSegments[0] == "shorts" }
             else null
         if (video != null) {
@@ -720,6 +720,7 @@ class MainActivity : Activity() {
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); read(i); show() }
     private fun read(i: Intent) {
         i.data?.schemeSpecificPart?.substringBefore('?')?.takeIf { it.isNotBlank() }?.let { chat = it }
+        linked = null
         draft = i.getStringExtra("sms_body") ?: i.getStringExtra(Intent.EXTRA_TEXT) ?: ""
     }
     @Deprecated("") override fun onBackPressed() {
@@ -935,12 +936,13 @@ class MainActivity : Activity() {
                     .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM), 3)
             } catch (e: Exception) { Toast.makeText(this@MainActivity, "No hay dictado disponible", Toast.LENGTH_SHORT).show() }
         } }
+        var clearPreview: () -> Unit = {}
         val up = button("up", Color.WHITE, blue) {
-            val t = input.text.toString()
-            if (t.isNotBlank()) { send(this, to, t); input.setText(""); draft = ""; fill() }
+            val t = joined(input.text.toString(), linked)
+            if (t.isNotBlank()) { send(this, to, t); clearPreview(); input.setText(""); draft = ""; fill() }
         }
         fun toggle() {
-            val empty = input.text.isBlank()
+            val empty = input.text.isBlank() && linked == null
             wave.visibility = if (empty) View.VISIBLE else View.GONE
             up.visibility = if (empty) View.GONE else View.VISIBLE
         }
@@ -952,7 +954,7 @@ class MainActivity : Activity() {
         toggle()
         field = input
         val stack = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        composerPreview(stack, input)
+        clearPreview = composerPreview(stack, input, linked) { linked = it; toggle() }
         val line = FrameLayout(this)
         line.addView(input, FrameLayout.LayoutParams(-1, -2))
         line.addView(wave, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.END or Gravity.BOTTOM))
@@ -1049,6 +1051,7 @@ class MainActivity : Activity() {
     private var lifted: View? = null
     private var popup: PopupWindow? = null
     private var composing = false
+    private var linked: String? = null
 
     private fun closeProfile() {
         val root = findViewById<FrameLayout>(android.R.id.content)
@@ -1177,8 +1180,9 @@ class MainActivity : Activity() {
         try { startActivity(i) } catch (e: Exception) { Toast.makeText(this, "No hay app para esto", Toast.LENGTH_SHORT).show() }
     }
 
-    private fun linkCard(url: String, mine: Boolean, tail: Boolean, auto: Boolean): FrameLayout {
-        val width = minOf((resources.displayMetrics.widthPixels * 0.76f).toInt(), dp(310))
+    private fun linkCard(url: String, mine: Boolean, tail: Boolean, auto: Boolean,
+                         max: Int = (resources.displayMetrics.widthPixels * 0.76f).toInt()): FrameLayout {
+        val width = minOf(max, dp(310))
         val plain = if (dark) Color.rgb(44, 44, 47) else Color.rgb(233, 233, 235)
         val density = resources.displayMetrics.density
         val card = FrameLayout(this).apply { background = Bubble(plain, mine, tail, density) }
@@ -1190,7 +1194,7 @@ class MainActivity : Activity() {
         val image = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
         media.addView(image, FrameLayout.LayoutParams(-1, -1))
         val host = Links.host(url)
-        if (listOf("youtu.be", "youtube.com", "m.youtube.com", "vimeo.com", "tiktok.com", "vm.tiktok.com").contains(host)) {
+        if (listOf("youtu.be", "youtube.com", "m.youtube.com", "music.youtube.com", "vimeo.com", "tiktok.com", "vm.tiktok.com").contains(host)) {
             val play = object : View(this) {
                 val p = Paint(Paint.ANTI_ALIAS_FLAG)
                 override fun onDraw(c: Canvas) {
@@ -1240,32 +1244,50 @@ class MainActivity : Activity() {
         return card
     }
 
-    // Vista previa dentro de la caja de texto, antes de enviar
-    private fun composerPreview(holder: LinearLayout, input: EditText) {
-        var shownUrl: String? = null
-        var hidden: String? = null
+    // El enlace se quita del texto y queda adjunto como vista previa, antes de enviar
+    private fun composerPreview(holder: LinearLayout, input: EditText, initial: String?, changed: (String?) -> Unit): () -> Unit {
+        var attached: String? = null
+        var pasted = false
         val box = FrameLayout(this).apply { visibility = View.GONE; setPadding(0, dp(8), 0, 0) }
         holder.addView(box, 0, LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.CENTER_HORIZONTAL })
-        val check = Runnable {
-            val url = Links.first(input.text.toString())?.takeIf { it != hidden }
-            if (url != shownUrl) {
-                shownUrl = url; box.removeAllViews()
-                box.visibility = if (url == null) View.GONE else View.VISIBLE
-                if (url != null) {
-                    box.addView(linkCard(url, true, false, true))
-                    box.addView(button("x", Color.WHITE, Color.argb(190, 60, 60, 64)) {
-                        hidden = url; shownUrl = null; box.removeAllViews(); box.visibility = View.GONE
-                    }, FrameLayout.LayoutParams(dp(28), dp(28), Gravity.TOP or Gravity.END).apply { topMargin = dp(6); rightMargin = dp(12) })
+        fun clear() {
+            attached = null; box.removeAllViews(); box.visibility = View.GONE; changed(null)
+        }
+        fun attach(url: String) {
+            attached = url; box.removeAllViews(); box.visibility = View.VISIBLE
+            box.addView(linkCard(url, true, false, true, resources.displayMetrics.widthPixels - dp(100)))
+            box.addView(button("x", Color.WHITE, Color.argb(190, 60, 60, 64)) {
+                clear()
+            }, FrameLayout.LayoutParams(dp(28), dp(28), Gravity.TOP or Gravity.END).apply { topMargin = dp(6); rightMargin = dp(12) })
+            changed(url)
+        }
+        val extract = Runnable {
+            val text = input.text.toString()
+            val url = Links.first(text)
+            if (attached == null && url != null) {
+                val start = text.indexOf(url)
+                val end = start + url.length
+                // Se adjunta al pegar el enlace o al escribir un espacio después
+                if (pasted || (end < text.length && text[end].isWhitespace())) {
+                    val rest = listOf(text.substring(0, start).trim(), text.substring(end).trim())
+                        .filter { it.isNotEmpty() }.joinToString(" ")
+                    attach(url)
+                    input.setText(rest); input.setSelection(rest.length)
                 }
             }
+            pasted = false
         }
         input.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun afterTextChanged(s: Editable?) { input.removeCallbacks(check); input.postDelayed(check, 250) }
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) { if (c - b >= 8) pasted = true }
+            override fun afterTextChanged(s: Editable?) { input.removeCallbacks(extract); input.postDelayed(extract, 120) }
         })
-        input.post(check)
+        if (initial != null) attach(initial) else { pasted = true; input.post(extract) }
+        return { clear() }
     }
+
+    private fun joined(text: String, link: String?) =
+        listOfNotNull(text.trim().ifEmpty { null }, link).joinToString("\n")
 
     private fun allContacts(q: String): List<Pair<String, String>> {
         if (q.isNotBlank()) return contacts(q)
@@ -1377,9 +1399,10 @@ class MainActivity : Activity() {
                     .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM), 3)
             } catch (e: Exception) { Toast.makeText(this@MainActivity, "No hay dictado disponible", Toast.LENGTH_SHORT).show() }
         } }
+        var link: String? = null
         val up = button("up", Color.WHITE, blue) {
             val number = chosen ?: who2.text.toString().trim().takeIf { t -> t.any { it.isDigit() } && t.none { it.isLetter() } }
-            val text = input.text.toString()
+            val text = joined(input.text.toString(), link)
             if (number == null) Toast.makeText(this, "Elige un destinatario", Toast.LENGTH_SHORT).show()
             else if (text.isNotBlank()) {
                 send(this, number, text)
@@ -1387,17 +1410,19 @@ class MainActivity : Activity() {
                 openChat(number)
             }
         }.apply { visibility = View.GONE }
+        fun buttons() {
+            val empty = input.text.isBlank() && link == null
+            wave.visibility = if (empty) View.VISIBLE else View.GONE
+            up.visibility = if (empty) View.GONE else View.VISIBLE
+        }
         input.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun afterTextChanged(s: Editable?) {
-                wave.visibility = if (s.isNullOrBlank()) View.VISIBLE else View.GONE
-                up.visibility = if (s.isNullOrBlank()) View.GONE else View.VISIBLE
-            }
+            override fun afterTextChanged(s: Editable?) = buttons()
         })
         field = input
         val stack = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = round(field2).apply { cornerRadius = dp(22).toFloat() } }
-        composerPreview(stack, input)
+        composerPreview(stack, input, null) { link = it; buttons() }
         val line = FrameLayout(this)
         line.addView(input, FrameLayout.LayoutParams(-1, -2))
         line.addView(wave, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.END or Gravity.BOTTOM))
@@ -1738,13 +1763,23 @@ class MainActivity : Activity() {
             val mine = x.type != Sms.MESSAGE_TYPE_INBOX
             val next = msgs.getOrNull(i + 1)
             val tail = next == null || (next.type != Sms.MESSAGE_TYPE_INBOX) != mine
-            chatBox.addView(label(x.body, 16f, if (mine) Color.WHITE else fg).apply {
+            val link = Links.first(x.body)
+            val onlyLink = link != null && x.body.trim() == link
+            if (!onlyLink) chatBox.addView(label(x.body, 16f, if (mine) Color.WHITE else fg).apply {
                 background = Bubble(if (mine) blue else incomingColor, mine, tail, resources.displayMetrics.density)
                 setPadding(dp(if (mine) 14 else 20), dp(8), dp(if (mine) 20 else 14), dp(8))
                 maxWidth = resources.displayMetrics.widthPixels * 2 / 3; setOnClickListener { enter() }
             }, LinearLayout.LayoutParams(-2, -2).apply {
                 gravity = if (mine) Gravity.END else Gravity.START; topMargin = dp(2); bottomMargin = dp(if (tail) 5 else 0)
             })
+            if (link != null) {
+                val auto = mine || who(m.address).name != m.address
+                val card = linkCard(link, mine, tail, auto)
+                if (auto) card.setOnClickListener { enter() }
+                chatBox.addView(card, LinearLayout.LayoutParams(-2, -2).apply {
+                    gravity = if (mine) Gravity.END else Gravity.START; topMargin = dp(2); bottomMargin = dp(if (tail) 5 else 0)
+                })
+            }
             if (mine && next == null) chatBox.addView(label(when (x.type) {
                 Sms.MESSAGE_TYPE_FAILED -> "No enviado"
                 Sms.MESSAGE_TYPE_OUTBOX -> "Enviando…"
@@ -1983,7 +2018,7 @@ class MainActivity : Activity() {
     }
 
     private fun openChat(address: String, date: Long = 0L) {
-        jump = date; chat = address; draft = ""; show()
+        jump = date; chat = address; draft = ""; linked = null; show()
     }
 
     private fun fillSearch(box: LinearLayout) {
@@ -2057,24 +2092,20 @@ class MainActivity : Activity() {
             }
         }
 
-        val links = all.flatMap { m ->
-            val f = android.util.Patterns.WEB_URL.matcher(m.body)
-            val out = ArrayList<Pair<String, Msg>>()
-            while (f.find()) out.add(f.group() to m)
-            out
-        }.filter { (url, m) -> url.contains(q, true) || m.body.contains(q, true) || who(m.address).name.contains(q, true) }
+        val links = all.mapNotNull { m -> Links.first(m.body)?.let { it to m } }
+            .filter { (url, m) -> url.contains(q, true) || m.body.contains(q, true) || who(m.address).name.contains(q, true) ||
+                Links.cached(url)?.title?.contains(q, true) == true }
+            .distinctBy { it.first }
         if (links.isNotEmpty() && (section == "" || section == "Enlaces")) {
-            title("Enlaces", links.size > 3)
-            links.take(if (section == "") 3 else 100).forEach { (url, m) ->
-                val item = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL; background = round(soft).apply { cornerRadius = dp(14).toFloat() }
-                    setPadding(dp(14), dp(10), dp(14), dp(10))
-                    setOnClickListener { open(Intent(Intent.ACTION_VIEW, Uri.parse(if (url.contains("://")) url else "https://$url"))) }
-                }
-                item.addView(label(url, 15f, blue).apply { maxLines = 2 })
-                item.addView(label("${who(m.address).name} · ${day(m.date)}", 13f, dim))
-                box.addView(item, LinearLayout.LayoutParams(-1, -2).apply { leftMargin = dp(16); rightMargin = dp(16); bottomMargin = dp(8) })
+            title("Enlaces", links.size > 4)
+            val grid = GridLayout(this).apply { columnCount = 2; setPadding(dp(11), 0, dp(11), 0) }
+            val tileWidth = (resources.displayMetrics.widthPixels - dp(22)) / 2 - dp(10)
+            links.take(if (section == "") 4 else 100).forEach { (url, m) ->
+                grid.addView(linkTile(url, m, tileWidth), GridLayout.LayoutParams().apply {
+                    width = tileWidth; setMargins(dp(5), dp(5), dp(5), dp(5))
+                })
             }
+            box.addView(grid)
         }
 
         if (q.isNotEmpty() && people.isEmpty() && found.isEmpty() && links.isEmpty())
@@ -2154,6 +2185,33 @@ class MainActivity : Activity() {
         return panel
     }
 
+    private fun linkTile(url: String, m: Msg, size: Int): View {
+        val tile = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; background = round(soft).apply { cornerRadius = dp(16).toFloat() }
+            clipToOutline = true
+        }
+        val image = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(Color.argb(50, 128, 128, 128))
+        }
+        val heading = bold(Links.host(url), 14f).apply {
+            setLines(2); ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(dp(10), dp(8), dp(10), 0)
+        }
+        tile.addView(image, LinearLayout.LayoutParams(-1, size * 3 / 4))
+        tile.addView(heading)
+        tile.addView(label("${who(m.address).name} · ${day(m.date)}", 12f, dim).apply {
+            isSingleLine = true; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(dp(10), dp(2), dp(10), dp(10))
+        })
+        fun start() = Links.load(url) { heading.text = it.title; it.image?.let { picture -> image.setImageBitmap(picture) } }
+        // Los enlaces de desconocidos solo se cargan al tocarlos
+        var loaded = m.type != Sms.MESSAGE_TYPE_INBOX || who(m.address).name != m.address || Links.cached(url) != null
+        if (loaded) start()
+        tile.setOnClickListener {
+            if (!loaded) { loaded = true; start() }
+            else open(Intent(Intent.ACTION_VIEW, Uri.parse(Links.full(url))))
+        }
+        return tile
+    }
+
     private fun actions(m: Msg) {
         closeProfile()
         val root = findViewById<FrameLayout>(android.R.id.content)
@@ -2188,15 +2246,27 @@ class MainActivity : Activity() {
             }, LinearLayout.LayoutParams(dp(48), dp(48)))
         }
         val strip = HorizontalScrollView(this).apply {
-            addView(emojis); isHorizontalScrollBarEnabled = false; background = round(panelColor); clipToOutline = true
+            addView(emojis); isHorizontalScrollBarEnabled = false; clipToOutline = true
+            background = round(if (dark) Color.rgb(44, 44, 46) else Color.rgb(246, 246, 248))
         }
 
         // El mensaje completo: si es muy largo se encoge todo para que se vea entero
-        val bubble = label(m.body, 17f, if (mine) Color.WHITE else fg).apply {
+        val link = Links.first(m.body)
+        val onlyLink = link != null && m.body.trim() == link
+        val words = label(m.body, 17f, if (mine) Color.WHITE else fg).apply {
             maxWidth = resources.displayMetrics.widthPixels * 3 / 4
             background = Bubble(if (mine) blue else soft, mine, true, resources.displayMetrics.density)
             setPadding(dp(if (mine) 14 else 20), dp(9), dp(if (mine) 20 else 14), dp(9))
             isClickable = true
+        }
+        val bubble: View = if (link == null) words else {
+            val card = linkCard(link, mine, true, mine || who(m.address).name != m.address)
+            if (onlyLink) card else LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; gravity = side
+                words.background = Bubble(if (mine) blue else soft, mine, false, resources.displayMetrics.density)
+                addView(words, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = dp(3) })
+                addView(card, LinearLayout.LayoutParams(-2, -2))
+            }
         }
         bubble.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
         val bw = bubble.measuredWidth
@@ -2230,7 +2300,7 @@ class MainActivity : Activity() {
         val screenW = root.width
         val screenH = root.height
         val stripH = dp(56)
-        val thoughtH = dp(70)
+        val thoughtH = dp(62)
         val menuH = card.childCount * dp(46) + dp(16)
         val panelH = dp(340) + navBottom
         val top = statusTop + dp(8)
@@ -2250,7 +2320,7 @@ class MainActivity : Activity() {
         val thoughtW = dp(64)
         val thoughtX = (if (mine) bubbleEdge - thoughtW * 0.8f else bubbleEdge - thoughtW * 0.2f)
             .coerceIn(dp(10).toFloat(), (screenW - thoughtW - dp(10)).toFloat())
-        val thoughtY = groupTop + stripH + dp(2)
+        val thoughtY = groupTop + stripH - dp(12)
         shade.addView(thought, FrameLayout.LayoutParams(thoughtW, dp(72)))
         thought.translationX = thoughtX; thought.translationY = thoughtY
         thought.pivotX = thoughtW / 2f; thought.pivotY = 0f
