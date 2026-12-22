@@ -19,6 +19,9 @@ import android.text.TextWatcher
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import android.animation.LayoutTransition
+import android.text.SpannableString
+import android.text.style.ForegroundColorSpan
 import android.view.*
 import android.widget.*
 
@@ -124,6 +127,10 @@ class Icon(context: Context, private val kind: String, private val color: Int) :
             "back" -> c.drawPath(Path().apply { moveTo(25f, 13f); lineTo(16f, 22f); lineTo(25f, 31f) }, p)
             "up" -> c.drawPath(Path().apply { moveTo(22f, 32f); lineTo(22f, 13f); moveTo(14f, 20f); lineTo(22f, 12f); lineTo(30f, 20f) }, p)
             "filter" -> { c.drawLine(12f, 15f, 32f, 15f, p); c.drawLine(15f, 22f, 29f, 22f, p); c.drawLine(19f, 29f, 25f, 29f, p) }
+            "video" -> {
+                c.drawRoundRect(10f, 15f, 27f, 29f, 4f, 4f, p)
+                c.drawPath(Path().apply { moveTo(27f, 20f); lineTo(34f, 16f); lineTo(34f, 28f); lineTo(27f, 24f) }, p)
+            }
             "compose" -> {
                 c.drawPath(Path().apply {
                     moveTo(21f, 12f); lineTo(14f, 12f); quadTo(11f, 12f, 11f, 15f); lineTo(11f, 30f)
@@ -135,6 +142,46 @@ class Icon(context: Context, private val kind: String, private val color: Int) :
     }
 }
 
+class Glass(context: Context, private val source: View, private val dark: Boolean) : FrameLayout(context) {
+    private val d = resources.displayMetrics.density
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val node = if (Build.VERSION.SDK_INT >= 31) RenderNode("glass") else null
+    init {
+        setWillNotDraw(false); elevation = 6 * d
+        outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(v: View, o: Outline) {
+                o.setRoundRect(0, 0, v.width, v.height, v.height / 2f); o.alpha = 0.5f
+            }
+        }
+    }
+    override fun onDraw(c: Canvas) {
+        val w = width.toFloat(); val h = height.toFloat()
+        val shape = Path().apply { addRoundRect(0f, 0f, w, h, h / 2, h / 2, Path.Direction.CW) }
+        c.save(); c.clipPath(shape)
+        val blur = Build.VERSION.SDK_INT >= 31 && node != null && c.isHardwareAccelerated
+        if (Build.VERSION.SDK_INT >= 31 && node != null && c.isHardwareAccelerated) {
+            val a = IntArray(2); val b = IntArray(2)
+            source.getLocationInWindow(a); getLocationInWindow(b)
+            node.setPosition(0, 0, width, height)
+            val r = node.beginRecording()
+            r.drawColor(if (dark) Color.BLACK else Color.WHITE)
+            r.translate((a[0] - b[0]).toFloat(), (a[1] - b[1]).toFloat())
+            source.draw(r)
+            node.endRecording()
+            node.setRenderEffect(RenderEffect.createBlurEffect(8 * d, 8 * d, Shader.TileMode.CLAMP))
+            c.drawRenderNode(node)
+        }
+        paint.style = Paint.Style.FILL
+        paint.color = if (dark) Color.argb(if (blur) 160 else 240, 40, 40, 43)
+            else Color.argb(if (blur) 175 else 240, 250, 250, 250)
+        c.drawPaint(paint)
+        c.restore()
+        paint.style = Paint.Style.STROKE; paint.strokeWidth = d
+        paint.color = Color.argb(if (dark) 55 else 200, 255, 255, 255)
+        c.drawRoundRect(d / 2, d / 2, w - d / 2, h - d / 2, h / 2, h / 2, paint)
+    }
+}
+
 class MainActivity : Activity() {
     private var chat: String? = null
     private var draft = ""
@@ -142,6 +189,7 @@ class MainActivity : Activity() {
     private var onlyUnread = false
     private var list: LinearLayout? = null
     private var scroll: ScrollView? = null
+    private var badge: TextView? = null
     private val people = HashMap<String, Who>()
     private val es = Locale("es", "CO")
     private val blue = Color.rgb(10, 132, 255)
@@ -258,15 +306,11 @@ class MainActivity : Activity() {
             bar.addView(button("compose", fg, soft) { compose() },
                 LinearLayout.LayoutParams(dp(46), dp(46)).apply { leftMargin = dp(10) })
         } else {
-            val top = FrameLayout(this).apply { setPadding(dp(16), dp(8), dp(16), dp(8)) }
-            val center = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
-            center.addView(avatar(to, 52), LinearLayout.LayoutParams(dp(52), dp(52)))
-            center.addView(bold(who(to).name, 14f).apply { background = round(soft); setPadding(dp(12), dp(4), dp(12), dp(4)) },
-                LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(2) })
-            top.addView(center, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_HORIZONTAL))
-            top.addView(button("back", fg, soft) { onBackPressed() }, FrameLayout.LayoutParams(dp(44), dp(44)))
-            root.addView(top)
-            root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+            list!!.setPadding(0, dp(108), 0, dp(8))
+            val frame = FrameLayout(this)
+            frame.addView(scroll, FrameLayout.LayoutParams(-1, -1))
+            header(frame, to)
+            root.addView(frame, LinearLayout.LayoutParams(-1, 0, 1f))
             val input = field("Mensaje de texto", draft).apply {
                 maxLines = 5
                 inputType = android.text.InputType.TYPE_CLASS_TEXT or
@@ -281,6 +325,54 @@ class MainActivity : Activity() {
         root.addView(bar)
         setContentView(root)
         fill()
+    }
+
+    private fun header(frame: FrameLayout, to: String) {
+        val source = list!!
+        val glasses = ArrayList<Glass>()
+        fun glass() = Glass(this, source, dark).also { glasses.add(it) }
+        fun at(w: Int, gravity: Int, top: Int, side: Int = 0) = FrameLayout.LayoutParams(w, dp(44), gravity).apply {
+            topMargin = dp(top); leftMargin = dp(side); rightMargin = dp(side)
+        }
+        val back = glass().apply { setOnClickListener { onBackPressed() } }
+        val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; layoutTransition = LayoutTransition() }
+        row.addView(Icon(this, "back", fg), LinearLayout.LayoutParams(dp(44), dp(44)))
+        badge = bold("", 15f).apply {
+            setTextColor(Color.WHITE); gravity = Gravity.CENTER; background = round(blue)
+            minWidth = dp(26); setPadding(dp(7), 0, dp(7), 0); visibility = View.GONE
+        }
+        row.addView(badge, LinearLayout.LayoutParams(-2, dp(26)).apply { rightMargin = dp(10) })
+        back.layoutTransition = LayoutTransition()
+        back.addView(row, FrameLayout.LayoutParams(-2, -1))
+        frame.addView(back, at(-2, Gravity.START or Gravity.TOP, 6, 16))
+
+        val video = glass().apply { setOnClickListener {
+            open(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", to, null))
+                .putExtra("android.telecom.extra.START_CALL_WITH_VIDEO_STATE", 3))
+        } }
+        video.addView(Icon(this, "video", fg), FrameLayout.LayoutParams(dp(44), dp(44)))
+        frame.addView(video, at(dp(44), Gravity.END or Gravity.TOP, 6, 16))
+
+        val contact = { open(Intent("com.android.contacts.action.SHOW_OR_CREATE_CONTACT", Uri.fromParts("tel", to, null))) }
+        val title = SpannableString("${who(to).name}  ›").apply {
+            setSpan(ForegroundColorSpan(dim), length - 1, length, 0)
+        }
+        val pill = glass().apply { setOnClickListener { contact() } }
+        pill.addView(bold("", 17f).apply {
+            text = title; isSingleLine = true; maxWidth = dp(200); ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
+            gravity = Gravity.CENTER; setPadding(dp(14), 0, dp(14), 0)
+        }, FrameLayout.LayoutParams(-2, -1))
+        frame.addView(pill, FrameLayout.LayoutParams(-2, dp(33), Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(61) })
+        frame.addView(avatar(to, 60).apply { elevation = dp(8).toFloat(); setOnClickListener { contact() } },
+            FrameLayout.LayoutParams(dp(60), dp(60), Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(6) })
+
+        val redraw = { glasses.forEach { it.invalidate() } }
+        scroll!!.setOnScrollChangeListener { _, _, _, _, _ -> redraw() }
+        source.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> scroll?.post { redraw() } }
+    }
+
+    private fun open(i: Intent) {
+        try { startActivity(i) } catch (e: Exception) { Toast.makeText(this, "No hay app para esto", Toast.LENGTH_SHORT).show() }
     }
 
     private fun compose() {
@@ -366,6 +458,8 @@ class MainActivity : Activity() {
                 gravity = Gravity.END; setPadding(0, 0, dp(18), 0)
             })
         }
+        val others = load("read=0 AND type=1 AND thread_id!=?", arrayOf(thread)).size
+        badge?.apply { text = others.toString(); visibility = if (others > 0) View.VISIBLE else View.GONE }
         try {
             contentResolver.update(Sms.CONTENT_URI, ContentValues().apply { put(Sms.READ, 1) },
                 "thread_id=? AND read=0", arrayOf(thread))
