@@ -20,7 +20,9 @@ import android.text.TextWatcher
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import android.animation.ArgbEvaluator
 import android.animation.LayoutTransition
+import android.animation.ValueAnimator
 import android.view.*
 import android.widget.*
 
@@ -134,8 +136,12 @@ class Icon(context: Context, private val kind: String, private val color: Int) :
             "wave" -> floatArrayOf(3f, 8f, 14f, 6f, 3f).forEachIndexed { i, h ->
                 c.drawLine(14f + i * 4, 22f - h / 2, 14f + i * 4, 22f + h / 2, p)
             }
-            "chev" -> { p.strokeWidth = 3.6f; c.drawPath(Path().apply { moveTo(17f, 11f); lineTo(28f, 22f); lineTo(17f, 33f) }, p) }
-            "chevron" -> { p.strokeWidth = 5f; c.drawPath(Path().apply { moveTo(17f, 11f); lineTo(28f, 22f); lineTo(17f, 33f) }, p) }
+            "chev" -> { p.strokeWidth = 3.4f; c.drawPath(Path().apply { moveTo(19f, 12f); lineTo(27.5f, 22f); lineTo(19f, 32f) }, p) }
+            "chevron" -> {
+                p.strokeWidth = 3.8f; p.alpha = 190
+                c.drawPath(Path().apply { moveTo(18f, 11f); lineTo(27f, 22f); lineTo(18f, 33f) }, p)
+                p.alpha = 255
+            }
             "phone" -> {
                 p.strokeWidth = 4.5f
                 c.drawPath(Path().apply { moveTo(15f, 13f); cubicTo(13f, 22f, 22f, 31f, 31f, 29f) }, p)
@@ -188,7 +194,8 @@ class Glass(context: Context, private val source: View, private val dark: Boolea
             r.translate((a[0] - b[0]).toFloat(), (a[1] - b[1]).toFloat())
             source.draw(r)
             node.endRecording()
-            node.setRenderEffect(RenderEffect.createBlurEffect(8 * d, 8 * d, Shader.TileMode.CLAMP))
+            val radius = if (fade == 0) 8 * d else 14 * d
+            node.setRenderEffect(RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP))
             c.drawRenderNode(node)
         }
         paint.style = Paint.Style.FILL
@@ -198,7 +205,7 @@ class Glass(context: Context, private val source: View, private val dark: Boolea
         c.drawPaint(paint)
         if (fade != 0) {
             val mask = Paint().apply {
-                shader = LinearGradient(0f, if (fade > 0) h * 0.4f else h * 0.6f, 0f, if (fade > 0) h else 0f,
+                shader = LinearGradient(0f, if (fade > 0) h * 0.72f else h * 0.28f, 0f, if (fade > 0) h else 0f,
                     Color.BLACK, Color.TRANSPARENT, Shader.TileMode.CLAMP)
                 xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
             }
@@ -209,6 +216,30 @@ class Glass(context: Context, private val source: View, private val dark: Boolea
         paint.style = Paint.Style.STROKE; paint.strokeWidth = d
         paint.color = Color.argb(if (dark) 55 else 200, 255, 255, 255)
         c.drawRoundRect(d / 2, d / 2, w - d / 2, h - d / 2, rad, rad, paint)
+    }
+}
+
+class Toggle(context: Context, private var on: Boolean, private val dark: Boolean, changed: (Boolean) -> Unit) : View(context) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var pos = if (on) 1f else 0f
+    init {
+        setOnClickListener {
+            on = !on; changed(on)
+            ValueAnimator.ofFloat(pos, if (on) 1f else 0f).apply {
+                duration = 220
+                addUpdateListener { pos = it.animatedValue as Float; invalidate() }
+            }.start()
+        }
+    }
+    override fun onDraw(c: Canvas) {
+        val w = width.toFloat(); val h = height.toFloat(); val gap = h * 0.08f
+        val off = if (dark) Color.rgb(72, 72, 76) else Color.rgb(187, 187, 190)
+        paint.color = ArgbEvaluator().evaluate(pos, off, Color.rgb(52, 199, 89)) as Int
+        c.drawRoundRect(0f, 0f, w, h, h / 2, h / 2, paint)
+        val thumb = w * 0.6f
+        val x = gap + pos * (w - thumb - 2 * gap)
+        paint.color = Color.WHITE
+        c.drawRoundRect(x, gap, x + thumb, h - gap, h / 2, h / 2, paint)
     }
 }
 
@@ -320,7 +351,7 @@ class MainActivity : Activity() {
     private fun show() {
         closeProfile()
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, dp(8)) }
-        scroll = ScrollView(this).apply { addView(list) }
+        scroll = ScrollView(this).apply { addView(list); isVerticalScrollBarEnabled = false }
         val to = chat
         if (to == null) homeScreen() else chatScreen(to)
     }
@@ -377,7 +408,7 @@ class MainActivity : Activity() {
             top = t; bottom = b
             head.setPadding(0, t + dp(4), 0, 0); bar.setPadding(dp(16), dp(8), dp(16), b + dp(10))
             topFade.layoutParams = topFade.layoutParams.apply { height = t + dp(64) }
-            bottomFade.layoutParams = bottomFade.layoutParams.apply { height = b + dp(80) }
+            bottomFade.layoutParams = bottomFade.layoutParams.apply { height = b + dp(64) }
             content.setPadding(0, top + dp(52), 0, bottom + dp(72))
         }
         fill()
@@ -460,7 +491,7 @@ class MainActivity : Activity() {
         bar.addOnLayoutChangeListener { _, _, t, _, b, _, oldT, _, oldB ->
             if (b - t != oldB - oldT) bar.post {
                 pad()
-                bottomFade.layoutParams = bottomFade.layoutParams.apply { height = bar.height + dp(16) }
+                bottomFade.layoutParams = bottomFade.layoutParams.apply { height = bar.height }
                 scroll?.post { scroll?.fullScroll(View.FOCUS_DOWN); input.requestFocus() }
             }
         }
@@ -468,8 +499,8 @@ class MainActivity : Activity() {
         content.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> scroll?.post { redraw() } }
         setContentView(screen)
         insets(screen) { t, b ->
-            top = t; head.setPadding(0, t, 0, 0); bar.setPadding(dp(28), dp(8), dp(28), b + dp(10))
-            topFade.layoutParams = topFade.layoutParams.apply { height = t + dp(70) }
+            top = t; head.setPadding(0, t, 0, 0); bar.setPadding(dp(16), dp(8), dp(16), b + dp(10))
+            topFade.layoutParams = topFade.layoutParams.apply { height = t + dp(64) }
             pad()
         }
         fill()
@@ -583,11 +614,11 @@ class MainActivity : Activity() {
             open(Intent(Intent.ACTION_VIEW, Uri.parse("content://com.android.contacts/contacts/$id")))
         }
 
-        val alerts = Switch(this).apply {
-            text = "Ocultar alertas"; textSize = 17f; setTextColor(fg)
-            isChecked = prefs(this@MainActivity).getBoolean("mute_" + key(to), false)
-            setOnCheckedChangeListener { _, on -> prefs(this@MainActivity).edit().putBoolean("mute_" + key(to), on).apply() }
-        }
+        val alerts = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        alerts.addView(label("Ocultar alertas", 17f), LinearLayout.LayoutParams(0, -2, 1f))
+        alerts.addView(Toggle(this, prefs(this).getBoolean("mute_" + key(to), false), dark) { on ->
+            prefs(this).edit().putBoolean("mute_" + key(to), on).apply()
+        }, LinearLayout.LayoutParams(dp(56), dp(26)))
         card().addView(alerts, LinearLayout.LayoutParams(-1, dp(48)))
 
         val numbers = android.provider.BlockedNumberContract.BlockedNumbers.CONTENT_URI
@@ -608,11 +639,17 @@ class MainActivity : Activity() {
         }
 
         val view = ScrollView(this).apply {
-            addView(box); isClickable = true; fitsSystemWindows = false
+            addView(box); isClickable = true; isVerticalScrollBarEnabled = false
             setBackgroundColor(if (dark) Color.argb(160, 0, 0, 0) else Color.argb(185, 255, 255, 255))
         }
-        insets(view) { t, b -> view.setPadding(0, t, 0, b) }
+        root.rootWindowInsets?.let {
+            if (Build.VERSION.SDK_INT >= 30) {
+                val r = it.getInsets(WindowInsets.Type.systemBars())
+                view.setPadding(0, r.top, 0, r.bottom)
+            }
+        }
         root.addView(view)
+        insets(view) { t, b -> view.setPadding(0, t, 0, b) }
         sheet = view
     }
 
@@ -652,7 +689,7 @@ class MainActivity : Activity() {
     }
 
     private fun fillHome(box: LinearLayout) {
-        box.addView(bold("Mensajes", 34f).apply { setPadding(dp(18), 0, 0, dp(6)) })
+        box.addView(bold("Mensajes", 34f).apply { setPadding(dp(16), 0, dp(16), dp(6)); includeFontPadding = false })
         val all = load(null, null)
         val unread = all.filter { !it.read }.map { it.thread }.toSet()
         val found = if (query.isBlank()) all else all.filter {
@@ -663,15 +700,15 @@ class MainActivity : Activity() {
             val dot = View(this)
             if (m.thread in unread) dot.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(blue) }
             row.addView(dot, LinearLayout.LayoutParams(dp(10), dp(10)).apply {
-                leftMargin = dp(6); rightMargin = dp(6); gravity = Gravity.CENTER_VERTICAL
+                leftMargin = dp(3); rightMargin = dp(3); gravity = Gravity.CENTER_VERTICAL
             })
             row.addView(avatar(m.address, 48), LinearLayout.LayoutParams(dp(48), dp(48)).apply { gravity = Gravity.CENTER_VERTICAL })
-            val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(9), dp(14), 0) }
+            val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(9), dp(16), 0) }
             val head = LinearLayout(this)
             head.addView(bold(who(m.address).name, 17f).apply { isSingleLine = true }, LinearLayout.LayoutParams(0, -2, 1f))
             val time = if (DateUtils.isToday(m.date)) format(m.date, "h:mm a") else day(m.date)
             head.addView(label(time, 15f, dim))
-            head.addView(Icon(this, "chev", dim), LinearLayout.LayoutParams(dp(22), dp(22)).apply { gravity = Gravity.CENTER_VERTICAL })
+            head.addView(Icon(this, "chev", dim), LinearLayout.LayoutParams(dp(22), dp(22)).apply { gravity = Gravity.CENTER_VERTICAL; rightMargin = -dp(7) })
             col.addView(head)
             col.addView(label(m.body, 15f, dim).apply { setLines(2); ellipsize = android.text.TextUtils.TruncateAt.END })
             col.addView(View(this).apply { setBackgroundColor(line) },
