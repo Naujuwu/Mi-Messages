@@ -197,6 +197,24 @@ class Icon(context: Context, private val kind: String, private val color: Int) :
                 c.drawLine(10f, 9f, 34f, 34f, p)
                 c.restoreToCount(layer)
             }
+            "bellon" -> {
+                p.style = Paint.Style.FILL
+                c.drawPath(Path().apply { moveTo(10f, 30f); quadTo(14f, 26f, 14f, 19f); cubicTo(14f, 7f, 30f, 7f, 30f, 19f); quadTo(30f, 26f, 34f, 30f); close() }, p)
+                c.drawArc(18f, 28f, 26f, 36f, 0f, 180f, true, p)
+                p.style = Paint.Style.STROKE
+            }
+            "bubblefill" -> {
+                p.style = Paint.Style.FILL
+                c.drawOval(9f, 11f, 35f, 31f, p)
+                c.drawPath(Path().apply { moveTo(14f, 26f); quadTo(14f, 32f, 10f, 34f); quadTo(17f, 34f, 21f, 30f); close() }, p)
+                p.style = Paint.Style.STROKE
+            }
+            "trashfill" -> {
+                c.drawLine(11f, 13f, 33f, 13f, p); c.drawLine(18f, 9f, 26f, 9f, p)
+                p.style = Paint.Style.FILL
+                c.drawPath(Path().apply { moveTo(13f, 16f); lineTo(31f, 16f); lineTo(29f, 33f); quadTo(29f, 35f, 27f, 35f); lineTo(17f, 35f); quadTo(15f, 35f, 15f, 33f); close() }, p)
+                p.style = Paint.Style.STROKE
+            }
             "lock" -> {
                 p.strokeWidth = 4f
                 c.drawArc(14f, 8f, 30f, 28f, 180f, 180f, false, p)
@@ -385,6 +403,99 @@ class AppIcon(context: Context, private val kind: String) : View(context) {
             }
         }
     }
+}
+
+// Fila que se desliza para mostrar botones a la izquierda y a la derecha
+class SwipeRow(context: Context, private val front: View, private val pressed: Int) : FrameLayout(context) {
+    private val d = resources.displayMetrics.density
+    private val slop = ViewConfiguration.get(context).scaledTouchSlop
+    private val back = GradientDrawable().apply { cornerRadius = 28 * d; setColor(Color.TRANSPARENT) }
+    val leading = LinearLayout(context)
+    val trailing = LinearLayout(context)
+    private var downX = 0f
+    private var downY = 0f
+    private var start = 0f
+    private var dragging = false
+
+    init {
+        addView(leading, LayoutParams(-2, -2, Gravity.START or Gravity.CENTER_VERTICAL))
+        addView(trailing, LayoutParams(-2, -2, Gravity.END or Gravity.CENTER_VERTICAL))
+        front.background = back
+        addView(front, LayoutParams(-1, -2))
+        move(0f)
+    }
+
+    private fun move(x: Float) {
+        front.translationX = x
+        back.setColor(if (x == 0f) Color.TRANSPARENT else pressed)
+        paint(leading, x); paint(trailing, -x)
+    }
+
+    private fun paint(box: LinearLayout, shown: Float) {
+        box.visibility = if (shown > 0f) View.VISIBLE else View.INVISIBLE
+        val t = (shown / maxOf(1, box.width)).coerceIn(0f, 1f)
+        for (i in 0 until box.childCount) box.getChildAt(i).apply { alpha = t; scaleX = 0.5f + 0.5f * t; scaleY = 0.5f + 0.5f * t }
+    }
+
+    fun settle(target: Float, done: () -> Unit = {}) {
+        val from = front.translationX
+        ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 220
+            interpolator = android.view.animation.DecelerateInterpolator()
+            addUpdateListener { move(from + (target - from) * it.animatedFraction) }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(a: Animator) { move(target); done() }
+            })
+            start()
+        }
+        if (target != 0f) opened = this else if (opened === this) opened = null
+    }
+
+    override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = e.rawX; downY = e.rawY; start = front.translationX; dragging = false
+                opened?.let { if (it !== this) it.settle(0f) }
+                // Si está abierta, tocar la conversación solo la cierra
+                return start != 0f && e.x >= start && e.x <= width + start
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val dx = e.rawX - downX
+                if (Math.abs(dx) > slop && Math.abs(dx) > Math.abs(e.rawY - downY) * 1.3f) {
+                    dragging = true; parent.requestDisallowInterceptTouchEvent(true)
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        val dx = e.rawX - downX
+        when (e.actionMasked) {
+            MotionEvent.ACTION_MOVE -> {
+                if (!dragging && Math.abs(dx) > slop && Math.abs(dx) > Math.abs(e.rawY - downY)) {
+                    dragging = true; parent.requestDisallowInterceptTouchEvent(true)
+                }
+                if (dragging) move((start + dx).coerceIn(-trailing.width * 1.2f, leading.width * 1.2f))
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                val x = front.translationX
+                settle(if (!dragging) 0f
+                    else if (x > leading.width / 2f) leading.width.toFloat()
+                    else if (x < -trailing.width / 2f) -trailing.width.toFloat()
+                    else 0f)
+            }
+        }
+        return true
+    }
+
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        if (opened === this) opened = null
+    }
+
+    companion object { private var opened: SwipeRow? = null }
 }
 
 class Toggle(context: Context, private var on: Boolean, private val dark: Boolean, changed: (Boolean) -> Unit) : View(context) {
@@ -797,10 +908,12 @@ class MainActivity : Activity() {
     private var sheet: View? = null
     private var dismiss: (() -> Unit)? = null
     private var lifted: View? = null
+    private var popup: PopupWindow? = null
 
     private fun closeProfile() {
         val root = findViewById<FrameLayout>(android.R.id.content)
         lifted?.alpha = 1f; lifted = null; dismiss = null
+        popup?.let { popup = null; it.dismiss() }
         sheet?.let { root.removeView(it) }; sheet = null
         if (Build.VERSION.SDK_INT >= 31) root.getChildAt(0)?.setRenderEffect(null)
     }
@@ -907,6 +1020,8 @@ class MainActivity : Activity() {
         sheet = view
     }
 
+    override fun onDestroy() { popup?.dismiss(); super.onDestroy() }
+
     override fun onRestart() {
         super.onRestart()
         val wasOpen = sheet != null
@@ -976,15 +1091,25 @@ class MainActivity : Activity() {
             if (editing) face.addView(label("−", 20f, Color.WHITE).apply {
                 gravity = Gravity.CENTER; includeFontPadding = false; background = round(Color.rgb(120, 120, 128))
             }, FrameLayout.LayoutParams(dp(30), dp(30), Gravity.TOP or Gravity.START).apply { leftMargin = dp(2); topMargin = dp(2) })
-            cell.addView(face, LinearLayout.LayoutParams(dp(100), dp(100)))
-            val dot = if (m.thread in unread) "● " else ""
-            cell.addView(label("", 13f, dim).apply {
-                text = SpannableStringBuilder(dot + who(m.address).name).apply {
-                    if (dot.isNotEmpty()) setSpan(ForegroundColorSpan(blue), 0, 1, 0)
-                }
-                isSingleLine = true; gravity = Gravity.CENTER; setPadding(dp(6), dp(2), dp(6), 0)
-                ellipsize = android.text.TextUtils.TruncateAt.END
+            val fresh = all.firstOrNull { it.thread == m.thread && !it.read && it.type == Sms.MESSAGE_TYPE_INBOX }
+            if (fresh != null && !editing) {
+                val reaction = tapback(fresh.body)
+                val preview = reaction ?: fresh.body
+                val emoji = reaction != null || (preview.length <= 8 && preview.none { it.isLetterOrDigit() })
+                face.addView(label(preview, if (emoji) 20f else 12f).apply {
+                    maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END; gravity = Gravity.CENTER
+                    maxWidth = minOf(width - dp(10), dp(110)); elevation = dp(6).toFloat()
+                    background = round(if (dark) Color.rgb(58, 58, 61) else Color.WHITE).apply { cornerRadius = dp(17).toFloat() }
+                    setPadding(dp(12), dp(5), dp(12), dp(5))
+                }, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or (if (emoji) Gravity.END else Gravity.CENTER_HORIZONTAL)))
+            }
+            cell.addView(face, LinearLayout.LayoutParams(minOf(width, dp(116)), dp(100)))
+            val name = LinearLayout(this).apply { gravity = Gravity.CENTER; setPadding(dp(6), dp(2), dp(6), 0) }
+            if (m.thread in unread) name.addView(unreadDot(), LinearLayout.LayoutParams(dp(12), dp(12)).apply { rightMargin = dp(5) })
+            name.addView(label(who(m.address).name, 13f, dim).apply {
+                isSingleLine = true; ellipsize = android.text.TextUtils.TruncateAt.END; maxWidth = width - dp(30)
             })
+            cell.addView(name, LinearLayout.LayoutParams(-1, -2))
             cell.setOnClickListener { if (editing) { toggle(this, "pins", key(m.address)); show() } else openChat(m.address) }
             cell.setOnLongClickListener { talkMenu(it, m); true }
             grid.addView(cell, ViewGroup.LayoutParams(width, -2))
@@ -996,9 +1121,9 @@ class MainActivity : Activity() {
             row.setOnClickListener { if (editing) { pin(m); show() } else openChat(m.address) }
             row.setOnLongClickListener { talkMenu(it, m); true }
             val dot = View(this)
-            if (m.thread in unread) dot.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(blue) }
-            row.addView(dot, LinearLayout.LayoutParams(dp(10), dp(10)).apply {
-                leftMargin = dp(3); rightMargin = dp(3); gravity = Gravity.CENTER_VERTICAL
+            if (m.thread in unread) dot.background = unreadDot().background
+            row.addView(dot, LinearLayout.LayoutParams(dp(12), dp(12)).apply {
+                leftMargin = dp(2); rightMargin = dp(2); gravity = Gravity.CENTER_VERTICAL
             })
             row.addView(avatar(m.address, 48), LinearLayout.LayoutParams(dp(48), dp(48)).apply { gravity = Gravity.CENTER_VERTICAL })
             val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(9), dp(16), 0) }
@@ -1029,11 +1154,57 @@ class MainActivity : Activity() {
                 row.addView(button("pushpin", Color.WHITE, Color.rgb(255, 204, 0)) { pin(m); show() },
                     LinearLayout.LayoutParams(dp(34), dp(34)).apply { gravity = Gravity.CENTER_VERTICAL; rightMargin = dp(16) })
             }
-            box.addView(row)
+            box.addView(if (editing || folder == 2) row else swipe(row, m, m.thread in unread))
         }
         if (talks.isEmpty()) box.addView(label("No hay conversaciones", 16f, dim).apply {
             gravity = Gravity.CENTER; setPadding(0, dp(60), 0, 0)
         })
+    }
+
+    private fun unreadDot() = View(this).apply {
+        background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(blue) }
+    }
+
+    // Reacciones que llegan como texto (Loved “…”, Le gustó “…”)
+    private fun tapback(body: String): String? {
+        val quote = "\\s*[“\"«]"
+        listOf("Loved" to "❤️", "Liked" to "👍", "Disliked" to "👎", "Laughed at" to "😂", "Emphasized" to "‼️",
+            "Questioned" to "❓", "Le encantó" to "❤️", "Le gustó" to "👍", "No le gustó" to "👎", "Se rio de" to "😂",
+            "Se rió de" to "😂", "Destacó" to "‼️", "Cuestionó" to "❓").forEach { (word, emoji) ->
+            if (Regex("^$word$quote").containsMatchIn(body)) return emoji
+        }
+        return Regex("^(?:Reacted|Reaccionó con) (\\S+) (?:to|a)$quote").find(body)?.groupValues?.get(1)
+    }
+
+    private fun swipe(row: View, m: Msg, unread: Boolean): View {
+        val view = SwipeRow(this, row, if (dark) Color.rgb(44, 44, 46) else Color.rgb(229, 229, 234))
+        val k = key(m.address)
+        fun add(side: LinearLayout, icon: String, color: Int, w: Int, h: Int, text: String, run: () -> Unit) {
+            val button = FrameLayout(this).apply {
+                background = round(color); contentDescription = text
+                setOnClickListener { view.settle(0f) { run(); fill() } }
+            }
+            button.addView(Icon(this, icon, Color.WHITE), FrameLayout.LayoutParams(dp(34), dp(34), Gravity.CENTER))
+            side.addView(button, LinearLayout.LayoutParams(dp(w), dp(h)).apply { leftMargin = dp(5); rightMargin = dp(5) })
+        }
+        view.leading.setPadding(dp(5), 0, dp(3), 0)
+        view.trailing.setPadding(dp(3), 0, dp(5), 0)
+
+        val incoming = load("thread_id=? AND type=1", arrayOf("${m.thread}")).firstOrNull()
+        if (unread || incoming != null)
+            add(view.leading, if (unread) "bubblefill" else "unread", blue, 52, 52,
+                if (unread) "Marcar como leído" else "Marcar como no leído") {
+                val value = ContentValues().apply { put(Sms.READ, if (unread) 1 else 0) }
+                if (unread) contentResolver.update(Sms.CONTENT_URI, value, "thread_id=? AND read=0", arrayOf("${m.thread}"))
+                else contentResolver.update(Sms.CONTENT_URI, value, "thread_id=? AND date=?", arrayOf("${m.thread}", "${incoming!!.date}"))
+            }
+        val muted = prefs(this).getBoolean("mute_$k", false)
+        add(view.trailing, if (muted) "bellon" else "bellfill", Color.rgb(97, 85, 245), 54, 45,
+            if (muted) "Mostrar alertas" else "Ocultar alertas") { prefs(this).edit().putBoolean("mute_$k", !muted).apply() }
+        add(view.trailing, "trashfill", Color.rgb(255, 56, 60), 54, 45, "Eliminar chat") {
+            prefs(this).edit().putLong("del_$k", m.date).apply()
+        }
+        return view
     }
 
     private fun pin(m: Msg) {
@@ -1096,7 +1267,7 @@ class MainActivity : Activity() {
             }.show()
     }
 
-    private fun tween(from: Float, to: Float, ms: Long, end: () -> Unit = {}, step: (Float) -> Unit) =
+    private fun tween(from: Float, to: Float, ms: Long, done: () -> Unit = {}, step: (Float) -> Unit) =
         ValueAnimator.ofFloat(from, to).apply {
             duration = ms
             interpolator = android.view.animation.PathInterpolator(0.2f, 0.9f, 0.25f, 1f)
@@ -1104,7 +1275,7 @@ class MainActivity : Activity() {
             addListener(object : AnimatorListenerAdapter() {
                 private var cancelled = false
                 override fun onAnimationCancel(a: Animator) { cancelled = true }
-                override fun onAnimationEnd(a: Animator) { if (!cancelled) end() }
+                override fun onAnimationEnd(a: Animator) { if (!cancelled) done() }
             })
             start()
         }
@@ -1319,7 +1490,6 @@ class MainActivity : Activity() {
         closeProfile()
         val root = findViewById<FrameLayout>(android.R.id.content)
         val source = list ?: return
-        getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(root.windowToken, 0)
         var statusTop = 0
         var navBottom = 0
         if (Build.VERSION.SDK_INT >= 30) root.rootWindowInsets?.getInsets(WindowInsets.Type.systemBars())?.let {
@@ -1327,6 +1497,11 @@ class MainActivity : Activity() {
         }
 
         val shade = FrameLayout(this)
+        // Ventana propia que se dibuja por encima del teclado sin cerrarlo
+        val window = PopupWindow(shade, root.width, root.height, true).apply {
+            inputMethodMode = PopupWindow.INPUT_METHOD_NOT_NEEDED
+            isClippingEnabled = false
+        }
         val panel = Glass(this, source, dark, 0, 40).apply { clipToOutline = true; isClickable = true }
         val height = minOf(dp(456), root.height - statusTop - navBottom - dp(80))
         var closing = false
@@ -1334,7 +1509,7 @@ class MainActivity : Activity() {
             if (closing) return
             closing = true
             panel.animate().alpha(0f).scaleX(0.2f).scaleY(0.2f).setDuration(200).withEndAction {
-                if (sheet === shade) closeProfile()
+                if (popup === window) closeProfile()
                 after()
             }.start()
         }
@@ -1366,9 +1541,9 @@ class MainActivity : Activity() {
         shade.addView(panel, FrameLayout.LayoutParams(minOf(dp(320), root.width - dp(20)), height,
             Gravity.BOTTOM or Gravity.START).apply { leftMargin = dp(10); bottomMargin = navBottom + dp(40) })
         shade.setOnClickListener { close() }
-        root.addView(shade)
-        sheet = shade
-        dismiss = { close() }
+        window.setOnDismissListener { if (popup === window) popup = null }
+        popup = window
+        window.showAtLocation(root, Gravity.NO_GRAVITY, 0, 0)
         panel.pivotX = dp(28).toFloat(); panel.pivotY = height.toFloat()
         panel.alpha = 0f; panel.scaleX = 0.2f; panel.scaleY = 0.2f
         panel.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(280)
