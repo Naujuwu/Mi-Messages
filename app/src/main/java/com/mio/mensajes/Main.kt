@@ -851,9 +851,53 @@ class MainActivity : Activity() {
     private var sketch: Bitmap? = null
     private var sketchChat: String? = null
     private var sketchPhoto = false
+    private val picks = ArrayList<String>()
+    private var pickChat: String? = null
+    private var openGallery: (() -> Unit)? = null
+
+    private fun showGallery() {
+        val needed = if (Build.VERSION.SDK_INT >= 34) arrayOf("android.permission.READ_MEDIA_IMAGES",
+            "android.permission.READ_MEDIA_VIDEO", "android.permission.READ_MEDIA_VISUAL_USER_SELECTED")
+            else if (Build.VERSION.SDK_INT >= 33) arrayOf("android.permission.READ_MEDIA_IMAGES", "android.permission.READ_MEDIA_VIDEO")
+            else arrayOf("android.permission.READ_EXTERNAL_STORAGE")
+        if (needed.any { checkSelfPermission(it) == 0 }) openGallery?.invoke() else requestPermissions(needed, 43)
+    }
+
+    // Cada foto o video se envía como un MMS; el comentario va con el primero
+    private fun sendPicks(to: String, items: List<String>, caption: String) {
+        Thread {
+            var text = caption
+            var failed = 0
+            items.forEach { item ->
+                try {
+                    val source = Uri.parse(item.substringBefore('#'))
+                    val data: ByteArray
+                    val type: String
+                    if (item.endsWith("#video")) {
+                        type = contentResolver.getType(source) ?: "video/mp4"
+                        val size = contentResolver.openFileDescriptor(source, "r")!!.use { it.statSize }
+                        if (size > carrierLimit()) { failed++; return@forEach }
+                        data = contentResolver.openInputStream(source)!!.use { it.readBytes() }
+                    } else {
+                        type = "image/jpeg"
+                        data = jpeg(decode(ImageDecoder.createSource(contentResolver, source), 2048), text)
+                    }
+                    val words = text
+                    text = ""
+                    runOnUiThread { sendMms(this, to, data, type, words); fill() }
+                } catch (e: Exception) { failed++ }
+            }
+            val left = text
+            runOnUiThread {
+                if (left.isNotBlank()) { send(this, to, left); fill() }
+                if (failed > 0) Toast.makeText(this, "$failed sin enviar: el video es muy grande para MMS o no se pudo leer", Toast.LENGTH_LONG).show()
+            }
+        }.start()
+    }
 
     // Deja la imagen en el cajón de texto; se envía al tocar la flecha
     private fun attachImage(image: Bitmap, photo: Boolean) {
+        picks.clear()
         sketch = image; sketchChat = chat; sketchPhoto = photo
         attachSketch?.invoke()
     }
@@ -910,6 +954,7 @@ class MainActivity : Activity() {
         "android.permission.RECEIVE_SMS", "android.permission.READ_CONTACTS", "android.permission.POST_NOTIFICATIONS"), 2)
     override fun onRequestPermissionsResult(r: Int, p: Array<out String>, g: IntArray) {
         if (r == Intro.REQUEST) { intro?.answered(); return }
+        if (r == 43) { if (g.any { it == 0 }) openGallery?.invoke(); return }
         if (r == 42) { if (g.any { it == 0 }) takePhoto(); return }
         if (r == 41) { if (g.any { it == 0 }) shareLocation(); return }
         people.clear(); pictures.clear(); watch(); refreshMessages(this) { fill() }; fill() }
@@ -1014,7 +1059,7 @@ class MainActivity : Activity() {
 
     private fun show() {
         closeProfile()
-        scheduler = null; openPanel = null; closePanel = null; openDrawing = null; attachSketch = null
+        scheduler = null; openPanel = null; closePanel = null; openDrawing = null; attachSketch = null; openGallery = null
         seenThread = null; riseStart = 0L; dotsAfter = 0L
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, dp(8)) }
         scroll = ScrollView(this).apply { addView(list); isVerticalScrollBarEnabled = false }
@@ -1208,7 +1253,15 @@ class MainActivity : Activity() {
             val t = joined(input.text.toString(), linked)
             val at = laterAt
             val drawn = sketch?.takeIf { sketchChat == to }
-            if (drawn != null) {
+            val chosen = if (pickChat == to) picks.toList() else emptyList()
+            if (chosen.isNotEmpty()) {
+                if (at != null) Toast.makeText(this, "Las fotos no se pueden programar", Toast.LENGTH_SHORT).show()
+                else {
+                    sendPicks(to, chosen, t)
+                    picks.clear(); closePanel?.invoke(); attachSketch?.invoke()
+                    clearPreview(); input.setText(""); draft = ""
+                }
+            } else if (drawn != null) {
                 if (at != null) Toast.makeText(this, "La imagen no se puede programar", Toast.LENGTH_SHORT).show()
                 else {
                     if (sketchPhoto) Thread {
@@ -1234,7 +1287,7 @@ class MainActivity : Activity() {
             }
         }
         fun toggle() {
-            val empty = input.text.isBlank() && linked == null && (sketch == null || sketchChat != to)
+            val empty = input.text.isBlank() && linked == null && (sketch == null || sketchChat != to) && (picks.isEmpty() || pickChat != to)
             wave.visibility = if (empty) View.VISIBLE else View.GONE
             up.visibility = if (empty) View.GONE else View.VISIBLE
         }
@@ -1281,8 +1334,12 @@ class MainActivity : Activity() {
         stack.addView(line)
         val preview = FrameLayout(this).apply { setPadding(0, dp(8), 0, 0) }
         stack.addView(preview, 0, LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        val hint = input.hint
+        var gallery: GalleryPanel? = null
         fun showSketch() {
             preview.removeAllViews()
+            val chosen = if (pickChat == to) picks.toList() else emptyList()
+            input.hint = if (chosen.isEmpty()) hint else "Añade un comentario o envía"
             val image = sketch?.takeIf { sketchChat == to }
             preview.visibility = if (image == null) View.GONE else View.VISIBLE
             if (image != null) {
@@ -1295,7 +1352,27 @@ class MainActivity : Activity() {
                     setOnClickListener { sketch = null; showSketch() }
                 }, FrameLayout.LayoutParams(dp(28), dp(28), Gravity.TOP or Gravity.END))
             }
-            val empty = input.text.isBlank() && linked == null && image == null
+            if (chosen.isNotEmpty()) {
+                preview.visibility = View.VISIBLE
+                val row = LinearLayout(this)
+                chosen.forEach { item ->
+                    val cell = FrameLayout(this)
+                    cell.addView(ImageView(this).apply {
+                        scaleType = ImageView.ScaleType.CENTER_CROP
+                        background = round(Color.DKGRAY).apply { cornerRadius = dp(20).toFloat() }; clipToOutline = true
+                        thumbnail(this, item)
+                    }, FrameLayout.LayoutParams(-1, -1))
+                    cell.addView(label("✕", 16f, Color.WHITE).apply {
+                        gravity = Gravity.CENTER; setShadowLayer(dp(4).toFloat(), 0f, 0f, Color.BLACK)
+                        setOnClickListener { picks.remove(item); gallery?.refresh(); showSketch() }
+                    }, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.TOP or Gravity.END))
+                    row.addView(cell, LinearLayout.LayoutParams(dp(180), dp(170)).apply { leftMargin = dp(4); rightMargin = dp(4) })
+                }
+                val strip = HorizontalScrollView(this).apply { addView(row); isHorizontalScrollBarEnabled = false }
+                preview.addView(strip, FrameLayout.LayoutParams(-2, -2))
+                strip.post { strip.fullScroll(View.FOCUS_RIGHT) }
+            }
+            val empty = input.text.isBlank() && linked == null && image == null && chosen.isEmpty()
             wave.visibility = if (empty) View.VISIBLE else View.GONE
             up.visibility = if (empty) View.GONE else View.VISIBLE
         }
@@ -1379,6 +1456,28 @@ class MainActivity : Activity() {
                 dock.addView(it, LinearLayout.LayoutParams(-1, -2).apply {
                     leftMargin = dp(6); rightMargin = dp(6); bottomMargin = dp(6)
                 })
+            }
+        }
+        openGallery = {
+            closePanel?.invoke(); panel.visibility = View.GONE
+            getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(input.windowToken, 0)
+            if (pickChat != to) picks.clear()
+            pickChat = to
+            val view = GalleryPanel(this, picks, {
+                if (picks.isNotEmpty()) sketch = null
+                showSketch()
+            }, { closePanel?.invoke() })
+            gallery = view
+            dock.addView(view, LinearLayout.LayoutParams(-1, view.startHeight()).apply {
+                leftMargin = dp(6); rightMargin = dp(6); bottomMargin = dp(6)
+            })
+            val before = closePanel
+            closePanel = {
+                closePanel = before
+                gallery = null
+                val shown = view.parent != null
+                dock.removeView(view)
+                before?.invoke() == true || shown
             }
         }
         screen.addView(dock, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
@@ -2815,7 +2914,7 @@ class MainActivity : Activity() {
         val mms = "Abre un chat para usarlo"
         val soon = "Aún no está disponible"
         option("camera", "Cámara", mms, if (behind == null && chat != null) ({ takePhoto() }) else null)
-        option("photos", "Fotos", mms, if (behind == null && chat != null) ({ pickImage(50) }) else null)
+        option("photos", "Fotos", mms, if (behind == null && chat != null) ({ showGallery() }) else null)
         option("audio", "Audio", mms)
         option("store", "Store", soon) { openStore() }
         option("images", "#imágenes", mms)

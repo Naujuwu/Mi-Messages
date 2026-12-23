@@ -63,7 +63,7 @@ private fun frame(c: Context, uri: Uri): Bitmap? {
 }
 
 // Tamaño máximo de MMS que informa la operadora (300 KB si no lo dice)
-private fun carrierLimit(): Int {
+fun carrierLimit(): Int {
     val value = try {
         @Suppress("DEPRECATION")
         SmsManager.getDefault().carrierConfigValues.getInt(SmsManager.MMS_CONFIG_MAX_MESSAGE_SIZE)
