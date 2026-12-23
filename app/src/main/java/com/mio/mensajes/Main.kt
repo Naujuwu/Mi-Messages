@@ -856,6 +856,9 @@ class MainActivity : Activity() {
     private val picks = ArrayList<String>()
     private var pickChat: String? = null
     private var openGallery: (() -> Unit)? = null
+    private var openVoice: (() -> Unit)? = null
+    private var voiceNote: VoiceNote? = null
+    private var pauseVoice: (() -> Unit)? = null
 
     private fun showGallery() {
         val needed = if (Build.VERSION.SDK_INT >= 34) arrayOf("android.permission.READ_MEDIA_IMAGES",
@@ -983,6 +986,7 @@ class MainActivity : Activity() {
         "android.permission.RECEIVE_SMS", "android.permission.READ_CONTACTS", "android.permission.POST_NOTIFICATIONS"), 2)
     override fun onRequestPermissionsResult(r: Int, p: Array<out String>, g: IntArray) {
         if (r == Intro.REQUEST) { intro?.answered(); return }
+        if (r == 44) { if (g.any { it == 0 }) openVoice?.invoke(); return }
         if (r == 43) { if (g.any { it == 0 }) openGallery?.invoke(); return }
         if (r == 42) { if (g.any { it == 0 }) takePhoto(); return }
         if (r == 41) { if (g.any { it == 0 }) shareLocation(); return }
@@ -994,7 +998,7 @@ class MainActivity : Activity() {
         }
     }
     override fun onResume() { super.onResume(); watch(); refreshMessages(this) { fill() }; fill() }
-    override fun onPause() { super.onPause(); contentResolver.unregisterContentObserver(observer) }
+    override fun onPause() { super.onPause(); pauseVoice?.invoke(); VoicePlayer.stop(); contentResolver.unregisterContentObserver(observer) }
     override fun onSaveInstanceState(b: Bundle) { super.onSaveInstanceState(b); b.putString("chat", chat) }
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); read(i); show() }
     private fun read(i: Intent) {
@@ -1088,7 +1092,8 @@ class MainActivity : Activity() {
 
     private fun show() {
         closeProfile()
-        scheduler = null; openPanel = null; closePanel = null; openDrawing = null; attachSketch = null; openGallery = null
+        scheduler = null; openPanel = null; closePanel = null; openDrawing = null; attachSketch = null; openGallery = null; openVoice = null; pauseVoice = null
+        VoicePlayer.stop()
         seenThread = null; riseStart = 0L; dotsAfter = 0L
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, dp(8)) }
         scroll = ScrollView(this).apply { addView(list); isVerticalScrollBarEnabled = false }
@@ -1259,7 +1264,7 @@ class MainActivity : Activity() {
         val plus = glass().apply { clear = true; setOnClickListener { attachments(anchor = (this as ViewGroup).getChildAt(0)) } }
         plus.addView(Icon(this, "plus", fg), FrameLayout.LayoutParams(dp(40), dp(40)))
         bar.addView(plus, LinearLayout.LayoutParams(dp(40), dp(40)).apply { rightMargin = dp(12); bottomMargin = dp(2) })
-        val pill = glass().apply { clear = true }
+        val pill = glass().apply { clear = true; clipToOutline = true }
         val faint = if (dark) Color.argb(150, 235, 235, 245) else dim
         val input = EditText(this).apply {
             iosEdit(this)
@@ -1268,12 +1273,9 @@ class MainActivity : Activity() {
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
                 android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
         }
-        val wave = Icon(this, "wave", faint).apply { setOnClickListener {
-            try {
-                startActivityForResult(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM), 3)
-            } catch (e: Exception) { Toast.makeText(this@MainActivity, "No hay dictado disponible", Toast.LENGTH_SHORT).show() }
-        } }
+        val wave = Icon(this, "wave", faint).apply {
+            contentDescription = "Grabar audio"; setOnClickListener { openVoice?.invoke() }
+        }
         var clearPreview: () -> Unit = {}
         var laterAt: Long? = null
         var laterId: Long? = null
@@ -1372,7 +1374,7 @@ class MainActivity : Activity() {
             background = round(Color.TRANSPARENT).apply { cornerRadius = dp(20).toFloat() }; clipToOutline = true
         }
         stack.addView(strip, 0, LinearLayout.LayoutParams(-1, -2).apply {
-            leftMargin = dp(6); rightMargin = dp(6); topMargin = dp(8)
+            leftMargin = dp(8); rightMargin = dp(8); topMargin = dp(8)
         })
         val hint = input.hint
         var gallery: GalleryPanel? = null
@@ -1524,6 +1526,32 @@ class MainActivity : Activity() {
                 before?.invoke() == true || shown
             }
         }
+        // Grabación de audio: ocupa el lugar de la barra de texto
+        fun showVoice(note: VoiceNote, start: Boolean) {
+            closePanel?.invoke(); closeLater()
+            lateinit var voice: VoiceBar
+            voice = VoiceBar(this, note, dark, { glass() }, { file ->
+                sendMms(this, to, file.readBytes(), "audio/amr"); fill()
+            }, {
+                voiceNote = null
+                dock.removeView(voice); bar.visibility = View.VISIBLE
+            })
+            bar.visibility = View.GONE
+            pauseVoice = { voice.stop() }
+            dock.addView(voice, 0, LinearLayout.LayoutParams(-1, -2))
+            if (start) voice.record() else voice.showPaused()
+        }
+        openVoice = {
+            if (checkSelfPermission("android.permission.RECORD_AUDIO") != 0)
+                requestPermissions(arrayOf("android.permission.RECORD_AUDIO"), 44)
+            else if (bar.visibility == View.VISIBLE) {
+                val file = java.io.File(cacheDir, "voice.amr").apply { delete() }
+                val note = VoiceNote(to, file)
+                voiceNote = note
+                showVoice(note, true)
+            }
+        }
+        voiceNote?.takeIf { it.chat == to && it.ms > 0 && it.file.exists() && picked == null }?.let { showVoice(it, false) }
         screen.addView(dock, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
 
         fun setWheels(at: Long) {
@@ -1603,6 +1631,10 @@ class MainActivity : Activity() {
             topFade.layoutParams = topFade.layoutParams.apply { height = t + dp(86) }
             pad()
         }
+        val wall = prefs(this).getInt("wall_" + key(to), 0)
+        if (wall in 1 until walls.size) {
+            screen.background = wallpaper(walls[wall]); content.setBackgroundColor(Color.TRANSPARENT)
+        }
         fill()
     }
 
@@ -1635,7 +1667,7 @@ class MainActivity : Activity() {
         val contact = { profile(to) }
         val pill = glass().apply { setOnClickListener { contact() } }
         val name = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(14), 0, dp(6), 0) }
-        name.addView(bold(who(to).name, 17f).apply {
+        name.addView(bold(chatTitle(to), 17f).apply {
             isSingleLine = true; maxWidth = dp(200); ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
         })
         name.addView(Icon(this, "chevron", dim), LinearLayout.LayoutParams(dp(24), dp(24)).apply { leftMargin = dp(-7) })
@@ -1688,6 +1720,17 @@ class MainActivity : Activity() {
         val mine = m.type != Sms.MESSAGE_TYPE_INBOX
         gravity = if (!mine) Gravity.START else Gravity.END
         val uri = m.image!!
+        if (uri.endsWith("#audio")) {
+            val holder = this
+            val tail = (words.background as? Bubble)?.tail == true
+            val audio = VoiceBubble(this@MainActivity, uri, mine, tail, if (mine) blue else soft, if (mine) Color.WHITE else fg)
+            if (picked == null) {
+                audio.setOnClickListener { VoicePlayer.toggle(this@MainActivity, uri); audio.invalidate() }
+                audio.setOnLongClickListener { holder.performLongClick() }
+            }
+            addView(audio, LinearLayout.LayoutParams(dp(240), dp(48)))
+            return@apply
+        }
         val video = uri.endsWith("#video")
         val caption = m.body != PHOTO_TEXT && m.body != VIDEO_TEXT
         // La cola va en el último mensaje del grupo, salvo que debajo haya texto
@@ -1829,7 +1872,7 @@ class MainActivity : Activity() {
                 val source = Uri.parse(image.substringBefore('#'))
                 val type = contentResolver.query(source, arrayOf("ct"), null, null, null)!!.use { it.moveToFirst(); it.getString(0) }
                 val data = contentResolver.openInputStream(source)!!.use { it.readBytes() }
-                sendMms(this, m.address, data, type, if (m.body == PHOTO_TEXT || m.body == VIDEO_TEXT) "" else m.body)
+                sendMms(this, m.address, data, type, if (m.body == PHOTO_TEXT || m.body == VIDEO_TEXT || m.body == AUDIO_TEXT) "" else m.body)
             }
             deleteAt(this, "${m.thread}", m.date)
             fill()
@@ -1845,15 +1888,41 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 31) root.getChildAt(0)?.setRenderEffect(null)
     }
 
-    private fun profile(to: String) {
+    // Personas de la conversación (más de una = grupo)
+    private fun members(to: String): List<String> {
+        val parts = to.split(',', ';').map { it.trim() }.filter { p -> p.any { it.isDigit() } || '@' in p }
+        return if (parts.size > 1) parts.distinctBy { key(it) } else listOf(to)
+    }
+
+    private fun chatTitle(to: String): String {
+        val people = members(to)
+        if (people.size == 1) return who(to).name
+        return prefs(this).getString("group_" + to, null) ?: people.joinToString(", ") { who(it).name }
+    }
+
+    private val walls = listOf(0, 0x0A84FF, 0x5E5CE6, 0xBF5AF2, 0xFF375F, 0xFF9F0A, 0x30D158, 0x64D2FF)
+
+    private fun wallpaper(color: Int) = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+        intArrayOf(bg, tinted(color)))
+
+    // Mezcla el color elegido con el fondo para que el texto se siga leyendo
+    private fun tinted(color: Int): Int {
+        fun part(a: Int, b: Int) = mix(a.toFloat(), b.toFloat(), 0.38f).toInt()
+        return Color.rgb(part(Color.red(bg), Color.red(color)), part(Color.green(bg), Color.green(color)),
+            part(Color.blue(bg), Color.blue(color)))
+    }
+
+    private fun profile(to: String, tab: Int = 0) {
         closeProfile()
         val root = findViewById<FrameLayout>(android.R.id.content)
         getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(root.windowToken, 0)
         if (Build.VERSION.SDK_INT >= 31)
             root.getChildAt(0)?.setRenderEffect(RenderEffect.createBlurEffect(dp(30).toFloat(), dp(30).toFloat(), Shader.TileMode.CLAMP))
+        val people = members(to)
+        val group = people.size > 1
         var contactId: Long? = null
         var email: String? = null
-        try {
+        if (!group) try {
             contentResolver.query(Uri.withAppendedPath(PhoneLookup.CONTENT_FILTER_URI, Uri.encode(to)),
                 arrayOf(PhoneLookup.CONTACT_ID), null, null, null)?.use { if (it.moveToFirst()) contactId = it.getLong(0) }
             contactId?.let { id ->
@@ -1871,66 +1940,214 @@ class MainActivity : Activity() {
         }
         fun item(parent: LinearLayout, text: String, color: Int, action: () -> Unit) = label(text, 17f, color).apply {
             gravity = Gravity.CENTER_VERTICAL; setOnClickListener { action() }
-            parent.addView(this, LinearLayout.LayoutParams(-1, dp(48)))
+            parent.addView(this, LinearLayout.LayoutParams(-1, dp(52)))
         }
+        fun divider(parent: LinearLayout) =
+            parent.addView(View(this).apply { setBackgroundColor(line) }, LinearLayout.LayoutParams(-1, 1))
 
+        // Encabezado: volver, foto, Editar, nombre y acciones
         val top = FrameLayout(this)
-        top.addView(avatar(to, 76), FrameLayout.LayoutParams(dp(76), dp(76), Gravity.CENTER_HORIZONTAL))
+        top.addView(avatar(to, 90), FrameLayout.LayoutParams(dp(90), dp(90), Gravity.CENTER_HORIZONTAL))
         top.addView(button("back", fg, card) { closeProfile() }, FrameLayout.LayoutParams(dp(44), dp(44)))
+        top.addView(label("Editar", 16f).apply {
+            gravity = Gravity.CENTER; background = round(card); setPadding(dp(18), 0, dp(18), 0)
+            setOnClickListener {
+                if (group) {
+                    val name = EditText(this@MainActivity).apply {
+                        setText(chatTitle(to)); setTextColor(fg); textSize = 16f; isSingleLine = true
+                    }
+                    iosAlert(this@MainActivity, dark, "Nombre del grupo", name, listOf(
+                        Choice("Guardar", blue) {
+                            val value = name.text.toString().trim()
+                            prefs(this@MainActivity).edit().apply {
+                                if (value.isEmpty()) remove("group_" + to) else putString("group_" + to, value)
+                            }.apply()
+                            show(); profile(to, tab)
+                        }, Choice("Cancelar")))
+                } else open(contactId?.let {
+                    Intent(Intent.ACTION_EDIT, Uri.parse("content://com.android.contacts/contacts/$it"))
+                } ?: Intent(Intent.ACTION_INSERT, android.provider.ContactsContract.Contacts.CONTENT_URI).putExtra("phone", to))
+            }
+        }, FrameLayout.LayoutParams(-2, dp(44), Gravity.END))
         box.addView(top)
-        box.addView(bold(who(to).name, 30f).apply { gravity = Gravity.CENTER; setPadding(0, dp(6), 0, dp(14)) })
+        box.addView(bold(chatTitle(to), 28f).apply { gravity = Gravity.CENTER; setPadding(0, dp(10), 0, dp(14)) })
 
-        val tel = Uri.fromParts("tel", to, null)
+        // En un grupo se pregunta a quién llamar o escribir
+        fun choosePerson(run: (String) -> Unit) {
+            if (!group) run(to) else iosAlert(this, dark, "¿A quién?", View(this),
+                people.map { number -> Choice(who(number).name, blue) { run(number) } } + Choice("Cancelar"))
+        }
         val actions = LinearLayout(this).apply { gravity = Gravity.CENTER }
         fun action(kind: String, enabled: Boolean, run: () -> Unit) = actions.addView(
             button(kind, if (enabled) fg else dim, card) { if (enabled) run() },
-            LinearLayout.LayoutParams(dp(52), dp(52)).apply { leftMargin = dp(10); rightMargin = dp(10) })
-        action("phone", true) { open(Intent(Intent.ACTION_DIAL, tel)) }
-        action("video", true) { open(Intent(Intent.ACTION_DIAL, tel).putExtra("android.telecom.extra.START_CALL_WITH_VIDEO_STATE", 3)) }
-        action("mail", email != null) { open(Intent(Intent.ACTION_SENDTO, Uri.fromParts("mailto", email, null))) }
+            LinearLayout.LayoutParams(dp(54), dp(54)).apply { leftMargin = dp(10); rightMargin = dp(10) })
+        action("phone", true) { choosePerson { open(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", it, null))) } }
+        action("video", true) {
+            choosePerson { open(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", it, null))
+                .putExtra("android.telecom.extra.START_CALL_WITH_VIDEO_STATE", 3)) }
+        }
+        action("mail", group || email != null) {
+            if (group) Toast.makeText(this, "No hay correo de grupo", Toast.LENGTH_SHORT).show()
+            else open(Intent(Intent.ACTION_SENDTO, Uri.fromParts("mailto", email, null)))
+        }
         box.addView(actions)
 
-        card().apply {
-            setPadding(dp(18), dp(10), dp(18), dp(10))
-            addView(label("teléfono", 14f, dim)); addView(label(to, 17f))
+        val tabs = LinearLayout(this).apply { gravity = Gravity.CENTER }
+        listOf("Datos", "Fondos", "Fotos").forEachIndexed { i, text ->
+            tabs.addView(bold(text, 15f).apply {
+                gravity = Gravity.CENTER; setPadding(dp(14), 0, dp(14), 0)
+                if (i == tab) background = round(if (dark) Color.rgb(72, 72, 76) else Color.WHITE) else setTextColor(dim)
+                setOnClickListener { if (i != tab) profile(to, i) }
+            }, LinearLayout.LayoutParams(-2, dp(34)).apply { leftMargin = dp(4); rightMargin = dp(4) })
         }
-        val contacts = card()
-        val id = contactId
-        if (id == null) {
-            item(contacts, "Crear contacto nuevo", blue) {
-                open(Intent(Intent.ACTION_INSERT, android.provider.ContactsContract.Contacts.CONTENT_URI).putExtra("phone", to))
+        box.addView(tabs, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(18); bottomMargin = dp(10) })
+        box.addView(View(this).apply { setBackgroundColor(line) }, LinearLayout.LayoutParams(-1, 1))
+
+        val thread = android.provider.Telephony.Threads.getOrCreateThreadId(this, to).toString()
+        val all = load("thread_id=?", arrayOf(thread))
+        val width = resources.displayMetrics.widthPixels - dp(36)
+        fun shared(limit: Int) {
+            val media = all.filter { it.image != null && !it.image.endsWith("#audio") }.take(limit)
+            val links = all.mapNotNull { m -> Links.first(m.body)?.let { it to m } }.distinctBy { it.first }.take(limit)
+            fun title(text: String) = box.addView(bold(text, 18f).apply { setPadding(dp(4), dp(18), 0, dp(8)) })
+            title("Fotos y Enlaces")
+            if (media.isNotEmpty()) {
+                val grid = GridLayout(this).apply { columnCount = 3 }
+                val size = width / 3 - dp(4)
+                media.forEach { m ->
+                    val image = ImageView(this).apply {
+                        scaleType = ImageView.ScaleType.CENTER_CROP
+                        background = round(soft).apply { cornerRadius = dp(14).toFloat() }; clipToOutline = true
+                        setOnClickListener { view(m.image!!) }
+                    }
+                    showPicture(image, m.image!!) {}
+                    grid.addView(image, GridLayout.LayoutParams().apply {
+                        this.width = size; height = size; setMargins(dp(2), dp(2), dp(2), dp(2))
+                    })
+                }
+                box.addView(grid)
             }
-            contacts.addView(View(this).apply { setBackgroundColor(line) }, LinearLayout.LayoutParams(-1, 1))
-            item(contacts, "Agregar a contacto existente", blue) {
-                open(Intent(Intent.ACTION_INSERT_OR_EDIT).setType("vnd.android.cursor.item/contact").putExtra("phone", to))
+            if (links.isNotEmpty()) {
+                val grid = GridLayout(this).apply { columnCount = 2 }
+                val size = width / 2 - dp(8)
+                links.forEach { (url, m) ->
+                    grid.addView(linkTile(url, m, size), GridLayout.LayoutParams().apply {
+                        this.width = size; setMargins(dp(4), dp(4), dp(4), dp(4))
+                    })
+                }
+                box.addView(grid)
             }
-        } else item(contacts, "Ver contacto", blue) {
-            open(Intent(Intent.ACTION_VIEW, Uri.parse("content://com.android.contacts/contacts/$id")))
+            if (media.isEmpty() && links.isEmpty()) box.addView(label("Aún no hay fotos ni enlaces", 15f, dim).apply {
+                gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(4))
+            })
         }
 
-        val alerts = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        alerts.addView(label("Ocultar alertas", 17f), LinearLayout.LayoutParams(0, -2, 1f))
-        alerts.addView(Toggle(this, prefs(this).getBoolean("mute_" + key(to), false), dark) { on ->
-            prefs(this).edit().putBoolean("mute_" + key(to), on).apply()
-            refreshChat()
-        }, LinearLayout.LayoutParams(dp(56), dp(26)))
-        card().addView(alerts, LinearLayout.LayoutParams(-1, dp(48)))
-
-        val numbers = android.provider.BlockedNumberContract.BlockedNumbers.CONTENT_URI
-        var blocked = try { android.provider.BlockedNumberContract.isBlocked(this, to) } catch (e: Exception) { false }
-        lateinit var block: TextView
-        block = item(card(), if (blocked) "Desbloquear contacto" else "Bloquear contacto", Color.rgb(255, 59, 48)) {
-            val change = {
-                try {
-                    if (blocked) android.provider.BlockedNumberContract.unblock(this, to)
-                    else contentResolver.insert(numbers, ContentValues().apply { put("original_number", to) })
-                    blocked = !blocked
-                    block.text = if (blocked) "Desbloquear contacto" else "Bloquear contacto"
-                } catch (e: Exception) { Toast.makeText(this, "No se pudo cambiar el bloqueo", Toast.LENGTH_SHORT).show() }
+        if (tab == 2) shared(60)
+        else if (tab == 1) {
+            val current = prefs(this).getInt("wall_" + key(to), 0)
+            val grid = GridLayout(this).apply { columnCount = 4; setPadding(0, dp(16), 0, 0) }
+            val size = width / 4 - dp(12)
+            walls.forEachIndexed { i, color ->
+                grid.addView(label(if (i == current) "✓" else "", 22f).apply {
+                    gravity = Gravity.CENTER
+                    background = (if (i == 0) GradientDrawable().apply { setColor(bg) } else wallpaper(color)).apply {
+                        cornerRadius = dp(16).toFloat(); setStroke(dp(if (i == current) 3 else 1), if (i == current) blue else line)
+                    }
+                    setOnClickListener {
+                        prefs(this@MainActivity).edit().putInt("wall_" + key(to), i).apply()
+                        show(); profile(to, 1)
+                    }
+                }, GridLayout.LayoutParams().apply {
+                    this.width = size; height = size * 3 / 2; setMargins(dp(6), dp(6), dp(6), dp(6))
+                })
             }
-            if (blocked) change() else iosAlert(this, dark, "¿Bloquear a ${who(to).name}?",
-                label("No recibirás sus mensajes ni llamadas.", 14f, dim).apply { setPadding(dp(8), 0, dp(8), dp(4)) },
-                listOf(Choice("Bloquear", Color.rgb(255, 69, 58)) { change() }, Choice("Cancelar")))
+            box.addView(grid)
+        } else {
+            if (group) {
+                // Integrantes en tres columnas y el botón Agregar
+                val grid = GridLayout(this).apply { columnCount = 3; setPadding(0, dp(8), 0, 0) }
+                fun cell(face: View, name: String, run: () -> Unit) {
+                    val cell = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
+                        setPadding(0, dp(8), 0, dp(8)); setOnClickListener { run() }
+                    }
+                    cell.addView(face, LinearLayout.LayoutParams(dp(78), dp(78)))
+                    cell.addView(label(name, 13f).apply {
+                        isSingleLine = true; ellipsize = android.text.TextUtils.TruncateAt.END; gravity = Gravity.CENTER
+                        setPadding(dp(4), dp(6), dp(4), 0)
+                    }, LinearLayout.LayoutParams(-1, -2))
+                    grid.addView(cell, ViewGroup.LayoutParams(width / 3, -2))
+                }
+                people.forEach { number ->
+                    cell(avatar(number, 78), who(number).name) { closeProfile(); openChat(number) }
+                }
+                cell(button("plus", fg, card) {
+                    Toast.makeText(this, "Todavía no se pueden agregar personas al grupo", Toast.LENGTH_SHORT).show()
+                }, "Agregar") {}
+                box.addView(grid)
+            } else {
+                shared(6)
+                card().apply {
+                    setPadding(dp(18), dp(10), dp(18), dp(10))
+                    addView(label("teléfono", 14f, dim)); addView(label(to, 17f))
+                }
+                if (contactId == null) {
+                    val contacts = card()
+                    item(contacts, "Crear contacto nuevo", blue) {
+                        open(Intent(Intent.ACTION_INSERT, android.provider.ContactsContract.Contacts.CONTENT_URI).putExtra("phone", to))
+                    }
+                    divider(contacts)
+                    item(contacts, "Agregar a contacto existente", blue) {
+                        open(Intent(Intent.ACTION_INSERT_OR_EDIT).setType("vnd.android.cursor.item/contact").putExtra("phone", to))
+                    }
+                }
+            }
+
+            val switches = card()
+            fun switch(text: String, name: String, start: Boolean) {
+                val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+                row.addView(label(text, 17f), LinearLayout.LayoutParams(0, -2, 1f))
+                row.addView(Toggle(this, prefs(this).getBoolean(name, start), dark) { on ->
+                    prefs(this).edit().putBoolean(name, on).apply()
+                    refreshChat()
+                }, LinearLayout.LayoutParams(dp(56), dp(26)))
+                switches.addView(row, LinearLayout.LayoutParams(-1, dp(52)))
+            }
+            switch("Ocultar notificaciones", "mute_" + key(to), false)
+            divider(switches)
+            switch("Mostrar en Se compartió contigo", "shared_" + key(to), true)
+
+            val red = Color.rgb(255, 59, 48)
+            if (group) item(card(), "Abandonar la conversación", red) {
+                confirmDelete("Abandonar la conversación") {
+                    prefs(this).edit().putBoolean("mute_" + key(to), true)
+                        .putLong("del_" + key(to), all.firstOrNull()?.date ?: System.currentTimeMillis()).apply()
+                    closeProfile(); chat = null; show()
+                }
+            } else {
+                val numbers = android.provider.BlockedNumberContract.BlockedNumbers.CONTENT_URI
+                var blocked = try { android.provider.BlockedNumberContract.isBlocked(this, to) } catch (e: Exception) { false }
+                lateinit var block: TextView
+                block = item(card(), if (blocked) "Desbloquear contacto" else "Bloquear contacto", red) {
+                    val change = {
+                        try {
+                            if (blocked) android.provider.BlockedNumberContract.unblock(this, to)
+                            else contentResolver.insert(numbers, ContentValues().apply { put("original_number", to) })
+                            blocked = !blocked
+                            block.text = if (blocked) "Desbloquear contacto" else "Bloquear contacto"
+                        } catch (e: Exception) { Toast.makeText(this, "No se pudo cambiar el bloqueo", Toast.LENGTH_SHORT).show() }
+                    }
+                    if (blocked) change() else iosAlert(this, dark, "¿Bloquear a ${who(to).name}?",
+                        label("No recibirás sus mensajes ni llamadas.", 14f, dim).apply { setPadding(dp(8), 0, dp(8), dp(4)) },
+                        listOf(Choice("Bloquear", Color.rgb(255, 69, 58)) { change() }, Choice("Cancelar")))
+                }
+            }
+            item(card(), "Activar la verificación de clave de contacto", blue) {
+                Toast.makeText(this, "No está disponible con SMS", Toast.LENGTH_SHORT).show()
+            }
+            box.addView(label("Los mensajes SMS y MMS no tienen encriptación de extremo a extremo.", 12f, dim).apply {
+                setPadding(dp(18), dp(10), dp(18), 0)
+            })
         }
 
         val view = ScrollView(this).apply {
@@ -2433,9 +2650,9 @@ class MainActivity : Activity() {
                 })
             }
             val tail = i == items.lastIndex || items[i + 1].at / 60000 != item.at / 60000
-            val emoji = item.text.length <= 8 && item.text.none { it.isLetterOrDigit() || it in ".,!?¡¿" }
-            val bubble = label(item.text, if (emoji) 56f else 17f, blue).apply {
-                background = Bubble(blue, true, tail && !emoji, resources.displayMetrics.density, true)
+            val emoji = jumbo(item.text)
+            val bubble = label(item.text, if (emoji) 48f else 17f, blue).apply {
+                if (!emoji) background = Bubble(blue, true, tail, resources.displayMetrics.density, true)
                 setPadding(dp(14), dp(8), dp(20), dp(8))
                 maxWidth = resources.displayMetrics.widthPixels * 3 / 4
                 setOnClickListener { menu() }
@@ -2863,7 +3080,7 @@ class MainActivity : Activity() {
             val link = Links.first(x.body)
             val text = caption(x.body, link, mine || who(m.address).name != m.address)
             val onlyLink = link != null && (text.isEmpty() || x.body.trim() == link)
-            if (x.image != null) {
+            if (x.image != null && !x.image.endsWith("#audio")) {
                 val video = x.image.endsWith("#video")
                 val image = PhotoView(this, mine, tail, video, soft).apply { setOnClickListener { enter() } }
                 chatBox.addView(image, LinearLayout.LayoutParams(dp(200), dp(160)).apply {
@@ -2877,9 +3094,11 @@ class MainActivity : Activity() {
                 }
             }
             val words = x.image == null || (x.body != PHOTO_TEXT && x.body != VIDEO_TEXT)
-            if (!onlyLink && words) chatBox.addView(withReaction(label(text, 16f, if (mine) Color.WHITE else fg).apply {
-                background = Bubble(if (mine) blue else incomingColor, mine, tail, resources.displayMetrics.density)
-                setPadding(dp(if (mine) 14 else 20), dp(8), dp(if (mine) 20 else 14), dp(8))
+            val big = x.image == null && jumbo(text)
+            if (!onlyLink && words) chatBox.addView(withReaction(label(text, if (big) 46f else 16f, if (mine) Color.WHITE else fg).apply {
+                if (!big) background = Bubble(if (mine) blue else incomingColor, mine, tail, resources.displayMetrics.density)
+                if (big) setPadding(dp(4), 0, dp(4), 0)
+                else setPadding(dp(if (mine) 14 else 20), dp(8), dp(if (mine) 20 else 14), dp(8))
                 maxWidth = resources.displayMetrics.widthPixels * 2 / 3; setOnClickListener { enter() }
             }, x, mine), LinearLayout.LayoutParams(-2, -2).apply {
                 gravity = if (mine) Gravity.END else Gravity.START; topMargin = dp(2); bottomMargin = dp(if (tail) 5 else 0)
@@ -3093,7 +3312,7 @@ class MainActivity : Activity() {
         val soon = "Aún no está disponible"
         option("camera", "Cámara", mms, if (behind == null && chat != null) ({ takePhoto() }) else null)
         option("photos", "Fotos", mms, if (behind == null && chat != null) ({ showGallery() }) else null)
-        option("audio", "Audio", mms)
+        option("audio", "Audio", mms, if (behind == null && chat != null) ({ openVoice?.invoke() }) else null)
         option("store", "Store", soon) { openStore() }
         option("images", "#imágenes", mms)
         option("checkin", "Check In", soon)
@@ -3452,7 +3671,7 @@ class MainActivity : Activity() {
             }
         }
 
-        val media = all.filter { it.image != null && (q.isEmpty() || it.body.contains(q, true) || who(it.address).name.contains(q, true)) }
+        val media = all.filter { it.image != null && !it.image.endsWith("#audio") && (q.isEmpty() || it.body.contains(q, true) || who(it.address).name.contains(q, true)) }
         if (media.isNotEmpty() && (section == "" || section == "Fotos")) {
             title("Fotos", media.size > 4)
             val grid = GridLayout(this).apply { columnCount = 2; setPadding(dp(11), 0, dp(11), 0) }
@@ -3640,7 +3859,7 @@ class MainActivity : Activity() {
             setPadding(dp(if (mine) 14 else 20), dp(9), dp(if (mine) 20 else 14), dp(9))
             isClickable = true
         }
-        val thumb = m.image?.let {
+        val thumb = m.image?.takeUnless { it.endsWith("#audio") }?.let {
             picture(applicationContext, it)
         }
         val content: View = if (thumb != null) LinearLayout(this).apply {
@@ -3850,6 +4069,26 @@ class MainActivity : Activity() {
         return wrap
     }
 
+    // De uno a tres emojis (sin texto) se muestran grandes y sin burbuja
+    private fun jumbo(t: CharSequence): Boolean {
+        val text = t.toString().filterNot { it.isWhitespace() }
+        if (text.isEmpty()) return false
+        val it = android.icu.text.BreakIterator.getCharacterInstance()
+        it.setText(text)
+        var start = it.first()
+        var end = it.next()
+        var count = 0
+        while (end != android.icu.text.BreakIterator.DONE) {
+            val one = text.substring(start, end)
+            val c = one.codePointAt(0)
+            val emoji = c in 0x1F000..0x1FAFF || c in 0x2600..0x27BF || c in 0x2B00..0x2BFF || c in 0x2300..0x23FF ||
+                c == 0x203C || c == 0x2049 || '\u20E3' in one || '\uFE0F' in one
+            if (!emoji || ++count > 3) return false
+            start = end; end = it.next()
+        }
+        return true
+    }
+
     private fun fillChat(box: LinearLayout, to: String) {
         val thread = android.provider.Telephony.Threads.getOrCreateThreadId(this, to).toString()
         val loaded = load("thread_id=?", arrayOf(thread)).asReversed()
@@ -3899,9 +4138,11 @@ class MainActivity : Activity() {
             val tail = next == null || next.date - m.date > hour || (next.type != Sms.MESSAGE_TYPE_INBOX) != mine
             // A remitentes desconocidos se les deja la dirección a la vista
             val text = caption(m.body, Links.first(m.body), mine || who(to).name != to)
-            val bubble = label(text, 17f, if (mine) Color.WHITE else fg).apply {
-                background = Bubble(if (mine) blue else soft, mine, tail, resources.displayMetrics.density)
-                setPadding(dp(if (mine) 14 else 20), dp(8), dp(if (mine) 20 else 14), dp(8))
+            val big = m.image == null && jumbo(text)
+            val bubble = label(text, if (big) 48f else 17f, if (mine) Color.WHITE else fg).apply {
+                if (!big) background = Bubble(if (mine) blue else soft, mine, tail, resources.displayMetrics.density)
+                if (big) setPadding(dp(4), 0, dp(4), 0)
+                else setPadding(dp(if (mine) 14 else 20), dp(8), dp(if (mine) 20 else 14), dp(8))
                 maxWidth = resources.displayMetrics.widthPixels * 3 / 4
             }
             val wrap = StaticLayout.Builder.obtain(text, 0, text.length, bubble.paint, bubble.maxWidth - dp(34)).build()
