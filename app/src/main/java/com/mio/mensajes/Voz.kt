@@ -253,7 +253,7 @@ class VoiceBar(context: Context, private val note: VoiceNote, private val dark: 
         }, LayoutParams(-2, px(30)).apply { rightMargin = px(10) })
         row.addView(Icon(context, "up", Color.WHITE).apply {
             background = GradientDrawable().apply { setColor(Color.rgb(10, 132, 255)); cornerRadius = 20 * d }
-            contentDescription = "Enviar audio"
+            contentDescription = "Adjuntar audio"
             setOnClickListener {
                 VoicePlayer.stop()
                 removeCallbacks(tick)

@@ -929,9 +929,60 @@ class MainActivity : Activity() {
         }.start()
     }
 
+    // Audio o Digital Touch adjunto: espera en la barra hasta tocar la flecha
+    private var clip: ByteArray? = null
+    private var clipType = ""
+    private var clipChat: String? = null
+
+    private fun attachClip(to: String, data: ByteArray, type: String) {
+        picks.clear(); sketch = null
+        VoicePlayer.stop()
+        clip = data; clipType = type; clipChat = to
+        attachSketch?.invoke()
+    }
+
+    private fun clipCell(data: ByteArray, remove: () -> Unit): View {
+        val audio = clipType.startsWith("audio/")
+        val file = java.io.File(cacheDir, if (audio) "clip.amr" else "clip.mp4").apply { writeBytes(data) }
+        val cell = FrameLayout(this)
+        if (audio) {
+            val uri = Uri.fromFile(file).toString()
+            val bubble = VoiceBubble(this, uri, true, false, blue, Color.WHITE)
+            bubble.setOnClickListener { VoicePlayer.toggle(this, uri); bubble.invalidate() }
+            cell.addView(bubble, FrameLayout.LayoutParams(dp(250), dp(56)).apply { rightMargin = dp(34) })
+        } else {
+            val image = ImageView(this).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                background = round(Color.BLACK).apply { cornerRadius = dp(20).toFloat() }; clipToOutline = true
+            }
+            try {
+                val reader = android.media.MediaMetadataRetriever()
+                reader.setDataSource(file.path)
+                image.setImageBitmap(reader.getFrameAtTime(0))
+                reader.release()
+            } catch (e: Exception) {}
+            // Tocar la miniatura reproduce el video antes de enviarlo
+            image.setOnClickListener {
+                val dialog = android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+                val video = android.widget.VideoView(this)
+                video.setVideoPath(file.path)
+                video.setOnCompletionListener { dialog.dismiss() }
+                val frame = FrameLayout(this)
+                frame.addView(video, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
+                frame.setOnClickListener { dialog.dismiss() }
+                dialog.setContentView(frame); dialog.show(); video.start()
+            }
+            cell.addView(image, FrameLayout.LayoutParams(dp(134), dp(170)))
+        }
+        cell.addView(label("✕", 16f, if (audio) fg else Color.WHITE).apply {
+            gravity = Gravity.CENTER; setOnClickListener { VoicePlayer.stop(); remove() }
+        }, FrameLayout.LayoutParams(dp(34), dp(34), Gravity.TOP or Gravity.END))
+        return cell
+    }
+
     // Deja la imagen en el cajón de texto; se envía al tocar la flecha
     private fun attachImage(image: Bitmap, photo: Boolean) {
-        picks.clear()
+        picks.clear(); clip = null
         sketch = image; sketchChat = chat; sketchPhoto = photo
         attachSketch?.invoke()
     }
@@ -1321,7 +1372,20 @@ class MainActivity : Activity() {
             val at = laterAt
             val drawn = sketch?.takeIf { sketchChat == to }
             val chosen = if (pickChat == to) picks.toList() else emptyList()
-            if (chosen.isNotEmpty()) {
+            val ready = clip?.takeIf { clipChat == to }
+            if (ready != null) {
+                if (at != null) Toast.makeText(this, "Los adjuntos no se pueden programar", Toast.LENGTH_SHORT).show()
+                else {
+                    val text = input.text.toString().trim()
+                    val words = if (focus == null) text else threadCaption(text.ifEmpty {
+                        if (clipType.startsWith("audio/")) AUDIO_TEXT else VIDEO_TEXT
+                    })
+                    VoicePlayer.stop()
+                    sendMms(this, to, ready, clipType, words)
+                    clip = null; attachSketch?.invoke()
+                    clearPreview(); input.setText(""); draft = ""; fill()
+                }
+            } else if (chosen.isNotEmpty()) {
                 if (at != null) Toast.makeText(this, "Las fotos no se pueden programar", Toast.LENGTH_SHORT).show()
                 else {
                     sendPicks(to, chosen, threadCaption(input.text.toString().trim()), linked)
@@ -1355,7 +1419,7 @@ class MainActivity : Activity() {
             }
         }
         fun toggle() {
-            val empty = input.text.isBlank() && linked == null && (sketch == null || sketchChat != to) && (picks.isEmpty() || pickChat != to)
+            val empty = input.text.isBlank() && linked == null && (sketch == null || sketchChat != to) && (picks.isEmpty() || pickChat != to) && (clip == null || clipChat != to)
             wave.visibility = if (empty) View.VISIBLE else View.GONE
             up.visibility = if (empty) View.GONE else View.VISIBLE
         }
@@ -1436,6 +1500,9 @@ class MainActivity : Activity() {
                 }, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.TOP or Gravity.END))
                 shots.addView(cell, LinearLayout.LayoutParams(-2, dp(if (!sketchPhoto && image.width == 320) 120 else 170)).apply { leftMargin = dp(4); rightMargin = dp(4) })
             }
+            val attached = clip?.takeIf { clipChat == to }
+            if (attached != null) shots.addView(clipCell(attached) { clip = null; showSketch() },
+                LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(4); rightMargin = dp(4) })
             chosen.forEach { item ->
                 val cell = FrameLayout(this)
                 cell.addView(ImageView(this).apply {
@@ -1450,7 +1517,7 @@ class MainActivity : Activity() {
                 shots.addView(cell, LinearLayout.LayoutParams(dp(150), dp(170)).apply { leftMargin = dp(4); rightMargin = dp(4) })
             }
             // Solo el enlace ocupa todo el ancho; acompañado es una tarjeta del carrusel
-            val alone = chosen.isEmpty() && image == null
+            val alone = chosen.isEmpty() && image == null && attached == null
             linkSlot.layoutParams = linkSlot.layoutParams.apply {
                 width = if (alone) resources.displayMetrics.widthPixels - dp(104) else dp(220)
             }
@@ -1458,7 +1525,7 @@ class MainActivity : Activity() {
             val total = shots.childCount + if (linked != null) 1 else 0
             if (total > count) strip.post { strip.smoothScrollTo(cards.width, 0) }
             count = total
-            val empty = input.text.isBlank() && linked == null && image == null && chosen.isEmpty()
+            val empty = input.text.isBlank() && linked == null && image == null && chosen.isEmpty() && attached == null
             wave.visibility = if (empty) View.VISIBLE else View.GONE
             up.visibility = if (empty) View.GONE else View.VISIBLE
         }
@@ -1551,12 +1618,11 @@ class MainActivity : Activity() {
             closePanel?.invoke(); panel.visibility = View.GONE
             getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(input.windowToken, 0)
             canvasPanel = TouchPanel(this, { closePanel?.invoke() }) { events ->
-                val words = threadCaption("")
                 closePanel?.invoke()
                 Thread {
                     try {
                         val video = touchVideo(this, events)
-                        runOnUiThread { sendMms(this, to, video, "video/mp4", words); fill() }
+                        runOnUiThread { attachClip(to, video, "video/mp4") }
                     } catch (e: Exception) {
                         runOnUiThread { Toast.makeText(this, "No se pudo crear el Digital Touch", Toast.LENGTH_LONG).show() }
                     }
@@ -1573,7 +1639,7 @@ class MainActivity : Activity() {
             if (pickChat != to) picks.clear()
             pickChat = to
             val view = GalleryPanel(this, picks, {
-                if (picks.isNotEmpty()) sketch = null
+                if (picks.isNotEmpty()) { sketch = null; clip = null }
                 showSketch()
             }, { closePanel?.invoke() })
             gallery = view
@@ -1594,7 +1660,7 @@ class MainActivity : Activity() {
             closePanel?.invoke(); closeLater()
             lateinit var voice: VoiceBar
             voice = VoiceBar(this, note, dark, { glass() }, { file ->
-                sendMms(this, to, file.readBytes(), "audio/amr", if (focus != null) threadCaption(AUDIO_TEXT) else ""); fill()
+                attachClip(to, file.readBytes(), "audio/amr")
             }, {
                 voiceNote = null
                 dock.removeView(voice); bar.visibility = View.VISIBLE
@@ -1799,10 +1865,11 @@ class MainActivity : Activity() {
                 audio.setOnLongClickListener { holder.performLongClick() }
             }
             addView(audio, LinearLayout.LayoutParams(minOf(dp(280), resources.displayMetrics.widthPixels * 3 / 4), dp(56)))
+            if (plainBody(m.body) != AUDIO_TEXT) addView(words, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(3) })
             return@apply
         }
         val video = uri.endsWith("#video")
-        val caption = m.body != PHOTO_TEXT && m.body != VIDEO_TEXT
+        val caption = plainBody(m.body) != PHOTO_TEXT && plainBody(m.body) != VIDEO_TEXT
         // La cola va en el último mensaje del grupo, salvo que debajo haya texto
         val tail = !caption && (words.background as? Bubble)?.tail == true
         val wide = resources.displayMetrics.widthPixels * 2 / 3
