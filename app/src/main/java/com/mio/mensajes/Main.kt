@@ -866,7 +866,7 @@ class MainActivity : Activity() {
     }
 
     // Cada foto o video se envía como un MMS; el comentario va con el primero
-    private fun sendPicks(to: String, items: List<String>, caption: String) {
+    private fun sendPicks(to: String, items: List<String>, caption: String, link: String? = null) {
         Thread {
             var text = caption
             var failed = 0
@@ -892,6 +892,8 @@ class MainActivity : Activity() {
             val left = text
             runOnUiThread {
                 if (left.isNotBlank()) { send(this, to, left); fill() }
+                // El enlace va en su propio mensaje para que llegue con su vista previa
+                if (link != null) { send(this, to, link); fill() }
                 if (failed > 0) Toast.makeText(this, "$failed sin enviar: el video es muy grande para MMS o no se pudo leer", Toast.LENGTH_LONG).show()
             }
         }.start()
@@ -1284,7 +1286,7 @@ class MainActivity : Activity() {
             if (chosen.isNotEmpty()) {
                 if (at != null) Toast.makeText(this, "Las fotos no se pueden programar", Toast.LENGTH_SHORT).show()
                 else {
-                    sendPicks(to, chosen, t)
+                    sendPicks(to, chosen, input.text.toString().trim(), linked)
                     picks.clear(); closePanel?.invoke(); attachSketch?.invoke()
                     clearPreview(); input.setText(""); draft = ""
                 }
@@ -1351,7 +1353,9 @@ class MainActivity : Activity() {
             }, LinearLayout.LayoutParams(dp(34), dp(34)))
             stack.addView(answer, LinearLayout.LayoutParams(-1, dp(36)))
         }
-        clearPreview = composerPreview(stack, input, linked) { linked = it; toggle() }
+        // Un solo carrusel: dibujo, fotos, videos y vista previa del enlace
+        val linkSlot = FrameLayout(this).apply { visibility = View.GONE }
+        clearPreview = composerPreview(stack, input, linked, linkSlot) { linked = it; toggle(); attachSketch?.invoke() }
         val line = FrameLayout(this)
         line.addView(input, FrameLayout.LayoutParams(-1, -2))
         line.addView(wave, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.END or Gravity.BOTTOM))
@@ -1359,46 +1363,59 @@ class MainActivity : Activity() {
             rightMargin = dp(6); bottomMargin = dp(6)
         })
         stack.addView(line)
-        val preview = FrameLayout(this).apply { setPadding(0, dp(8), 0, 0) }
-        stack.addView(preview, 0, LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        val shots = LinearLayout(this)
+        val cards = LinearLayout(this)
+        cards.addView(shots)
+        cards.addView(linkSlot, LinearLayout.LayoutParams(dp(220), dp(170)).apply { leftMargin = dp(4); rightMargin = dp(4) })
+        val strip = HorizontalScrollView(this).apply {
+            addView(cards); isHorizontalScrollBarEnabled = false
+            background = round(Color.TRANSPARENT).apply { cornerRadius = dp(20).toFloat() }; clipToOutline = true
+        }
+        stack.addView(strip, 0, LinearLayout.LayoutParams(-1, -2).apply {
+            leftMargin = dp(6); rightMargin = dp(6); topMargin = dp(8)
+        })
         val hint = input.hint
         var gallery: GalleryPanel? = null
+        var count = 0
         fun showSketch() {
-            preview.removeAllViews()
+            shots.removeAllViews()
             val chosen = if (pickChat == to) picks.toList() else emptyList()
             input.hint = if (chosen.isEmpty()) hint else "Añade un comentario o envía"
             val image = sketch?.takeIf { sketchChat == to }
-            preview.visibility = if (image == null) View.GONE else View.VISIBLE
             if (image != null) {
-                preview.addView(ImageView(this).apply {
-                    setImageBitmap(image); adjustViewBounds = true; maxHeight = dp(140); maxWidth = dp(200)
-                    background = round(Color.BLACK).apply { cornerRadius = dp(16).toFloat() }; clipToOutline = true
-                })
-                preview.addView(label("✕", 14f, Color.WHITE).apply {
-                    gravity = Gravity.CENTER; setShadowLayer(dp(3).toFloat(), 0f, 0f, Color.BLACK)
+                val cell = FrameLayout(this)
+                cell.addView(ImageView(this).apply {
+                    setImageBitmap(image); adjustViewBounds = true; maxWidth = dp(220)
+                    background = round(Color.BLACK).apply { cornerRadius = dp(20).toFloat() }; clipToOutline = true
+                }, FrameLayout.LayoutParams(-2, dp(170)))
+                cell.addView(label("✕", 16f, Color.WHITE).apply {
+                    gravity = Gravity.CENTER; setShadowLayer(dp(4).toFloat(), 0f, 0f, Color.BLACK)
                     setOnClickListener { sketch = null; showSketch() }
-                }, FrameLayout.LayoutParams(dp(28), dp(28), Gravity.TOP or Gravity.END))
+                }, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.TOP or Gravity.END))
+                shots.addView(cell, LinearLayout.LayoutParams(-2, dp(170)).apply { leftMargin = dp(4); rightMargin = dp(4) })
             }
-            if (chosen.isNotEmpty()) {
-                preview.visibility = View.VISIBLE
-                val row = LinearLayout(this)
-                chosen.forEach { item ->
-                    val cell = FrameLayout(this)
-                    cell.addView(ImageView(this).apply {
-                        scaleType = ImageView.ScaleType.CENTER_CROP
-                        background = round(Color.DKGRAY).apply { cornerRadius = dp(20).toFloat() }; clipToOutline = true
-                        thumbnail(this, item)
-                    }, FrameLayout.LayoutParams(-1, -1))
-                    cell.addView(label("✕", 16f, Color.WHITE).apply {
-                        gravity = Gravity.CENTER; setShadowLayer(dp(4).toFloat(), 0f, 0f, Color.BLACK)
-                        setOnClickListener { picks.remove(item); gallery?.refresh(); showSketch() }
-                    }, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.TOP or Gravity.END))
-                    row.addView(cell, LinearLayout.LayoutParams(dp(180), dp(170)).apply { leftMargin = dp(4); rightMargin = dp(4) })
-                }
-                val strip = HorizontalScrollView(this).apply { addView(row); isHorizontalScrollBarEnabled = false }
-                preview.addView(strip, FrameLayout.LayoutParams(-2, -2))
-                strip.post { strip.fullScroll(View.FOCUS_RIGHT) }
+            chosen.forEach { item ->
+                val cell = FrameLayout(this)
+                cell.addView(ImageView(this).apply {
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    background = round(Color.DKGRAY).apply { cornerRadius = dp(20).toFloat() }; clipToOutline = true
+                    thumbnail(this, item)
+                }, FrameLayout.LayoutParams(-1, -1))
+                cell.addView(label("✕", 16f, Color.WHITE).apply {
+                    gravity = Gravity.CENTER; setShadowLayer(dp(4).toFloat(), 0f, 0f, Color.BLACK)
+                    setOnClickListener { picks.remove(item); gallery?.refresh(); showSketch() }
+                }, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.TOP or Gravity.END))
+                shots.addView(cell, LinearLayout.LayoutParams(dp(150), dp(170)).apply { leftMargin = dp(4); rightMargin = dp(4) })
             }
+            // Solo el enlace ocupa todo el ancho; acompañado es una tarjeta del carrusel
+            val alone = chosen.isEmpty() && image == null
+            linkSlot.layoutParams = linkSlot.layoutParams.apply {
+                width = if (alone) resources.displayMetrics.widthPixels - dp(104) else dp(220)
+            }
+            strip.visibility = if (alone && linked == null) View.GONE else View.VISIBLE
+            val total = shots.childCount + if (linked != null) 1 else 0
+            if (total > count) strip.post { strip.smoothScrollTo(cards.width, 0) }
+            count = total
             val empty = input.text.isBlank() && linked == null && image == null && chosen.isEmpty()
             wave.visibility = if (empty) View.VISIBLE else View.GONE
             up.visibility = if (empty) View.GONE else View.VISIBLE
@@ -1566,7 +1583,7 @@ class MainActivity : Activity() {
             if (b - t != oldB - oldT) dock.post {
                 pad()
                 bottomFade.layoutParams = bottomFade.layoutParams.apply { height = dock.height }
-                scroll?.post { if (jump == 0L) scroll?.fullScroll(View.FOCUS_DOWN); input.requestFocus() }
+                scroll?.post { if (jump == 0L) scroll?.scrollTo(0, content.height); input.requestFocus() }
             }
         }
         scroll!!.setOnScrollChangeListener { _, _, y, _, oldY ->
@@ -2036,20 +2053,24 @@ class MainActivity : Activity() {
     }
 
     // El enlace se quita del texto y queda adjunto como vista previa, antes de enviar
-    private fun composerPreview(holder: LinearLayout, input: EditText, initial: String?, changed: (String?) -> Unit): () -> Unit {
+    private fun composerPreview(holder: LinearLayout, input: EditText, initial: String?, slot: FrameLayout? = null,
+                                changed: (String?) -> Unit): () -> Unit {
         var attached: String? = null
         var pasted = false
-        val box = FrameLayout(this).apply { visibility = View.GONE; setPadding(0, dp(8), 0, 0) }
-        holder.addView(box, 0, LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        val box = slot ?: FrameLayout(this).apply {
+            visibility = View.GONE; setPadding(0, dp(8), 0, 0)
+            holder.addView(this, 0, LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        }
         fun clear() {
             attached = null; box.removeAllViews(); box.visibility = View.GONE; changed(null)
         }
         fun attach(url: String) {
             attached = url; box.removeAllViews(); box.visibility = View.VISIBLE
-            box.addView(linkCard(url, true, false, true, resources.displayMetrics.widthPixels - dp(100)))
+            if (slot != null) box.addView(draftCard(url), FrameLayout.LayoutParams(-1, -1))
+            else box.addView(linkCard(url, true, false, true, resources.displayMetrics.widthPixels - dp(100)))
             box.addView(button("x", fg, Color.TRANSPARENT) {
                 clear()
-            }, FrameLayout.LayoutParams(dp(28), dp(28), Gravity.TOP or Gravity.END).apply { topMargin = dp(6); rightMargin = dp(12) })
+            }, FrameLayout.LayoutParams(dp(28), dp(28), Gravity.TOP or Gravity.END).apply { topMargin = dp(6); rightMargin = dp(if (slot != null) 6 else 12) })
             changed(url)
         }
         val extract = Runnable {
@@ -2075,6 +2096,28 @@ class MainActivity : Activity() {
         })
         if (initial != null) attach(initial) else { pasted = true; input.post(extract) }
         return { clear() }
+    }
+
+    // Vista previa compacta del enlace para el carrusel
+    private fun draftCard(url: String): View {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = round(if (dark) Color.rgb(58, 58, 61) else Color.rgb(233, 233, 235)).apply { cornerRadius = dp(20).toFloat() }
+            clipToOutline = true
+        }
+        val image = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        val host = Links.host(url)
+        val title = bold(host, 14f).apply {
+            isSingleLine = true; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(dp(12), dp(7), dp(12), 0)
+        }
+        card.addView(image, LinearLayout.LayoutParams(-1, 0, 1f))
+        card.addView(title)
+        card.addView(label(host, 12f, dim).apply {
+            isSingleLine = true; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(dp(12), 0, dp(12), dp(8))
+        })
+        card.setOnClickListener { open(Intent(Intent.ACTION_VIEW, Uri.parse(Links.full(url)))) }
+        Links.load(url) { title.text = it.title; it.image?.let { picture -> image.setImageBitmap(picture) } }
+        return card
     }
 
     private fun joined(text: String, link: String?) =
@@ -2447,10 +2490,21 @@ class MainActivity : Activity() {
             visibility = if (hidden > 0) View.VISIBLE else View.GONE
         }
         val talks = all.distinctBy { it.thread }.filter { (if (folder == 3) unknownSender(it) && folderOf(it).let { f -> f == 0 || f == 3 } else folderOf(it) == folder) && (!onlyUnread || it.thread in unread) }
-        val pinned = if (folder == 0) talks.filter { key(it.address) in pins } else emptyList()
+        val pinOrder = savedOrder("pinOrder")
+        val pinned = if (folder == 0) talks.filter { key(it.address) in pins }
+            .sortedBy { val i = pinOrder.indexOf(key(it.address)); if (i < 0) pinOrder.size else i } else emptyList()
+        // Orden manual de la lista: un mensaje nuevo (o un chat sin posición) vuelve a subir arriba
+        val talkOrder = savedOrder("talkOrder")
+        val orderedAt = prefs(this).getLong("talkOrderAt", 0L)
+        val rest = talks.filter { it !in pinned }.let { list ->
+            if (folder != 0) list
+            else list.sortedBy { if (it.date > orderedAt) -1 else talkOrder.indexOf(key(it.address)) }
+        }
+        val cells = ArrayList<View>()
+        val rows = ArrayList<View>()
 
         val width = resources.displayMetrics.widthPixels / 3
-        val grid = GridLayout(this).apply { columnCount = 3 }
+        val grid = GridLayout(this).apply { columnCount = 3; clipChildren = false; clipToPadding = false }
         pinned.forEach { m ->
             val cell = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(0, dp(6), 0, dp(10))
@@ -2480,15 +2534,20 @@ class MainActivity : Activity() {
             })
             cell.addView(name, LinearLayout.LayoutParams(-1, -2))
             cell.setOnClickListener { if (editing) { toggle(this, "pins", key(m.address)); show() } else openChat(m.address) }
-            cell.setOnLongClickListener { talkMenu(it, m); true }
+            if (!editing) cell.setOnLongClickListener { talkMenu(it, m); true }
+            cells.add(cell)
             grid.addView(cell, ViewGroup.LayoutParams(width, -2))
         }
         if (pinned.isNotEmpty()) box.addView(grid)
+        if (editing) {
+            box.clipChildren = false
+            dragSort(cells, true) { order -> saveOrder("pinOrder", order.map { key(pinned[it].address) }) }
+        }
 
-        talks.filter { it !in pinned }.forEach { m ->
+        rest.forEach { m ->
             val row = LinearLayout(this)
             row.setOnClickListener { if (editing) { pin(m); show() } else openChat(m.address) }
-            row.setOnLongClickListener { talkMenu(it, m); true }
+            if (!editing) row.setOnLongClickListener { talkMenu(it, m); true }
             val dot = View(this)
             if (m.thread in unread) dot.background = unreadDot().background
             row.addView(dot, LinearLayout.LayoutParams(dp(12), dp(12)).apply {
@@ -2523,11 +2582,103 @@ class MainActivity : Activity() {
                 row.addView(button("pushpin", Color.WHITE, Color.rgb(255, 204, 0)) { pin(m); show() },
                     LinearLayout.LayoutParams(dp(34), dp(34)).apply { gravity = Gravity.CENTER_VERTICAL; rightMargin = dp(16) })
             }
+            rows.add(row)
             box.addView(if (editing || folder == 2) row else swipe(row, m, m.thread in unread))
+        }
+        if (editing && !onlyUnread) dragSort(rows, false) { order ->
+            prefs(this).edit().putLong("talkOrderAt", System.currentTimeMillis()).apply()
+            saveOrder("talkOrder", order.map { key(rest[it].address) })
         }
         if (talks.isEmpty()) box.addView(label("No hay conversaciones", 16f, dim).apply {
             gravity = Gravity.CENTER; setPadding(0, dp(60), 0, 0)
         })
+    }
+
+    private fun savedOrder(name: String) = prefs(this).getString(name, "")!!.split("\n").filter { it.isNotEmpty() }
+
+    private fun saveOrder(name: String, keys: List<String>) {
+        prefs(this).edit().putString(name, (keys + savedOrder(name).filter { it !in keys }).joinToString("\n")).apply()
+    }
+
+    // Mantener presionado y arrastrar para cambiar de posición (cuadrícula de fijados o lista)
+    private fun dragSort(views: List<View>, grid: Boolean, done: (List<Int>) -> Unit) {
+        val scroller = scroll ?: return
+        val ease = android.view.animation.PathInterpolator(0.2f, 0.9f, 0.25f, 1f)
+        views.forEachIndexed { from, view ->
+            var dragging = false
+            var fingerX = 0f
+            var fingerY = 0f
+            var startX = 0f
+            var startY = 0f
+            var startScroll = 0
+            var to = from
+            var order = views.indices.toList()
+
+            // Posición que ocupa cada vista con un orden dado
+            fun spots(list: List<Int>): Map<Int, Pair<Float, Float>> {
+                if (grid) return list.mapIndexed { slot, i -> i to (views[slot].left.toFloat() to views[slot].top.toFloat()) }.toMap()
+                var y = views[0].top.toFloat()
+                return list.associateWith { i -> (views[i].left.toFloat() to y).also { y += views[i].height } }
+            }
+
+            fun follow() {
+                val dx = if (grid) fingerX - startX else 0f
+                val dy = fingerY - startY + scroller.scrollY - startScroll
+                view.translationX = dx; view.translationY = dy
+                val x = view.left + dx + view.width / 2f
+                val y = view.top + dy + view.height / 2f
+                val next = if (grid) views.indices.minByOrNull {
+                    Math.hypot((views[it].left + views[it].width / 2f - x).toDouble(), (views[it].top + views[it].height / 2f - y).toDouble())
+                }!! else views.indices.count { it != from && views[it].top + views[it].height / 2f < y }
+                if (next == to) return
+                to = next
+                order = views.indices.filter { it != from }.toMutableList().apply { add(to, from) }
+                view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                val place = spots(order)
+                views.forEachIndexed { i, other ->
+                    if (i != from) other.animate().translationX(place[i]!!.first - other.left)
+                        .translationY(place[i]!!.second - other.top).setDuration(220).setInterpolator(ease).start()
+                }
+            }
+            // Desplaza la pantalla cuando el dedo llega al borde
+            val edge = object : Runnable {
+                override fun run() {
+                    if (!dragging || !view.isAttachedToWindow) return
+                    val spot = IntArray(2)
+                    scroller.getLocationOnScreen(spot)
+                    val step = if (fingerY < spot[1] + dp(130)) -dp(6)
+                        else if (fingerY > spot[1] + scroller.height - dp(110)) dp(6) else 0
+                    if (step != 0 && scroller.canScrollVertically(step)) { scroller.scrollBy(0, step); follow() }
+                    view.postOnAnimation(this)
+                }
+            }
+            view.setOnLongClickListener {
+                dragging = true; to = from; order = views.indices.toList()
+                startX = fingerX; startY = fingerY; startScroll = scroller.scrollY
+                view.parent.requestDisallowInterceptTouchEvent(true)
+                view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                if (!grid) view.background = round(soft).apply { cornerRadius = dp(18).toFloat() }
+                view.translationZ = dp(8).toFloat()
+                view.animate().scaleX(1.05f).scaleY(1.05f).setDuration(160).setInterpolator(ease).start()
+                view.postOnAnimation(edge)
+                true
+            }
+            view.setOnTouchListener { _, e ->
+                fingerX = e.rawX; fingerY = e.rawY
+                if (!dragging) false else {
+                    if (e.actionMasked == MotionEvent.ACTION_MOVE) follow()
+                    else if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) {
+                        dragging = false
+                        view.isPressed = false
+                        val end = spots(order)[from]!!
+                        view.animate().translationX(end.first - view.left).translationY(end.second - view.top)
+                            .scaleX(1f).scaleY(1f).setDuration(220).setInterpolator(ease)
+                            .withEndAction { done(order); fill() }.start()
+                    }
+                    true
+                }
+            }
+        }
     }
 
     private fun unreadDot() = View(this).apply {

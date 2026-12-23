@@ -1,5 +1,8 @@
 package com.mio.mensajes
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.content.ContentUris
 import android.content.Context
 import android.graphics.*
@@ -11,6 +14,7 @@ import android.provider.MediaStore
 import android.util.LruCache
 import android.util.Size
 import android.view.*
+import android.view.animation.PathInterpolator
 import android.widget.*
 import java.util.concurrent.Executors
 
@@ -91,11 +95,28 @@ class GalleryPanel(c: Context, private val picks: MutableList<String>, private v
             background = GradientDrawable().apply { setColor(Color.argb(150, 160, 160, 168)); cornerRadius = px(3).toFloat() }
         }, FrameLayout.LayoutParams(px(58), px(5), Gravity.CENTER))
         var start = 0f
+        var from = 0
+        var lastY = 0f
+        var lastTime = 0L
+        var speed = 0f
         handle.setOnTouchListener { _, e ->
-            if (e.actionMasked == MotionEvent.ACTION_DOWN) start = e.rawY
-            if (e.actionMasked == MotionEvent.ACTION_UP) {
-                val dy = e.rawY - start
-                if (dy < -px(30)) resize(true) else if (dy > px(30)) { if (header.visibility == View.VISIBLE) resize(false) else close() }
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    anim?.cancel()
+                    start = e.rawY; from = height; lastY = e.rawY; lastTime = e.eventTime; speed = 0f
+                }
+                // El panel sigue al dedo
+                MotionEvent.ACTION_MOVE -> {
+                    setHeight((from + start - e.rawY).toInt().coerceIn(1, big))
+                    val time = e.eventTime - lastTime
+                    if (time > 0) { speed = (e.rawY - lastY) / time; lastY = e.rawY; lastTime = e.eventTime }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    // Al soltar, se proyecta el impulso y se acomoda en la posición más cercana
+                    val landing = height - speed * 180
+                    val target = if (landing > (small + big) / 2) big else if (landing > small * 0.6f) small else 0
+                    if (target == 0) glide(0) { close() } else glide(target)
+                }
             }
             true
         }
@@ -106,7 +127,7 @@ class GalleryPanel(c: Context, private val picks: MutableList<String>, private v
         header.addView(TextView(c).apply {
             text = "✓"; setTextColor(Color.WHITE); textSize = 22f; gravity = Gravity.CENTER
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.rgb(10, 132, 255)) }
-            setOnClickListener { resize(false) }
+            setOnClickListener { glide(small) }
         }, FrameLayout.LayoutParams(px(44), px(44), Gravity.END or Gravity.CENTER_VERTICAL).apply { rightMargin = px(14) })
         addView(header, LayoutParams(-1, px(54)))
         addView(GridView(c).apply {
@@ -125,12 +146,44 @@ class GalleryPanel(c: Context, private val picks: MutableList<String>, private v
 
     fun refresh() = adapter.notifyDataSetChanged()
 
-    private fun resize(open: Boolean) {
-        header.visibility = if (open) View.VISIBLE else View.GONE
-        layoutParams = layoutParams.apply { height = if (open) big else small }
+    private var anim: ValueAnimator? = null
+
+    private fun setHeight(h: Int) {
+        // El encabezado aparece de forma gradual entre el tamaño chico y el grande
+        val p = ((h - small).toFloat() / (big - small)).coerceIn(0f, 1f)
+        header.visibility = if (p > 0f) View.VISIBLE else View.GONE
+        header.alpha = p
+        header.layoutParams = header.layoutParams.apply { height = (px(54) * p).toInt() }
+        layoutParams = layoutParams.apply { height = maxOf(1, h) }
     }
 
-    fun startHeight() = small
+    private fun glide(target: Int, done: () -> Unit = {}) {
+        anim?.cancel()
+        anim = ValueAnimator.ofInt(layoutParams.height, target).apply {
+            duration = 340
+            interpolator = PathInterpolator(0.2f, 0.9f, 0.25f, 1f)
+            addUpdateListener { setHeight(it.animatedValue as Int) }
+            addListener(object : AnimatorListenerAdapter() {
+                private var cancelled = false
+                override fun onAnimationCancel(a: Animator) { cancelled = true }
+                override fun onAnimationEnd(a: Animator) { if (!cancelled && isAttachedToWindow) done() }
+            })
+            start()
+        }
+    }
+
+    // Entra deslizándose desde abajo
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        post { glide(small) }
+    }
+
+    override fun onDetachedFromWindow() {
+        anim?.cancel()
+        super.onDetachedFromWindow()
+    }
+
+    fun startHeight() = 1
 
     private fun load() {
         loader.execute {
