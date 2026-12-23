@@ -11,9 +11,9 @@ import android.widget.ImageView
 
 // Fotos enviadas juntas: tarjetas apiladas que se pasan deslizando
 class PhotoStack(context: Context, private val uris: List<String>, private val mine: Boolean, private val empty: Int,
-    private val open: (Int) -> Unit, private val hold: (Int) -> Unit) : View(context) {
+    private val open: (Int) -> Unit, private val hold: (Int) -> Unit, fraction: Float = 0.58f) : View(context) {
     private val d = resources.displayMetrics.density
-    private val cardW = resources.displayMetrics.widthPixels * 0.58f
+    private val cardW = resources.displayMetrics.widthPixels * fraction
     private val cardH = cardW * 1.33f
     private val bitmaps = arrayOfNulls<Bitmap>(uris.size)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)

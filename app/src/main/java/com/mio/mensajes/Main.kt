@@ -413,7 +413,7 @@ class Glass(context: Context, private val source: View, private val dark: Boolea
             r.translate((a[0] - b[0]).toFloat(), (a[1] - b[1]).toFloat())
             source.draw(r)
             node.endRecording()
-            val radius = if (fade != 0) 14 * d else if (clear) 4 * d else 8 * d
+            val radius = if (fade != 0) 18 * d else if (clear) 4 * d else 8 * d
             node.setRenderEffect(RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP))
             c.drawRenderNode(node)
         }
@@ -421,8 +421,8 @@ class Glass(context: Context, private val source: View, private val dark: Boolea
         paint.color = if (dark) Color.argb(if (blur) 160 else 240, 40, 40, 43)
             else Color.argb(if (blur) 175 else 240, 250, 250, 250)
         if (clear && blur) paint.color = if (dark) Color.argb(75, 92, 92, 98) else Color.argb(95, 255, 255, 255)
-        if (fade != 0) paint.color = Color.argb(if (blur) 90 else 200, if (dark) 0 else 255, if (dark) 0 else 255, if (dark) 0 else 255)
-        c.drawPaint(paint)
+        // Arriba y abajo solo desenfoque, sin velo blanco ni negro
+        if (fade == 0) c.drawPaint(paint)
         if (fade != 0) {
             val mask = Paint().apply {
                 shader = LinearGradient(0f, if (fade > 0) h * 0.3f else 26 * d, 0f, if (fade > 0) h else 0f,
@@ -1674,11 +1674,9 @@ class MainActivity : Activity() {
             pad()
         }
         if (colored) {
-            topFade.visibility = View.GONE; bottomFade.visibility = View.GONE
             screen.background = wallpaper(walls[wall]); content.setBackgroundColor(Color.TRANSPARENT)
         }
         if (focus != null) {
-            topFade.visibility = View.GONE; bottomFade.visibility = View.GONE
             scroll!!.isFillViewport = true
             if (shot != null) {
                 screen.background = android.graphics.drawable.BitmapDrawable(resources, shot)
@@ -3312,15 +3310,38 @@ class MainActivity : Activity() {
             chatBox.addView(caption(t).apply { setPadding(dp(8), dp(18), dp(8), dp(8)) })
         }
         val incomingColor = if (dark) Color.rgb(58, 58, 61) else soft
+        var grouped = 0
         msgs.forEachIndexed { i, x ->
+            if (grouped > 0) { grouped--; return@forEachIndexed }
             val mine = x.type != Sms.MESSAGE_TYPE_INBOX
-            val next = msgs.getOrNull(i + 1)
+            val group = mutableListOf(x)
+            if (stackable(x)) while (true) {
+                val other = msgs.getOrNull(i + group.size) ?: break
+                if (other.date - group.last().date > 2 * DateUtils.MINUTE_IN_MILLIS || other.type != x.type || !stackable(other)) break
+                group.add(other)
+            }
+            grouped = group.size - 1
+            val stacked = group.size > 1
+            val next = msgs.getOrNull(i + group.size)
             val tail = next == null || (next.type != Sms.MESSAGE_TYPE_INBOX) != mine
             val said = plainBody(x.body)
             val link = Links.first(said)
             val text = caption(said, link, mine || who(m.address).name != m.address)
             val onlyLink = link != null && (text.isEmpty() || said.trim() == link)
-            if (x.image != null && !x.image.endsWith("#audio")) {
+            if (stacked) {
+                val side = if (mine) Gravity.END else Gravity.START
+                chatBox.addView(bold("${group.size} fotos", 13f).apply { setTextColor(blue); setPadding(dp(8), dp(4), dp(8), dp(2)) },
+                    LinearLayout.LayoutParams(-2, -2).apply { gravity = side })
+                chatBox.addView(PhotoStack(this, group.map { it.image!! }, mine, soft, { enter() }, {}, 0.42f),
+                    LinearLayout.LayoutParams(-2, -2).apply { gravity = side })
+                group.filter { it.body != PHOTO_TEXT && it.body != VIDEO_TEXT }.forEach { one ->
+                    chatBox.addView(label(one.body, 16f, if (mine) Color.WHITE else fg).apply {
+                        background = Bubble(if (mine) blue else incomingColor, mine, true, resources.displayMetrics.density)
+                        setPadding(dp(if (mine) 14 else 20), dp(8), dp(if (mine) 20 else 14), dp(8))
+                        maxWidth = resources.displayMetrics.widthPixels * 2 / 3
+                    }, LinearLayout.LayoutParams(-2, -2).apply { gravity = side; topMargin = dp(2) })
+                }
+            } else if (x.image != null && !x.image.endsWith("#audio")) {
                 val video = x.image.endsWith("#video")
                 val image = PhotoView(this, mine, tail, video, soft).apply { setOnClickListener { enter() } }
                 chatBox.addView(image, LinearLayout.LayoutParams(dp(200), dp(160)).apply {
@@ -3335,7 +3356,7 @@ class MainActivity : Activity() {
             }
             val words = x.image == null || (x.body != PHOTO_TEXT && x.body != VIDEO_TEXT)
             val big = x.image == null && jumbo(text)
-            if (!onlyLink && words) chatBox.addView(withReaction(label(text, if (big) 46f else 16f, if (mine) Color.WHITE else fg).apply {
+            if (!stacked && !onlyLink && words) chatBox.addView(withReaction(label(text, if (big) 46f else 16f, if (mine) Color.WHITE else fg).apply {
                 if (!big) background = Bubble(if (mine) blue else incomingColor, mine, tail, resources.displayMetrics.density)
                 if (big) setPadding(dp(4), 0, dp(4), 0)
                 else setPadding(dp(if (mine) 14 else 20), dp(8), dp(if (mine) 20 else 14), dp(8))
@@ -3343,7 +3364,7 @@ class MainActivity : Activity() {
             }, x, mine), LinearLayout.LayoutParams(-2, -2).apply {
                 gravity = if (mine) Gravity.END else Gravity.START; topMargin = dp(2); bottomMargin = dp(if (tail) 5 else 0)
             })
-            if (link != null) {
+            if (!stacked && link != null) {
                 val auto = mine || who(m.address).name != m.address
                 val card = linkCard(link, mine, tail, auto)
                 if (auto) card.setOnClickListener { enter() }
@@ -3662,7 +3683,16 @@ class MainActivity : Activity() {
         var bar: PopupWindow? = null
         var page = 0
         var shown = false
+        var mode: android.view.ActionMode? = null
         fun hide() { bar?.dismiss(); bar = null }
+        // Al escribir, borrar, enviar o cambiar de campo la barra se quita
+        fun end() { shown = false; hide(); mode?.finish(); mode = null }
+        field.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: Editable?) { if (shown) field.post { end() } }
+        })
+        field.setOnFocusChangeListener { _, has -> if (!has) end() }
         fun draw() {
             hide()
             if (!shown || !field.isAttachedToWindow) return
@@ -3702,13 +3732,15 @@ class MainActivity : Activity() {
             bar = PopupWindow(wrap, wrap.measuredWidth, wrap.measuredHeight, false).apply {
                 inputMethodMode = PopupWindow.INPUT_METHOD_NOT_NEEDED
                 isClippingEnabled = false
+                // Un toque en cualquier otra parte la cierra
+                isOutsideTouchable = true
                 val x = ((field.rootView.width - wrap.measuredWidth) / 2).coerceAtLeast(0)
                 showAtLocation(field, Gravity.NO_GRAVITY, x, (spot[1] - wrap.measuredHeight - dp(2)).coerceAtLeast(dp(30)))
             }
         }
         val callback = object : android.view.ActionMode.Callback {
-            override fun onCreateActionMode(mode: android.view.ActionMode, menu: android.view.Menu): Boolean {
-                page = 0; shown = true; menu.clear()
+            override fun onCreateActionMode(m: android.view.ActionMode, menu: android.view.Menu): Boolean {
+                mode = m; page = 0; shown = true; menu.clear()
                 field.post { draw() }
                 return true
             }
