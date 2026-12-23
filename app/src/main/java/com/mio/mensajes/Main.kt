@@ -924,6 +924,7 @@ class MainActivity : Activity() {
     private var openDrawing: (() -> Unit)? = null
     private var openTouch: (() -> Unit)? = null
     private var attachSketch: (() -> Unit)? = null
+    private var animateDock = false // se acaba de adjuntar algo: el cajón sube con animación
     private var sketch: Bitmap? = null
     private var sketchChat: String? = null
     private var sketchPhoto = false
@@ -1784,7 +1785,8 @@ class MainActivity : Activity() {
             strip.visibility = if (alone && linked == null) View.GONE else View.VISIBLE
             val total = shots.childCount + if (linked != null) 1 else 0
             if (total > count) {
-                if (shots.childCount > 0) pop(shots.getChildAt(shots.childCount - 1))
+                animateDock = true
+                slideUp(if (shots.childCount > 0) shots.getChildAt(shots.childCount - 1) else linkSlot)
                 strip.post { strip.smoothScrollTo(cards.width, 0) }
             }
             count = total
@@ -1884,16 +1886,28 @@ class MainActivity : Activity() {
         openTouch = {
             closePanel?.invoke(); panel.visibility = View.GONE
             getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(input.windowToken, 0)
+            var busy = false
             canvasPanel = TouchPanel(this, { closePanel?.invoke() }) { events ->
-                closePanel?.invoke()
-                Thread {
-                    try {
-                        val video = touchVideo(this, events)
-                        runOnUiThread { attachClip(to, video, "video/mp4") }
-                    } catch (e: Exception) {
-                        runOnUiThread { Toast.makeText(this, "No se pudo crear el Digital Touch", Toast.LENGTH_LONG).show() }
-                    }
-                }.start()
+                if (!busy) {
+                    busy = true
+                    val panelNow = canvasPanel
+                    panelNow?.animate()?.alpha(0.5f)?.setDuration(150)?.start()
+                    Thread {
+                        try {
+                            val video = touchVideo(this, events)
+                            runOnUiThread {
+                                // Se cierra y se adjunta en el mismo instante: un solo movimiento
+                                if (panelNow != null && canvasPanel === panelNow) closePanel?.invoke()
+                                attachClip(to, video, "video/mp4")
+                            }
+                        } catch (e: Exception) {
+                            runOnUiThread {
+                                busy = false; panelNow?.alpha = 1f
+                                Toast.makeText(this, "No se pudo crear el Digital Touch", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }.start()
+                }
             }.also {
                 slideUp(it)
                 dock.addView(it, LinearLayout.LayoutParams(-1, dp(300)).apply {
@@ -2006,11 +2020,30 @@ class MainActivity : Activity() {
         var typing = false
         fun pad() { content.setPadding(0, top + dp(116), 0, dock.height + dp(4)) }
         dock.addOnLayoutChangeListener { _, _, t, _, b, _, oldT, _, oldB ->
+            // El cajón parte de donde estaba y se desliza a su nuevo alto, sin saltos
+            val moved = if (animateDock && oldB > oldT) (b - t) - (oldB - oldT) else 0
+            if (b - t != oldB - oldT) {
+                animateDock = false
+                if (moved != 0) {
+                    dock.translationY = moved.toFloat()
+                    dock.animate().translationY(0f).setDuration(280).setInterpolator(soft3).setUpdateListener { redraw() }.start()
+                }
+            }
             if (b - t != oldB - oldT) dock.post {
                 val keep = gapNow()
                 pad()
                 bottomFade.layoutParams = bottomFade.layoutParams.apply { height = dock.height }
                 if (jump == 0L && holder == null) hold(keep)
+                // Los mensajes se mueven junto con el cajón
+                val messages = list
+                if (moved != 0 && messages != null) messages.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+                    override fun onPreDraw(): Boolean {
+                        messages.viewTreeObserver.removeOnPreDrawListener(this)
+                        messages.translationY = moved.toFloat()
+                        messages.animate().translationY(0f).setDuration(280).setInterpolator(soft3).start()
+                        return true
+                    }
+                })
                 scroll?.post { input.requestFocus() }
             }
         }
@@ -4873,6 +4906,25 @@ class MainActivity : Activity() {
         return true
     }
 
+    // Desplaza el chat con suavidad hasta un mensaje y lo resalta con un pequeño latido
+    private fun glideTo(target: View) {
+        val pane = scroll ?: return
+        var y = 0
+        var view: View? = target
+        while (view != null && view !== list) { y += view.top; view = view.parent as? View }
+        val end = (y - dp(160)).coerceIn(0, maxOf(0, pane.getChildAt(0).height - pane.height))
+        android.animation.ObjectAnimator.ofInt(pane, "scrollY", pane.scrollY, end).apply {
+            duration = 450; interpolator = android.view.animation.DecelerateInterpolator(1.6f)
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    target.animate().scaleX(1.07f).scaleY(1.07f).setDuration(140)
+                        .withEndAction { target.animate().scaleX(1f).scaleY(1f).setDuration(180).start() }.start()
+                }
+            })
+            start()
+        }
+    }
+
     private fun fillChat(box: LinearLayout, to: String) {
         val thread = android.provider.Telephony.Threads.getOrCreateThreadId(this, to).toString()
         val loaded = load("thread_id=?", arrayOf(thread)).asReversed()
@@ -4912,9 +4964,15 @@ class MainActivity : Activity() {
         // A qué mensaje responde cada respuesta y cuántas tiene cada original
         val parents = parentsOf(loaded)
         val replies = parents.entries.groupBy({ it.value.date }, { it.key })
+        val places = HashMap<Long, View>() // dónde quedó dibujado cada mensaje
+        fun goTo(date: Long) {
+            val view = places[date]
+            if (view != null) glideTo(view)
+            else { jump = date; fill() } // es anterior a lo cargado
+        }
         fun talkOf(original: Msg) = listOf(original) + loaded.filter { parents[it.date]?.date == original.date }
         fun counter(original: Msg, count: Int) = label(if (count == 1) "1 respuesta" else "$count respuestas", 12f, blue).apply {
-            typeface = Typeface.DEFAULT_BOLD; setPadding(dp(8), dp(3), dp(8), dp(3))
+            typeface = Typeface.DEFAULT_BOLD; setPadding(dp(8), dp(6), dp(8), dp(6))
             setOnClickListener { showThread(talkOf(original)) }
         }
         var grouped = 0
@@ -4971,11 +5029,9 @@ class MainActivity : Activity() {
                 if (marks == null) card.setOnLongClickListener { actions(m); true }
             }
             if (group.any { it.date == jump }) scroll?.postDelayed({
-                var y = 0
-                var view: View? = shown
-                while (view != null && view !== list) { y += view.top; view = view.parent as? View }
-                scroll?.scrollTo(0, y - dp(160)); jump = 0L
+                glideTo(shown); jump = 0L
             }, 300)
+            group.forEach { places[it.date] = shown }
             val side = if (mine) Gravity.END else Gravity.START
             val reacted = group.firstOrNull { prefs(this).contains("react_${it.date}") || prefs(this).contains("sticker_${it.date}") } ?: m
             val placed = withReaction(shown, reacted, mine)
@@ -4991,13 +5047,13 @@ class MainActivity : Activity() {
                 val quoted = original?.let { Links.first(plainBody(it.body)) }
                 val ghost: View = if (quoted != null) linkCard(quoted, !theirs, false,
                     !theirs || who(to).name != to, dp(240)).apply {
-                    alpha = 0.6f; setOnClickListener { showThread(talkOf(original!!)) }
+                    alpha = 0.6f; setOnClickListener { goTo(original!!.date) }
                 } else label(answer!!.first, 13f, dim).apply {
                     maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
                     maxWidth = resources.displayMetrics.widthPixels * 2 / 3
                     setPadding(dp(13), dp(6), dp(13), dp(6))
                     background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setStroke(dp(1), dim) }
-                    if (original != null) setOnClickListener { showThread(talkOf(original)) }
+                    if (original != null) setOnClickListener { goTo(original.date) }
                 }
                 target.addView(ghost, LinearLayout.LayoutParams(-2, -2).apply {
                     gravity = if (theirs) Gravity.START else Gravity.END
