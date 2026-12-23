@@ -815,6 +815,8 @@ class Toggle(context: Context, private var on: Boolean, private val dark: Boolea
     }
 }
 
+private var crashWatched = false
+
 class MainActivity : Activity() {
     private var chat: String? = null
     private var draft = ""
@@ -922,6 +924,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
+        watchCrashes()
         requestWindowFeature(Window.FEATURE_NO_TITLE)
         window.statusBarColor = Color.TRANSPARENT; window.navigationBarColor = Color.TRANSPARENT
         if (Build.VERSION.SDK_INT >= 30) {
@@ -950,6 +953,30 @@ class MainActivity : Activity() {
         val said = d?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull() ?: return
         field?.let { it.append(if (it.text.isEmpty()) said else " $said") }
     }
+    // Guarda el error si la app se cierra y lo muestra al volver a abrir
+    private fun watchCrashes() {
+        val file = java.io.File(filesDir, "error.txt")
+        if (!crashWatched) {
+            crashWatched = true
+            val system = Thread.getDefaultUncaughtExceptionHandler()
+            Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+                try { file.writeText("Android ${Build.VERSION.SDK_INT}\n${error.stackTraceToString().take(6000)}") } catch (_: Exception) {}
+                system?.uncaughtException(thread, error)
+            }
+        }
+        if (file.exists()) window.decorView.postDelayed({
+            if (isFinishing || !file.exists()) return@postDelayed
+            val report = file.readText()
+            file.delete()
+            val text = label(report.take(1500), 12f, dim)
+            iosAlert(this, dark, "La app se cerró", ScrollView(this).apply {
+                addView(text); layoutParams = LinearLayout.LayoutParams(-1, dp(220))
+            }, listOf(Choice("Copiar error", blue) {
+                getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("error", report))
+            }, Choice("Cerrar")))
+        }, 600)
+    }
+
     private fun ask() = requestPermissions(arrayOf("android.permission.READ_SMS", "android.permission.SEND_SMS",
         "android.permission.RECEIVE_SMS", "android.permission.READ_CONTACTS", "android.permission.POST_NOTIFICATIONS"), 2)
     override fun onRequestPermissionsResult(r: Int, p: Array<out String>, g: IntArray) {
@@ -2688,15 +2715,15 @@ class MainActivity : Activity() {
             if (x.image != null) {
                 val video = x.image.endsWith("#video")
                 val image = PhotoView(this, mine, tail, video, soft).apply { setOnClickListener { enter() } }
+                chatBox.addView(image, LinearLayout.LayoutParams(dp(200), dp(160)).apply {
+                    gravity = if (mine) Gravity.END else Gravity.START; topMargin = dp(2); bottomMargin = dp(if (tail) 5 else 0)
+                })
                 showPicture(image, x.image) { bitmap ->
                     image.sticker = bitmap.width == 320 && !video
                     val w = if (image.sticker) dp(120) else dp(200)
                     val h = (w.toFloat() * bitmap.height / bitmap.width).toInt().coerceIn(dp(90), dp(260))
                     image.layoutParams = image.layoutParams.apply { width = w; height = h }
                 }
-                chatBox.addView(image, LinearLayout.LayoutParams(dp(200), dp(160)).apply {
-                    gravity = if (mine) Gravity.END else Gravity.START; topMargin = dp(2); bottomMargin = dp(if (tail) 5 else 0)
-                })
             }
             val words = x.image == null || (x.body != PHOTO_TEXT && x.body != VIDEO_TEXT)
             if (!onlyLink && words) chatBox.addView(withReaction(label(text, 16f, if (mine) Color.WHITE else fg).apply {

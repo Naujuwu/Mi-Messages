@@ -59,7 +59,7 @@ fun picture(c: Context, uri: String): Bitmap? = cache.get(uri) ?: try {
 // Primer cuadro de un video
 private fun frame(c: Context, uri: Uri): Bitmap? {
     val reader = android.media.MediaMetadataRetriever()
-    return try { reader.setDataSource(c, uri); reader.frameAtTime } finally { reader.release() }
+    return try { reader.setDataSource(c, uri); reader.getScaledFrameAtTime(-1, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 720, 720) } finally { reader.release() }
 }
 
 // Tamaño máximo de MMS que informa la operadora (300 KB si no lo dice)
