@@ -1,5 +1,6 @@
 package com.mio.mensajes
 
+import android.view.ViewConfiguration
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -183,8 +184,9 @@ class StickerPanel(
         clipToOutline = true
         val handle = View(c).apply { background = c.shape(Color.argb(110, 142, 142, 147), 3) }
         val top = FrameLayout(c).apply { setOnClickListener { close() } }
+        stretchable(this, top, resources.displayMetrics.heightPixels * 7 / 10, close)
         top.addView(handle, FrameLayout.LayoutParams(c.px(38), c.px(5), Gravity.CENTER))
-        addView(top, LayoutParams(-1, c.px(18)))
+        addView(top, LayoutParams(-1, c.px(24)))
         arrangeTabs()
         editButton.background = c.shape(Color.argb(40, 142, 142, 147), 14)
         editButton.gravity = Gravity.CENTER
@@ -220,6 +222,60 @@ class StickerPanel(
         for (i in 0 until 4) tabs.getChildAt(i).background =
             if (tabs.getChildAt(i).tag == n) c.shape(Color.argb(60, 142, 142, 147), 14) else null
         grid.adapter = adapter
+    }
+}
+
+// Arrastrar el asa estira el panel, como el de fotos; hacia abajo se cierra
+fun stretchable(target: View, handle: View, big: Int, close: () -> Unit) {
+    val slop = ViewConfiguration.get(target.context).scaledTouchSlop
+    var small = 0
+    var start = 0f
+    var from = 0
+    var lastY = 0f
+    var lastTime = 0L
+    var speed = 0f
+    var moved = false
+    var anim: android.animation.ValueAnimator? = null
+    fun size(h: Int) { target.layoutParams = target.layoutParams.apply { height = maxOf(1, h) } }
+    fun glide(to: Int, done: () -> Unit = {}) {
+        anim = android.animation.ValueAnimator.ofInt(target.height, to).apply {
+            duration = 220
+            interpolator = android.view.animation.DecelerateInterpolator()
+            addUpdateListener { size(it.animatedValue as Int) }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                var cancelled = false
+                override fun onAnimationCancel(a: android.animation.Animator) { cancelled = true }
+                override fun onAnimationEnd(a: android.animation.Animator) { if (!cancelled) done() }
+            })
+            start()
+        }
+    }
+    handle.setOnTouchListener { v, e ->
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                anim?.cancel()
+                if (small == 0) small = target.height
+                start = e.rawY; from = target.height; lastY = e.rawY; lastTime = e.eventTime; speed = 0f; moved = false
+                v.parent.requestDisallowInterceptTouchEvent(true)
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (Math.abs(e.rawY - start) > slop) moved = true
+                if (moved) size((from + start - e.rawY).toInt().coerceAtMost(maxOf(big, small)))
+                val time = e.eventTime - lastTime
+                if (time > 0) { speed = (e.rawY - lastY) / time; lastY = e.rawY; lastTime = e.eventTime }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (!moved) { if (e.actionMasked == MotionEvent.ACTION_UP) v.performClick() }
+                else {
+                    val top = maxOf(big, small)
+                    val landing = target.height - speed * 180
+                    if (landing > (small + top) / 2) glide(top)
+                    else if (landing > small * 0.6f) glide(small)
+                    else glide(1) { close(); if (!target.isShown) size(small) }
+                }
+            }
+        }
+        true
     }
 }
 

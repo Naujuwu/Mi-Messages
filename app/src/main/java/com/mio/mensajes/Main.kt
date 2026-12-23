@@ -342,6 +342,12 @@ class Icon(context: Context, private val kind: String, var color: Int) : View(co
             }
             "search" -> { p.strokeWidth = 3.2f; c.drawCircle(19f, 19f, 8.5f, p); c.drawLine(25.5f, 25.5f, 32f, 32f, p) }
             "x" -> { c.drawLine(15f, 15f, 29f, 29f, p); c.drawLine(29f, 15f, 15f, 29f, p) }
+            "grid" -> {
+                p.style = Paint.Style.FILL
+                for (x in 0..1) for (y in 0..1)
+                    c.drawRoundRect(6f + x * 18f, 6f + y * 18f, 20f + x * 18f, 20f + y * 18f, 4f, 4f, p)
+                p.style = Paint.Style.STROKE
+            }
             "chev" -> { p.strokeWidth = 3.4f; c.drawPath(Path().apply { moveTo(19f, 12f); lineTo(27.5f, 22f); lineTo(19f, 32f) }, p) }
             "chevron" -> {
                 p.strokeWidth = 3.8f; p.alpha = 190
@@ -970,6 +976,13 @@ class MainActivity : Activity() {
         else ask()
     }
     override fun onActivityResult(r: Int, c: Int, d: Intent?) {
+        if (r == 60) {
+            val reply = threadReply; threadReply = null
+            val uri = d?.data
+            if (c == RESULT_OK && reply != null && uri != null)
+                sendPicks(reply.first, listOf(uri.toString()), if (reply.second.endsWith("\n")) reply.second + "📷" else reply.second)
+            return
+        }
         if (r in 50..52) { if (c == RESULT_OK) received(r, d); return }
         if (r != 3) { ask(); return }
         val said = d?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull() ?: return
@@ -2636,28 +2649,65 @@ class MainActivity : Activity() {
     }
 
     // Texto sin la dirección cuando ya se muestra la vista previa (solo al principio o al final)
-    private fun startReply(m: Msg) {
-        replying = m.address to quoteOf(m.body)
-        show()
-        field?.let { f -> f.postDelayed({
-            f.requestFocus()
-            getSystemService(android.view.inputmethod.InputMethodManager::class.java).showSoftInput(f, 0)
-        }, 150) }
+    // Responder abre el hilo del mensaje
+    private fun startReply(m: Msg) = showThread(threadOf(m), true)
+
+    // Mensaje original seguido de todas sus respuestas
+    private fun threadOf(m: Msg): List<Msg> {
+        val all = load("thread_id=?", arrayOf(m.thread.toString())).asReversed()
+        val latest = HashMap<String, Msg>()
+        val parents = HashMap<Long, Msg>()
+        all.forEach { x ->
+            answerParts(x.body)?.let { (quote, _) -> latest[quote]?.let { parents[x.date] = it } }
+            latest[quoteOf(x.body)] = x
+        }
+        fun rootOf(x: Msg): Msg {
+            var r = x
+            while (true) r = parents[r.date]?.takeIf { it.date < r.date } ?: return r
+        }
+        val root = rootOf(all.firstOrNull { it.date == m.date } ?: m)
+        return listOf(root) + all.filter { it.date != root.date && rootOf(it).date == root.date }
     }
 
-    // Todo el hilo sobre el chat desenfocado
-    private fun showThread(messages: List<Msg>) {
+    private var threadReply: Pair<String, String>? = null
+
+    // Hilo como en iOS: chat desenfocado, contacto arriba y caja de respuesta abajo
+    private fun showThread(messages: List<Msg>, keyboard: Boolean = false, typed: String = "") {
+        val to = chat ?: return
+        val first = messages.firstOrNull() ?: return
+        val again = sheet != null
         closeProfile()
         val root = findViewById<FrameLayout>(android.R.id.content)
-        getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(root.windowToken, 0)
+        val ime = getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+        ime.hideSoftInputFromWindow(root.windowToken, 0)
         if (Build.VERSION.SDK_INT >= 31)
-            root.getChildAt(0)?.setRenderEffect(RenderEffect.createBlurEffect(dp(18).toFloat(), dp(18).toFloat(), Shader.TileMode.CLAMP))
+            root.getChildAt(0)?.setRenderEffect(RenderEffect.createBlurEffect(dp(34).toFloat(), dp(34).toFloat(), Shader.TileMode.CLAMP))
+        fun close() { ime.hideSoftInputFromWindow(root.windowToken, 0); closeProfile() }
+        val glassColor = if (dark) Color.argb(235, 34, 34, 36) else Color.argb(240, 240, 240, 244)
+        fun circleButton(kind: String, action: () -> Unit) = button(kind, fg, glassColor, action)
+
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.BOTTOM
-            setPadding(dp(10), dp(60), dp(10), dp(16)); setOnClickListener { closeProfile() }
+            setPadding(dp(10), dp(12), dp(10), dp(8)); setOnClickListener { close() }
         }
+        var last = 0L
         messages.forEach { m ->
             val mine = m.type != Sms.MESSAGE_TYPE_INBOX
+            if (m.date - last > DateUtils.HOUR_IN_MILLIS) column.addView(label("", 13f, dim).apply {
+                text = stamp(m.date); gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(4))
+            })
+            last = m.date
+            val side = if (mine) Gravity.END else Gravity.START
+            val image = m.image
+            if (image != null && !image.endsWith("#audio")) {
+                val photo = PhotoView(this, mine, false, image.endsWith("#video"), soft)
+                photo.setOnClickListener { view(image) }
+                showPicture(photo, image) {}
+                column.addView(photo, LinearLayout.LayoutParams(resources.displayMetrics.widthPixels / 2, dp(200)).apply {
+                    gravity = side; topMargin = dp(8)
+                })
+                if (m.body == PHOTO_TEXT || m.body == VIDEO_TEXT) return@forEach
+            }
             val text = plainBody(m.body)
             val big = m.image == null && jumbo(text)
             column.addView(label(text, if (big) 48f else 17f, if (mine) Color.WHITE else fg).apply {
@@ -2665,21 +2715,155 @@ class MainActivity : Activity() {
                 if (!big) background = skin(mine, true)
                 if (big) setPadding(dp(4), 0, dp(4), 0)
                 else setPadding(dp(if (mine) 14 else 20), dp(8), dp(if (mine) 20 else 14), dp(8))
-            }, LinearLayout.LayoutParams(-2, -2).apply { gravity = if (mine) Gravity.END else Gravity.START; topMargin = dp(8) })
+            }, LinearLayout.LayoutParams(-2, -2).apply { gravity = side; topMargin = dp(8) })
         }
-        column.addView(bold("Responder", 16f).apply {
-            setTextColor(Color.WHITE); gravity = Gravity.CENTER; background = round(blue)
-            setOnClickListener { closeProfile(); startReply(messages[0]) }
-        }, LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(20) })
-        val view = ScrollView(this).apply {
-            isFillViewport = true; isVerticalScrollBarEnabled = false; isClickable = true
-            addView(column); setBackgroundColor(if (dark) Color.argb(150, 0, 0, 0) else Color.argb(170, 255, 255, 255))
+        val scroller = ScrollView(this).apply {
+            isFillViewport = true; isVerticalScrollBarEnabled = false; addView(column)
         }
-        root.addView(view)
-        insets(view) { t, b -> view.setPadding(0, t, 0, b) }
-        sheet = view
-        view.post { view.fullScroll(View.FOCUS_DOWN) }
-        view.alpha = 0f; view.animate().alpha(1f).setDuration(180).start()
+
+        val top = FrameLayout(this)
+        top.addView(circleButton("back") { close() }.apply { background = null },
+            FrameLayout.LayoutParams(dp(44), dp(44), Gravity.START).apply { leftMargin = dp(12); topMargin = dp(8) })
+        top.addView(circleButton("x") { close() },
+            FrameLayout.LayoutParams(dp(44), dp(44), Gravity.END).apply { rightMargin = dp(16); topMargin = dp(4) })
+        top.addView(bold("${chatTitle(to)}  ›", 14f).apply {
+            isSingleLine = true; maxWidth = dp(220); ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
+            setPadding(dp(14), dp(6), dp(14), dp(6)); background = round(glassColor)
+        }, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(56) })
+        top.addView(avatar(to, 60).apply { elevation = dp(4).toFloat() },
+            FrameLayout.LayoutParams(dp(60), dp(60), Gravity.CENTER_HORIZONTAL))
+
+        val input = EditText(this).apply {
+            iosEdit(this)
+            hint = "Responder"; setText(typed); setSelection(typed.length)
+            textSize = 17f; setTextColor(fg); setHintTextColor(dim); background = null
+            minHeight = dp(44); maxLines = 5; setPadding(dp(18), dp(9), dp(52), dp(9))
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        }
+        val up = button("up", Color.WHITE, blue) {}
+        up.setOnClickListener {
+            val t = input.text.toString().trim()
+            if (t.isEmpty()) return@setOnClickListener
+            send(this, to, "↪ “${quoteOf(first.body)}”\n$t")
+            input.setText("")
+            // Se vuelve a dibujar el hilo solo si cambió algo y sigue abierto
+            var shown = messages
+            fun reload() {
+                if (sheet?.tag != first.date || !input.isAttachedToWindow) return
+                val now = threadOf(first)
+                if (now != shown) { shown = now; showThread(now, true, input.text.toString()) }
+            }
+            refreshMessages(this) { fill(); reload() }
+            up.postDelayed({ reload() }, 700)
+            up.postDelayed({ reload() }, 2500)
+        }
+        up.visibility = if (typed.isBlank()) View.GONE else View.VISIBLE
+        input.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                up.visibility = if (s.isNullOrBlank()) View.GONE else View.VISIBLE
+            }
+        })
+        input.tag = "reply"
+        val pill = FrameLayout(this).apply { background = round(glassColor) }
+        pill.addView(input, FrameLayout.LayoutParams(-1, -2))
+        pill.addView(up, FrameLayout.LayoutParams(dp(42), dp(32), Gravity.END or Gravity.BOTTOM).apply {
+            rightMargin = dp(6); bottomMargin = dp(6)
+        })
+        val bar = LinearLayout(this).apply { gravity = Gravity.BOTTOM; setPadding(dp(16), dp(6), dp(16), dp(10)) }
+        bar.addView(circleButton("plus") {
+            threadReply = to to "↪ “${quoteOf(first.body)}”\n${input.text.toString().trim()}"
+            close(); pickImage(60)
+        }, LinearLayout.LayoutParams(dp(40), dp(40)).apply { rightMargin = dp(12); bottomMargin = dp(2) })
+        bar.addView(pill, LinearLayout.LayoutParams(0, -2, 1f))
+
+        val screen = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; isClickable = true; tag = first.date
+            setBackgroundColor(if (dark) Color.argb(205, 0, 0, 0) else Color.argb(205, 255, 255, 255))
+        }
+        screen.addView(top, LinearLayout.LayoutParams(-1, dp(96)))
+        screen.addView(scroller, LinearLayout.LayoutParams(-1, 0, 1f))
+        screen.addView(bar, LinearLayout.LayoutParams(-1, -2))
+        root.addView(screen)
+        insets(screen) { t, b ->
+            screen.setPadding(0, t, 0, b)
+            scroller.post { scroller.fullScroll(View.FOCUS_DOWN) }
+        }
+        sheet = screen
+        scroller.post { scroller.fullScroll(View.FOCUS_DOWN) }
+        if (keyboard) input.postDelayed({ input.requestFocus(); ime.showSoftInput(input, 0) }, 150)
+        if (!again) { screen.alpha = 0f; screen.animate().alpha(1f).setDuration(200).start() }
+    }
+
+    private val stickerSizes = HashMap<String, Boolean>()
+
+    // Solo las fotos y videos normales entran en el carrusel
+    private fun stackable(m: Msg): Boolean {
+        val uri = m.image ?: return false
+        if (uri.endsWith("#audio") || answerParts(m.body) != null) return false
+        if (m.type != Sms.MESSAGE_TYPE_INBOX && m.type != Sms.MESSAGE_TYPE_SENT) return false
+        return uri.endsWith("#video") || !stickerSizes.getOrPut(uri) {
+            try {
+                val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                contentResolver.openInputStream(Uri.parse(uri))!!.use { BitmapFactory.decodeStream(it, null, o) }
+                o.outWidth == 320
+            } catch (e: Exception) { false }
+        }
+    }
+
+    private fun photoStack(group: List<Msg>): View = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        val mine = group[0].type != Sms.MESSAGE_TYPE_INBOX
+        val side = if (mine) Gravity.END else Gravity.START
+        val uris = group.map { it.image!! }
+        val videos = uris.count { it.endsWith("#video") }
+        val name = when (videos) { 0 -> "fotos"; uris.size -> "videos"; else -> "elementos" }
+        val title = LinearLayout(this@MainActivity).apply {
+            gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8), dp(4), dp(8), dp(4))
+            setOnClickListener { photoGrid(uris) }
+        }
+        title.addView(Icon(this@MainActivity, "grid", blue), LinearLayout.LayoutParams(dp(20), dp(20)))
+        title.addView(bold("${uris.size} $name", 14f).apply { setTextColor(blue); setPadding(dp(5), 0, 0, 0) })
+        addView(title, LinearLayout.LayoutParams(-2, -2).apply { gravity = side })
+        addView(PhotoStack(this@MainActivity, uris, mine, soft, { view(uris[it]) }, { actions(group[it]) }),
+            LinearLayout.LayoutParams(-2, -2).apply { gravity = side })
+        group.filter { it.body != PHOTO_TEXT && it.body != VIDEO_TEXT && it.body.isNotBlank() }.forEach { m ->
+            addView(label(m.body, 17f, if (mine) Color.WHITE else fg).apply {
+                maxWidth = resources.displayMetrics.widthPixels * 3 / 4
+                background = skin(mine, true)
+                setPadding(dp(if (mine) 14 else 20), dp(8), dp(if (mine) 20 else 14), dp(8))
+                setOnLongClickListener { actions(m); true }
+            }, LinearLayout.LayoutParams(-2, -2).apply { gravity = side; topMargin = dp(3) })
+        }
+    }
+
+    // Todas las fotos del grupo en cuadrícula
+    private fun photoGrid(uris: List<String>) {
+        val dialog = android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setBackgroundColor(bg); setPadding(dp(6), dp(12), dp(6), dp(12))
+        }
+        column.addView(bold("‹  Atrás", 17f).apply {
+            setTextColor(blue); setPadding(dp(10), dp(8), dp(10), dp(14)); setOnClickListener { dialog.dismiss() }
+        })
+        val cell = (resources.displayMetrics.widthPixels - dp(24)) / 2
+        uris.chunked(2).forEach { pair ->
+            val row = LinearLayout(this)
+            pair.forEach { uri ->
+                val image = ImageView(this).apply {
+                    scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(soft)
+                    setOnClickListener { view(uri) }
+                    if (Build.VERSION.SDK_INT >= 29) setOnLongClickListener { saveMedia(uri); true }
+                }
+                showPicture(image, uri) {}
+                row.addView(image, LinearLayout.LayoutParams(cell, cell * 4 / 3).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) })
+            }
+            column.addView(row)
+        }
+        dialog.setContentView(ScrollView(this).apply { setBackgroundColor(bg); fitsSystemWindows = true; addView(column) })
+        dialog.show()
     }
 
     private fun caption(body: String, url: String?, hide: Boolean): String {
@@ -3631,6 +3815,12 @@ class MainActivity : Activity() {
                 attachImage(Bitmap.createScaledBitmap(image, 720, 720 * image.height / image.width, true), false)
             }
         }
+        // Asa para estirar el lienzo
+        val handle = FrameLayout(this)
+        handle.addView(View(this).apply { background = round(Color.argb(110, 142, 142, 147)) },
+            FrameLayout.LayoutParams(dp(38), dp(5), Gravity.CENTER))
+        stretchable(pad, handle, resources.displayMetrics.heightPixels * 55 / 100) { closePanel?.invoke() }
+        panel.addView(handle, LinearLayout.LayoutParams(-1, dp(22)))
         panel.addView(tools)
         panel.addView(pad, LinearLayout.LayoutParams(-1, minOf(dp(240), resources.displayMetrics.heightPixels / 3)))
         val colors = LinearLayout(this).apply { gravity = Gravity.CENTER }
@@ -3814,10 +4004,10 @@ class MainActivity : Activity() {
         )
     }
 
-    private fun emojiPanel(navBottom: Int, pick: (String) -> Unit): View {
+    private fun emojiPanel(navBottom: Int, close: () -> Unit, pick: (String) -> Unit): View {
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; isClickable = true
-            setPadding(dp(8), dp(12), dp(8), navBottom + dp(6))
+            setPadding(dp(8), 0, dp(8), navBottom + dp(6))
             background = GradientDrawable().apply {
                 setColor(if (dark) Color.rgb(36, 36, 38) else Color.rgb(222, 223, 227))
                 val r = dp(30).toFloat(); cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
@@ -3852,6 +4042,11 @@ class MainActivity : Activity() {
             tabs.addView(label(g.first, 18f, dim).apply { gravity = Gravity.CENTER; setOnClickListener { select(i) } },
                 LinearLayout.LayoutParams(0, dp(36), 1f))
         }
+        val handle = FrameLayout(this)
+        handle.addView(View(this).apply { background = round(Color.argb(110, 142, 142, 147)) },
+            FrameLayout.LayoutParams(dp(38), dp(5), Gravity.CENTER))
+        stretchable(panel, handle, resources.displayMetrics.heightPixels * 8 / 10, close)
+        panel.addView(handle, LinearLayout.LayoutParams(-1, dp(26)))
         panel.addView(title)
         panel.addView(grid, LinearLayout.LayoutParams(-1, 0, 1f))
         panel.addView(tabs)
@@ -4035,7 +4230,7 @@ class MainActivity : Activity() {
         fun back() {
             picking = false
             val old = panel; panel = null
-            old?.animate()?.translationY(panelH.toFloat())?.setDuration(220)?.withEndAction { shade.removeView(old) }?.start()
+            old?.animate()?.translationY(old.height.toFloat())?.setDuration(220)?.withEndAction { shade.removeView(old) }?.start()
             cross.visibility = View.GONE
             strip.visibility = View.VISIBLE; card.visibility = View.VISIBLE
             strip.animate().alpha(1f).setDuration(180).start()
@@ -4046,7 +4241,7 @@ class MainActivity : Activity() {
         fun openEmojis() {
             if (picking) return
             picking = true
-            val view = emojiPanel(navBottom) { value ->
+            val view = emojiPanel(navBottom, { back() }) { value ->
                 react(m, value)
                 thought.emoji = value
                 val recent = (listOf(value) + emojiGroups()[0].second.filter { it != value }).take(30)
@@ -4114,7 +4309,7 @@ class MainActivity : Activity() {
             refreshChat()
         }
         removeButton.setOnClickListener { set(null) }
-        val view = emojiPanel(navBottom) { set(it) }
+        val view = emojiPanel(navBottom, { closeProfile() }) { set(it) }
         (view as LinearLayout).addView(removeButton, 0, LinearLayout.LayoutParams(-1, -2))
         shade.addView(view, FrameLayout.LayoutParams(-1, dp(340) + navBottom, Gravity.BOTTOM))
         root.addView(shade)
@@ -4215,17 +4410,29 @@ class MainActivity : Activity() {
             typeface = Typeface.DEFAULT_BOLD; setPadding(dp(8), dp(3), dp(8), dp(3))
             setOnClickListener { showThread(talkOf(original)) }
         }
+        var grouped = 0
         msgs.forEachIndexed { i, m ->
+            // Las siguientes del grupo ya se dibujaron con la primera
+            if (grouped > 0) { grouped--; return@forEachIndexed }
+            val group = mutableListOf(m)
+            if (picked == null && stackable(m)) while (true) {
+                val x = msgs.getOrNull(i + group.size) ?: break
+                if (x.date - group.last().date > 2 * DateUtils.MINUTE_IN_MILLIS || x.type != m.type || !stackable(x)) break
+                group.add(x)
+            }
+            grouped = group.size - 1
+            val stacked = group.size > 1
             if (rising && first < 0 && m.date > riseAfter) first = box.childCount
             val mine = m.type != Sms.MESSAGE_TYPE_INBOX
             val prev = msgs.getOrNull(i - 1)
-            val next = msgs.getOrNull(i + 1)
+            val next = msgs.getOrNull(i + group.size)
+            val end = group.last()
             if (prev == null || m.date - prev.date > hour)
                 box.addView(label("", 13f).apply {
                     text = stamp(m.date)
                     gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(6))
                 })
-            val tail = next == null || next.date - m.date > hour || (next.type != Sms.MESSAGE_TYPE_INBOX) != mine
+            val tail = next == null || next.date - end.date > hour || (next.type != Sms.MESSAGE_TYPE_INBOX) != mine
             // A remitentes desconocidos se les deja la dirección a la vista
             val answer = answerParts(m.body)
             val body = answer?.second ?: m.body
@@ -4248,22 +4455,23 @@ class MainActivity : Activity() {
                 bubble.setOnClickListener { expanded.add(m.date); bubble.text = text }
             }
             val marks = picked
-            val url = Links.first(body)
+            val url = if (stacked) null else Links.first(body)
             val card = url?.let { linkCard(it, mine, tail, mine || who(to).name != to) }
             val onlyLink = card != null && (text.isEmpty() || body.trim() == url)
-            val shown: View = if (onlyLink) card!! else if (m.image != null) photoBubble(m, bubble) else bubble
+            val shown: View = if (stacked) photoStack(group) else if (onlyLink) card!! else if (m.image != null) photoBubble(m, bubble) else bubble
             if (card != null && !onlyLink) bubble.background = skin(mine, false)
             if (card != null) {
                 if (marks == null) card.setOnLongClickListener { actions(m); true }
             }
-            if (m.date == jump) scroll?.postDelayed({
+            if (group.any { it.date == jump }) scroll?.postDelayed({
                 var y = 0
                 var view: View? = shown
                 while (view != null && view !== list) { y += view.top; view = view.parent as? View }
                 scroll?.scrollTo(0, y - dp(160)); jump = 0L
             }, 300)
             val side = if (mine) Gravity.END else Gravity.START
-            val placed = withReaction(shown, m, mine)
+            val reacted = group.firstOrNull { prefs(this).contains("react_${it.date}") || prefs(this).contains("sticker_${it.date}") } ?: m
+            val placed = withReaction(shown, reacted, mine)
             val spacing = if (tail) 6 else 0
             // Respuesta: cita del original, línea del hilo y luego el mensaje
             val original = parents[m.date]
@@ -4292,7 +4500,7 @@ class MainActivity : Activity() {
             }
             val indent = dp(if (threaded && !mine) 40 else 10)
             if (marks == null) {
-                shown.setOnLongClickListener { actions(m); true }
+                if (!stacked) shown.setOnLongClickListener { actions(m); true }
                 val item = if (m.type != Sms.MESSAGE_TYPE_FAILED) placed else LinearLayout(this).apply {
                     gravity = Gravity.BOTTOM
                     addView(placed, LinearLayout.LayoutParams(-2, -2))
@@ -4329,8 +4537,9 @@ class MainActivity : Activity() {
             if (card != null && !onlyLink) target.addView(card, LinearLayout.LayoutParams(-2, -2).apply {
                 gravity = side; leftMargin = indent; rightMargin = dp(10); bottomMargin = dp(spacing)
             })
-            val answers = replies[m.date]?.size ?: 0
-            if (answers > 0 && marks == null) box.addView(counter(m, answers), LinearLayout.LayoutParams(-2, -2).apply {
+            val parent = group.firstOrNull { replies[it.date] != null } ?: m
+            val answers = replies[parent.date]?.size ?: 0
+            if (answers > 0 && marks == null) box.addView(counter(parent, answers), LinearLayout.LayoutParams(-2, -2).apply {
                 gravity = side; leftMargin = dp(10); rightMargin = dp(16)
             })
             val status = when {
