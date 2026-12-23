@@ -2613,19 +2613,29 @@ class MainActivity : Activity() {
         }
 
         val view = ScrollView(this).apply {
-            addView(box); isClickable = true; isVerticalScrollBarEnabled = false
+            addView(box); isClickable = true; isVerticalScrollBarEnabled = false; clipToPadding = false
             setBackgroundColor(if (dark) Color.argb(160, 0, 0, 0) else Color.argb(185, 255, 255, 255))
+        }
+        val page = FrameLayout(this).apply { addView(view) }
+        val veil = Glass(this, page, dark, 1).apply {
+            blurredChat()?.let { backdrop = android.graphics.drawable.BitmapDrawable(resources, it) }
+        }
+        val holder = FrameLayout(this).apply { addView(page); addView(veil, FrameLayout.LayoutParams(-1, 0, Gravity.TOP)) }
+        view.setOnScrollChangeListener { _, _, _, _, _ -> veil.invalidate() }
+        fun fit(t: Int, b: Int) {
+            view.setPadding(0, t, 0, b)
+            veil.layoutParams = veil.layoutParams.apply { height = t + dp(18) }
         }
         root.rootWindowInsets?.let {
             if (Build.VERSION.SDK_INT >= 30) {
                 val r = it.getInsets(WindowInsets.Type.systemBars())
-                view.setPadding(0, r.top, 0, r.bottom)
+                fit(r.top, r.bottom)
             }
         }
-        root.addView(view)
-        insets(view) { t, b -> view.setPadding(0, t, 0, b) }
-        slideUp(view)
-        sheet = view
+        root.addView(holder)
+        insets(holder) { t, b -> fit(t, b) }
+        slideUp(holder)
+        sheet = holder
     }
 
     override fun onDestroy() { intro?.close(); popup?.dismiss(); super.onDestroy() }
@@ -2665,7 +2675,7 @@ class MainActivity : Activity() {
 
     private fun linkCard(url: String, mine: Boolean, tail: Boolean, auto: Boolean,
                          max: Int = (resources.displayMetrics.widthPixels * 0.76f).toInt()): FrameLayout {
-        Links.music(url)?.let { return musicCard(url, it, mine, tail, auto, minOf(max, dp(290))) }
+        Links.music(url)?.let { return musicCard(url, it, mine, tail, auto, minOf(max, dp(250))) }
         val width = minOf(max, dp(310))
         val plain = if (dark) Color.rgb(44, 44, 47) else Color.rgb(233, 233, 235)
         val density = resources.displayMetrics.density
@@ -2738,13 +2748,13 @@ class MainActivity : Activity() {
         val density = resources.displayMetrics.density
         val plain = if (dark) Color.rgb(44, 44, 47) else Color.rgb(233, 233, 235)
         val card = FrameLayout(this).apply { background = Bubble(plain, mine, tail, density) }
-        val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(10), dp(8), dp(10), dp(8)) }
+        val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(12), dp(12), dp(10), dp(12)) }
         val cover = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             background = round(Color.argb(60, 128, 128, 128)).apply { cornerRadius = dp(8).toFloat() }
             clipToOutline = true
         }
-        row.addView(cover, LinearLayout.LayoutParams(dp(52), dp(52)))
+        row.addView(cover, LinearLayout.LayoutParams(dp(64), dp(64)))
         // Un margen a los lados evita que las letras se corten en el borde
         fun line(view: TextView) = view.apply {
             isSingleLine = true; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(dp(2), 0, dp(2), 0)
