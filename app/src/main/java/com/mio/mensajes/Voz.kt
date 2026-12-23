@@ -295,12 +295,8 @@ class VoiceBubble(context: Context, private val uri: String, private val mine: B
         p.color = ink; p.alpha = 255
         c.drawCircle(cx, mid, 17 * d, p)
         p.color = if (mine) color else (color or -0x1000000)
-        if (VoicePlayer.playing && VoicePlayer.current == uri) {
-            c.drawRoundRect(cx - 6 * d, mid - 7 * d, cx - 2 * d, mid + 7 * d, d, d, p)
-            c.drawRoundRect(cx + 2 * d, mid - 7 * d, cx + 6 * d, mid + 7 * d, d, d, p)
-        } else c.drawPath(Path().apply {
-            moveTo(cx - 5 * d, mid - 8 * d); lineTo(cx + 9 * d, mid); lineTo(cx - 5 * d, mid + 8 * d); close()
-        }, p)
+        val playing = VoicePlayer.playing && VoicePlayer.current == uri
+        Glifos.draw(context, c, if (playing) "pause" else "play", if (playing) cx else cx + 1.5f * d, mid, 15 * d, p.color)
 
         val time = "%02d:%02d".format(ms / 60000, ms / 1000 % 60)
         p.textSize = 14 * resources.displayMetrics.scaledDensity

@@ -213,6 +213,7 @@ class Icon(context: Context, private val kind: String, var color: Int) : View(co
         val u = if (kind == "up") height / 37f else width / 44f
         if (kind == "up") c.translate((width - 44 * u) / 2, (height - 44 * u) / 2)
         c.scale(u, u)
+        if (Glifos.draw(context, c, kind, 22f, 22f, 25f, color)) return
         p.color = color; p.strokeWidth = if (kind == "up") 3.2f else 2.4f
         when (kind) {
             "clock" -> {
@@ -2783,7 +2784,7 @@ class MainActivity : Activity() {
                 c.scale(u, u)
                 p.color = accent; c.drawCircle(22f, 22f, 22f, p)
                 p.color = Color.WHITE
-                c.drawPath(Path().apply { moveTo(17f, 13f); lineTo(32f, 22f); lineTo(17f, 31f); close() }, p)
+                Glifos.draw(context, c, "play", 23.5f, 22f, 19f, Color.WHITE)
             }
         }, LinearLayout.LayoutParams(dp(34), dp(34)))
         card.addView(row, FrameLayout.LayoutParams(width, -2).apply {
@@ -3945,7 +3946,7 @@ class MainActivity : Activity() {
             val unread = load("thread_id=?", arrayOf("${m.thread}")).any { !it.read }
             val incoming = msgs.lastOrNull { it.type == Sms.MESSAGE_TYPE_INBOX }
             val muted = prefs(this).getBoolean("mute_$k", false)
-            item("pin", if (k in marked(this, "pins")) "Dejar de fijar" else "Fijar", fg) { pin(m); show() }
+            item(if (k in marked(this, "pins")) "pinoff" else "pin", if (k in marked(this, "pins")) "Dejar de fijar" else "Fijar", fg) { pin(m); show() }
             if (unread || incoming != null) item("unread", if (unread) "Marcar como leído" else "Marcar como no leído", fg) {
                 if (unread) markRead("${m.thread}", m.address) else markUnread(incoming!!, incoming.date)
                 show()
