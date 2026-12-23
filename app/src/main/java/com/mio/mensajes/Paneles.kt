@@ -195,9 +195,8 @@ class StickerPanel(
         // Mantener presionado un sticker propio lo borra
         grid.setOnItemLongClickListener { _, _, i, _ ->
             val value = items[i]
-            if (value.startsWith("/")) android.app.AlertDialog.Builder(c).setTitle("¿Borrar este sticker?")
-                .setNegativeButton("Cancelar", null)
-                .setPositiveButton("Borrar") { _, _ -> File(value).delete(); select(1) }.show()
+            if (value.startsWith("/")) iosAlert(c, dark, "¿Borrar este sticker?", null, listOf(
+                Choice("Borrar", Color.rgb(255, 69, 58)) { File(value).delete(); select(1) }, Choice("Cancelar")))
             value.startsWith("/")
         }
     }
@@ -297,4 +296,37 @@ class TabIcon(c: Context, private val kind: Int, private val color: Int) : View(
             }
         }
     }
+}
+
+class Choice(val text: String, val color: Int? = null, val run: () -> Unit = {})
+
+// Cuadro centrado estilo iOS, en lugar de los diálogos de Android
+fun iosAlert(c: Context, dark: Boolean, title: String, body: View?, choices: List<Choice>) {
+    val d = c.resources.displayMetrics.density
+    fun px(v: Int) = (v * d).toInt()
+    fun shape(color: Int, radius: Int) = GradientDrawable().apply { setColor(color); cornerRadius = radius * d }
+    val fg = if (dark) Color.WHITE else Color.BLACK
+    val dialog = android.app.Dialog(c)
+    dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+    val card = LinearLayout(c).apply {
+        orientation = LinearLayout.VERTICAL; setPadding(px(16), px(18), px(16), px(16))
+        background = shape(if (dark) Color.rgb(36, 36, 38) else Color.rgb(247, 247, 249), 34)
+    }
+    card.addView(TextView(c).apply {
+        text = title; textSize = 17f; setTextColor(fg); typeface = Typeface.DEFAULT_BOLD
+        setPadding(px(8), 0, px(8), px(6))
+    })
+    if (body != null) card.addView(body, LinearLayout.LayoutParams(-1, -2))
+    choices.forEach { choice ->
+        card.addView(TextView(c).apply {
+            text = choice.text; textSize = 17f; setTextColor(choice.color ?: fg)
+            typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+            background = shape(if (dark) Color.rgb(61, 61, 63) else Color.rgb(230, 230, 234), 24)
+            setOnClickListener { dialog.dismiss(); choice.run() }
+        }, LinearLayout.LayoutParams(-1, px(48)).apply { topMargin = px(8) })
+    }
+    dialog.setContentView(card)
+    dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+    dialog.show()
+    dialog.window?.setLayout(minOf(px(300), c.resources.displayMetrics.widthPixels - px(48)), -2)
 }
