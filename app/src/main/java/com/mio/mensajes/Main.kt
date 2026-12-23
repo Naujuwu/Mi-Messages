@@ -116,7 +116,7 @@ data class Msg(val thread: Long, val address: String, val body: String, val date
 data class Who(val name: String, val photo: String?)
 
 class Bubble(private val color: Int, private val mine: Boolean, val tail: Boolean, private val d: Float,
-    private val dashed: Boolean = false) : Drawable() {
+    private val dashed: Boolean = false, private val rim: Boolean = false) : Drawable() {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = this@Bubble.color }
     override fun draw(c: Canvas) {
         val w = bounds.width().toFloat(); val h = bounds.height().toFloat(); val t = 6 * d
@@ -134,6 +134,21 @@ class Bubble(private val color: Int, private val mine: Boolean, val tail: Boolea
             paint.style = Paint.Style.FILL; paint.color = color; paint.alpha = 22; c.drawPath(path, paint)
             paint.style = Paint.Style.STROKE; paint.strokeWidth = 1.3f * d; paint.alpha = 210
             paint.pathEffect = DashPathEffect(floatArrayOf(5 * d, 4 * d), 0f)
+            c.drawPath(path, paint)
+            c.restore(); return
+        }
+        if (rim) {
+            val path = Path().apply { addRoundRect(d / 2, d / 2, w - t, h - d / 2, r, r, Path.Direction.CW) }
+            if (tail) path.op(Path().apply {
+                moveTo(w - t, h - 16 * d)
+                quadTo(w - t, h - 4 * d, w - d, h - d / 2)
+                quadTo(w - 10 * d, h, w - 18 * d, h - 5 * d)
+                close()
+            }, Path.Op.UNION)
+            paint.style = Paint.Style.FILL; paint.shader = null; paint.color = color; c.drawPath(path, paint)
+            paint.style = Paint.Style.STROKE; paint.strokeWidth = d; paint.color = Color.WHITE
+            paint.shader = LinearGradient(0f, 0f, w, h, intArrayOf(Color.argb(110, 255, 255, 255),
+                Color.argb(30, 255, 255, 255), Color.argb(90, 255, 255, 255)), null, Shader.TileMode.CLAMP)
             c.drawPath(path, paint)
             c.restore(); return
         }
@@ -359,6 +374,7 @@ class Icon(context: Context, private val kind: String, var color: Int) : View(co
 
 class Glass(context: Context, private val source: View, private val dark: Boolean, private val fade: Int,
     private val corner: Int = 24) : FrameLayout(context) {
+    var backdrop: Drawable? = null // fondo del chat que debe verse a través del cristal
     private val d = resources.displayMetrics.density
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val node = if (Build.VERSION.SDK_INT >= 31) RenderNode("glass") else null
@@ -384,6 +400,7 @@ class Glass(context: Context, private val source: View, private val dark: Boolea
             node.setPosition(0, 0, width, height)
             val r = node.beginRecording()
             r.drawColor(if (dark) Color.BLACK else Color.WHITE)
+            backdrop?.let { it.setBounds(-b[0], -b[1], rootView.width - b[0], rootView.height - b[1]); it.draw(r) }
             r.translate((a[0] - b[0]).toFloat(), (a[1] - b[1]).toFloat())
             source.draw(r)
             node.endRecording()
@@ -1251,7 +1268,12 @@ class MainActivity : Activity() {
         val screen = FrameLayout(this).apply { setBackgroundColor(bg) }
         screen.addView(scroll, FrameLayout.LayoutParams(-1, -1))
         scroll!!.clipToPadding = false
-        fun glass(fade: Int = 0) = Glass(this, content, dark, fade).also { glasses.add(it) }
+        val wall = prefs(this).getInt("wall_" + key(to), 0)
+        val colored = wall in 1 until walls.size
+        fun glass(fade: Int = 0) = Glass(this, content, dark, fade).also {
+            if (colored) it.backdrop = wallpaper(walls[wall])
+            glasses.add(it)
+        }
         val topFade = glass(1)
         val bottomFade = glass(-1)
         screen.addView(topFade, FrameLayout.LayoutParams(-1, dp(90), Gravity.TOP))
@@ -1450,7 +1472,10 @@ class MainActivity : Activity() {
         dock.addView(bar, LinearLayout.LayoutParams(-1, -2))
 
         // Ruedas de fecha y hora
-        val panel = Glass(this, content, dark, 0, 32).also { glasses.add(it); it.visibility = View.GONE }
+        val panel = Glass(this, content, dark, 0, 32).also {
+            if (colored) it.backdrop = wallpaper(walls[wall])
+            glasses.add(it); it.visibility = View.GONE
+        }
         panel.addView(View(this).apply {
             background = round(if (dark) Color.argb(40, 255, 255, 255) else Color.argb(18, 0, 0, 0))
         }, FrameLayout.LayoutParams(-1, dp(36), Gravity.CENTER_VERTICAL).apply { leftMargin = dp(10); rightMargin = dp(10) })
@@ -1631,8 +1656,8 @@ class MainActivity : Activity() {
             topFade.layoutParams = topFade.layoutParams.apply { height = t + dp(86) }
             pad()
         }
-        val wall = prefs(this).getInt("wall_" + key(to), 0)
-        if (wall in 1 until walls.size) {
+        if (colored) {
+            topFade.visibility = View.GONE; bottomFade.visibility = View.GONE
             screen.background = wallpaper(walls[wall]); content.setBackgroundColor(Color.TRANSPARENT)
         }
         fill()
@@ -1724,6 +1749,7 @@ class MainActivity : Activity() {
             val holder = this
             val tail = (words.background as? Bubble)?.tail == true
             val audio = VoiceBubble(this@MainActivity, uri, mine, tail, if (mine) blue else soft, if (mine) Color.WHITE else fg)
+            audio.background = skin(mine, tail)
             if (picked == null) {
                 audio.setOnClickListener { VoicePlayer.toggle(this@MainActivity, uri); audio.invalidate() }
                 audio.setOnLongClickListener { holder.performLongClick() }
@@ -2205,7 +2231,7 @@ class MainActivity : Activity() {
         val width = minOf(max, dp(310))
         val plain = if (dark) Color.rgb(44, 44, 47) else Color.rgb(233, 233, 235)
         val density = resources.displayMetrics.density
-        val card = FrameLayout(this).apply { background = Bubble(plain, mine, tail, density) }
+        val card = FrameLayout(this).apply { background = if (!mine && wallOn()) skin(false, tail) else Bubble(plain, mine, tail, density) }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; background = round(Color.TRANSPARENT).apply { cornerRadius = dp(19).toFloat() }
             clipToOutline = true
@@ -3853,10 +3879,12 @@ class MainActivity : Activity() {
         val link = Links.first(m.body)
         val text = caption(m.body, link, mine || who(m.address).name != m.address)
         val onlyLink = link != null && (text.isEmpty() || m.body.trim() == link)
-        val words = label(text, 17f, if (mine) Color.WHITE else fg).apply {
+        val big = m.image == null && jumbo(text)
+        val words = label(text, if (big) 48f else 17f, if (mine) Color.WHITE else fg).apply {
             maxWidth = resources.displayMetrics.widthPixels * 3 / 4
-            background = Bubble(if (mine) blue else soft, mine, true, resources.displayMetrics.density)
-            setPadding(dp(if (mine) 14 else 20), dp(9), dp(if (mine) 20 else 14), dp(9))
+            if (!big) background = skin(mine, true)
+            if (big) setPadding(dp(4), 0, dp(4), 0)
+            else setPadding(dp(if (mine) 14 else 20), dp(9), dp(if (mine) 20 else 14), dp(9))
             isClickable = true
         }
         val thumb = m.image?.takeUnless { it.endsWith("#audio") }?.let {
@@ -3875,7 +3903,7 @@ class MainActivity : Activity() {
             val card = linkCard(link, mine, true, mine || who(m.address).name != m.address)
             if (onlyLink) card else LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL; gravity = side
-                words.background = Bubble(if (mine) blue else soft, mine, false, resources.displayMetrics.density)
+                words.background = skin(mine, false)
                 addView(words, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = dp(3) })
                 addView(card, LinearLayout.LayoutParams(-2, -2))
             }
@@ -3917,12 +3945,6 @@ class MainActivity : Activity() {
             iosAlert(this, dark, "Seleccionar texto", ScrollView(this).apply { addView(text) }, listOf(Choice("Listo", blue)))
         }
         item("more", "Más…") { picked = hashSetOf(m.date); jump = m.date; show() }
-        item("trash", "Eliminar") {
-            confirmDelete("Eliminar mensaje") {
-                deleteAt(this, "${m.thread}", m.date)
-                show()
-            }
-        }
 
         val thought = Thought(this, mine, dark).apply { emoji = current() }
         val cross = Icon(this, "x", fg).apply { background = round(panelColor); visibility = View.GONE }
@@ -4069,6 +4091,17 @@ class MainActivity : Activity() {
         return wrap
     }
 
+    // ¿El chat abierto tiene un fondo distinto al predeterminado?
+    private fun wallOn() = chat?.let { prefs(this).getInt("wall_" + key(it), 0) in 1 until walls.size } == true
+
+    private fun skin(mine: Boolean, tail: Boolean): Bubble {
+        val density = resources.displayMetrics.density
+        return if (mine) Bubble(blue, true, tail, density)
+        else if (wallOn()) Bubble(if (dark) Color.argb(95, 30, 30, 40) else Color.argb(150, 255, 255, 255),
+            false, tail, density, rim = true)
+        else Bubble(soft, false, tail, density)
+    }
+
     // De uno a tres emojis (sin texto) se muestran grandes y sin burbuja
     private fun jumbo(t: CharSequence): Boolean {
         val text = t.toString().filterNot { it.isWhitespace() }
@@ -4140,7 +4173,7 @@ class MainActivity : Activity() {
             val text = caption(m.body, Links.first(m.body), mine || who(to).name != to)
             val big = m.image == null && jumbo(text)
             val bubble = label(text, if (big) 48f else 17f, if (mine) Color.WHITE else fg).apply {
-                if (!big) background = Bubble(if (mine) blue else soft, mine, tail, resources.displayMetrics.density)
+                if (!big) background = skin(mine, tail)
                 if (big) setPadding(dp(4), 0, dp(4), 0)
                 else setPadding(dp(if (mine) 14 else 20), dp(8), dp(if (mine) 20 else 14), dp(8))
                 maxWidth = resources.displayMetrics.widthPixels * 3 / 4
@@ -4160,7 +4193,7 @@ class MainActivity : Activity() {
             val card = url?.let { linkCard(it, mine, tail, mine || who(to).name != to) }
             val onlyLink = card != null && (text.isEmpty() || m.body.trim() == url)
             val shown: View = if (onlyLink) card!! else if (m.image != null) photoBubble(m, bubble) else bubble
-            if (card != null && !onlyLink) bubble.background = Bubble(if (mine) blue else soft, mine, false, resources.displayMetrics.density)
+            if (card != null && !onlyLink) bubble.background = skin(mine, false)
             if (card != null) {
                 if (marks == null) card.setOnLongClickListener { actions(m); true }
             }
@@ -4217,6 +4250,7 @@ class MainActivity : Activity() {
             })
         }
         if (typing) box.addView(TypingDots(this, if (dark) Color.rgb(38, 38, 41) else soft, dim).apply {
+            if (wallOn()) background = skin(false, true)
             if (dotsUntil - now > 1500) {
                 alpha = 0f; scaleX = 0.5f; scaleY = 0.5f; pivotX = 0f; pivotY = dp(40).toFloat()
                 animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(250).start()
