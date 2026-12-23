@@ -875,6 +875,7 @@ class MainActivity : Activity() {
     private var field: EditText? = null
     private var openPanel: ((Int) -> Unit)? = null
     private var openDrawing: (() -> Unit)? = null
+    private var openTouch: (() -> Unit)? = null
     private var attachSketch: (() -> Unit)? = null
     private var sketch: Bitmap? = null
     private var sketchChat: String? = null
@@ -1119,7 +1120,7 @@ class MainActivity : Activity() {
 
     private fun show() {
         closeProfile()
-        scheduler = null; openPanel = null; closePanel = null; openDrawing = null; attachSketch = null; openGallery = null; openVoice = null; pauseVoice = null
+        scheduler = null; openPanel = null; closePanel = null; openDrawing = null; openTouch = null; attachSketch = null; openGallery = null; openVoice = null; pauseVoice = null
         VoicePlayer.stop()
         seenThread = null; riseStart = 0L; dotsAfter = 0L
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, dp(8)) }
@@ -1542,6 +1543,26 @@ class MainActivity : Activity() {
             getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(input.windowToken, 0)
             canvasPanel = drawingPad().also {
                 dock.addView(it, LinearLayout.LayoutParams(-1, -2).apply {
+                    leftMargin = dp(6); rightMargin = dp(6); bottomMargin = dp(6)
+                })
+            }
+        }
+        openTouch = {
+            closePanel?.invoke(); panel.visibility = View.GONE
+            getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(input.windowToken, 0)
+            canvasPanel = TouchPanel(this, { closePanel?.invoke() }) { events ->
+                val words = threadCaption("")
+                closePanel?.invoke()
+                Thread {
+                    try {
+                        val video = touchVideo(this, events)
+                        runOnUiThread { sendMms(this, to, video, "video/mp4", words); fill() }
+                    } catch (e: Exception) {
+                        runOnUiThread { Toast.makeText(this, "No se pudo crear el Digital Touch", Toast.LENGTH_LONG).show() }
+                    }
+                }.start()
+            }.also {
+                dock.addView(it, LinearLayout.LayoutParams(-1, dp(300)).apply {
                     leftMargin = dp(6); rightMargin = dp(6); bottomMargin = dp(6)
                 })
             }
@@ -3577,7 +3598,7 @@ class MainActivity : Activity() {
         option("store", "Store", soon) { openStore() }
         option("images", "#imágenes", mms)
         option("checkin", "Check In", soon)
-        option("touch", "Digital Touch", soon)
+        option("touch", "Digital Touch", mms, openTouch?.takeIf { behind == null })
         option("drawing", "Dibujo", soon, openDrawing?.takeIf { behind == null })
         option("location", "Ubicación", soon) { shareLocation() }
         option("memoji", "Memoji", soon, openPanel?.takeIf { behind == null }?.let { o -> { o(3) } })
