@@ -975,7 +975,7 @@ class MainActivity : Activity() {
             cell.addView(image, FrameLayout.LayoutParams(dp(134), dp(170)))
         }
         cell.addView(label("✕", 16f, if (audio) fg else Color.WHITE).apply {
-            gravity = Gravity.CENTER; setOnClickListener { VoicePlayer.stop(); remove() }
+            gravity = Gravity.CENTER; setOnClickListener { VoicePlayer.stop(); vanish(cell, remove) }
         }, FrameLayout.LayoutParams(dp(34), dp(34), Gravity.TOP or Gravity.END))
         return cell
     }
@@ -1202,7 +1202,9 @@ class MainActivity : Activity() {
     private var swiping = false
 
     override fun dispatchTouchEvent(e: MotionEvent): Boolean {
-        val page = findViewById<FrameLayout>(android.R.id.content)?.getChildAt(0)
+        val root = findViewById<FrameLayout>(android.R.id.content)
+        val page = pageView
+        val behind = homePage
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 val top = if (Build.VERSION.SDK_INT >= 30)
@@ -1218,21 +1220,34 @@ class MainActivity : Activity() {
                     val stop = MotionEvent.obtain(e)
                     stop.action = MotionEvent.ACTION_CANCEL
                     super.dispatchTouchEvent(stop); stop.recycle()
+                    if (focus == null && behind != null && behind.parent == null) root.addView(behind, 0)
                 }
-                if (swiping) { page?.translationX = maxOf(0f, dx); return true }
+                if (swiping && page != null) {
+                    page.translationX = maxOf(0f, dx)
+                    if (behind?.parent === root) behind.translationX = -(page.width - maxOf(0f, dx)) * 0.25f
+                    return true
+                }
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (swiping) {
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (swiping && page != null) {
                 swiping = false
                 val dx = e.rawX - swipeX
                 val fast = dx / maxOf(1L, e.eventTime - swipeAt) > 0.9f
-                if (page != null && e.actionMasked == MotionEvent.ACTION_UP && (dx > page.width / 3 || fast))
-                    page.animate().translationX(page.width.toFloat()).setDuration(160).withEndAction {
+                val preview = behind?.takeIf { it.parent === root }
+                if (e.actionMasked == MotionEvent.ACTION_UP && (dx > page.width / 3 || fast)) {
+                    preview?.animate()?.translationX(0f)?.setDuration(200)?.setInterpolator(soft3)?.start()
+                    page.animate().translationX(page.width.toFloat()).setDuration(200).setInterpolator(soft3).withEndAction {
                         closePanel?.invoke()
+                        // Si el destino ya está a la vista, se cambia sin repetir la animación
+                        instant = preview != null
                         onBackPressed()
-                        // Si solo se cerró algo encima, la pantalla vuelve a su sitio
+                        instant = false
                         page.translationX = 0f
                     }.start()
-                else page?.animate()?.translationX(0f)?.setDuration(180)?.start()
+                } else {
+                    page.animate().translationX(0f).setDuration(220).setInterpolator(soft3).start()
+                    preview?.animate()?.translationX(-page.width * 0.25f)?.setDuration(220)
+                        ?.withEndAction { root.removeView(preview); preview?.translationX = 0f }?.start()
+                }
                 return true
             }
         }
@@ -1240,9 +1255,41 @@ class MainActivity : Activity() {
     }
 
     private var shownChat: String? = null
-    private var shownFocus = 0L
+    private var pageView: View? = null
+    private var homePage: View? = null  // se ve detrás al volver deslizando
+    private var instant = false
+
+    private val soft3 = android.view.animation.DecelerateInterpolator(1.6f)
+
+    // La página anterior sigue visible mientras entra la nueva: nada aparece de golpe
+    private fun transition(old: View?, to: String?) {
+        val root = findViewById<FrameLayout>(android.R.id.content)
+        val page = root.getChildAt(0) ?: return
+        pageView = page
+        if (shownChat == null && to != null) homePage = old
+        if (old == null || old === page || instant) { instant = false; return }
+        (old.parent as? ViewGroup)?.removeView(old)
+        old.animate().cancel()
+        val width = resources.displayMetrics.widthPixels.toFloat()
+        fun done() { old.animate().setListener(null); root.removeView(old); old.translationX = 0f; old.alpha = 1f }
+        if (to != null && shownChat != to) {
+            root.addView(old, 0)
+            page.translationX = width
+            page.animate().translationX(0f).setDuration(300).setInterpolator(soft3).start()
+            old.animate().translationX(-width * 0.25f).setDuration(300).setInterpolator(soft3).withEndAction { done() }.start()
+        } else if (to == null && shownChat != null) {
+            root.addView(old)
+            page.translationX = -width * 0.25f
+            page.animate().translationX(0f).setDuration(280).setInterpolator(soft3).start()
+            old.animate().translationX(width).setDuration(280).setInterpolator(soft3).withEndAction { done() }.start()
+        } else {
+            root.addView(old)
+            old.animate().alpha(0f).setDuration(220).withEndAction { done() }.start()
+        }
+    }
 
     private fun show() {
+        val old = pageView
         closeProfile()
         scheduler = null; openPanel = null; closePanel = null; openDrawing = null; openTouch = null; attachSketch = null; openGallery = null; openVoice = null; pauseVoice = null
         VoicePlayer.stop()
@@ -1252,17 +1299,8 @@ class MainActivity : Activity() {
         val to = chat
         if (focus != null && to != focusChat) { focus = null; focusShot = null; replying = null }
         if (to == null) homeScreen() else chatScreen(to)
-        val page = findViewById<FrameLayout>(android.R.id.content).getChildAt(0)
-        val thread = focus?.date ?: 0L
-        if (page != null && to != shownChat) {
-            // Entrar a un chat desliza desde la derecha; volver, desde la izquierda
-            val width = resources.displayMetrics.widthPixels
-            page.translationX = if (to != null) width * 0.3f else -width * 0.15f
-            page.alpha = 0.3f
-            page.animate().translationX(0f).alpha(1f).setDuration(240)
-                .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
-        } else if (thread != shownFocus) list?.let { slideUp(it) }
-        shownChat = to; shownFocus = thread
+        transition(old, to)
+        shownChat = to
     }
 
     private fun homeScreen() {
@@ -1400,8 +1438,53 @@ class MainActivity : Activity() {
             }
             i
         }
+        // La barra y los mensajes suben y bajan junto con el teclado
+        if (Build.VERSION.SDK_INT >= 30 && v is ViewGroup) v.setWindowInsetsAnimationCallback(
+            object : android.view.WindowInsetsAnimation.Callback(
+                android.view.WindowInsetsAnimation.Callback.DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
+                var from = 0
+                var to = 0
+                fun now() = v.rootWindowInsets?.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())?.bottom ?: 0
+                fun move(y: Float) {
+                    for (k in 0 until v.childCount) {
+                        val child = v.getChildAt(k)
+                        val g = (child.layoutParams as? FrameLayout.LayoutParams)?.gravity ?: -1
+                        if (child is ScrollView || (g != -1 && g and Gravity.VERTICAL_GRAVITY_MASK == Gravity.BOTTOM))
+                            child.translationY = y
+                    }
+                }
+                override fun onPrepare(animation: android.view.WindowInsetsAnimation) { from = now() }
+                override fun onStart(animation: android.view.WindowInsetsAnimation,
+                    bounds: android.view.WindowInsetsAnimation.Bounds): android.view.WindowInsetsAnimation.Bounds {
+                    to = now(); move((to - from).toFloat())
+                    return bounds
+                }
+                override fun onProgress(insets: WindowInsets,
+                    running: MutableList<android.view.WindowInsetsAnimation>): WindowInsets {
+                    val at = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime()).bottom
+                    move((to - at).toFloat())
+                    return insets
+                }
+                override fun onEnd(animation: android.view.WindowInsetsAnimation) { move(0f) }
+            })
         v.requestApplyInsets()
     }
+
+    // Los cambios de tamaño y lo que entra o sale se animan
+    private fun smooth(resize: Boolean) = LayoutTransition().apply {
+        setAnimateParentHierarchy(false)
+        if (resize) enableTransitionType(LayoutTransition.CHANGING)
+        for (kind in intArrayOf(LayoutTransition.APPEARING, LayoutTransition.DISAPPEARING, LayoutTransition.CHANGING,
+            LayoutTransition.CHANGE_APPEARING, LayoutTransition.CHANGE_DISAPPEARING)) setStartDelay(kind, 0)
+        setDuration(220)
+    }
+
+    private fun vanish(v: View, then: () -> Unit) {
+        v.animate().scaleX(0.4f).scaleY(0.4f).alpha(0f).setDuration(180).withEndAction { then() }.start()
+    }
+
+    private var fillKey = ""
+    private var fillCount = 0
 
     // Altura del teclado (se aprende la primera vez que se abre)
     private fun keyboardHeight() = prefs(this).getInt("keyboard", dp(300))
@@ -1516,7 +1599,7 @@ class MainActivity : Activity() {
         })
         toggle()
         field = input
-        val stack = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val stack = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutTransition = smooth(true) }
         // Cabecera punteada con la hora programada
         val chip = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL; visibility = View.GONE; setPadding(dp(12), 0, dp(4), 0)
@@ -1582,7 +1665,7 @@ class MainActivity : Activity() {
                 }, FrameLayout.LayoutParams(-2, dp(if (!sketchPhoto && image.width == 320) 120 else 170)))
                 cell.addView(label("✕", 16f, Color.WHITE).apply {
                     gravity = Gravity.CENTER; setShadowLayer(dp(4).toFloat(), 0f, 0f, Color.BLACK)
-                    setOnClickListener { sketch = null; showSketch() }
+                    setOnClickListener { vanish(cell) { sketch = null; showSketch() } }
                 }, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.TOP or Gravity.END))
                 shots.addView(cell, LinearLayout.LayoutParams(-2, dp(if (!sketchPhoto && image.width == 320) 120 else 170)).apply { leftMargin = dp(4); rightMargin = dp(4) })
             }
@@ -1598,7 +1681,7 @@ class MainActivity : Activity() {
                 }, FrameLayout.LayoutParams(-1, -1))
                 cell.addView(label("✕", 16f, Color.WHITE).apply {
                     gravity = Gravity.CENTER; setShadowLayer(dp(4).toFloat(), 0f, 0f, Color.BLACK)
-                    setOnClickListener { picks.remove(item); gallery?.refresh(); showSketch() }
+                    setOnClickListener { vanish(cell) { picks.remove(item); gallery?.refresh(); showSketch() } }
                 }, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.TOP or Gravity.END))
                 shots.addView(cell, LinearLayout.LayoutParams(dp(150), dp(170)).apply { leftMargin = dp(4); rightMargin = dp(4) })
             }
@@ -1644,7 +1727,8 @@ class MainActivity : Activity() {
                 open(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Compartir"))
             }, LinearLayout.LayoutParams(dp(48), dp(48)))
         }
-        val dock = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipToPadding = false }
+        val dock = LinearLayout(this).apply {
+            layoutTransition = smooth(false); orientation = LinearLayout.VERTICAL; clipToPadding = false }
         dock.addView(bar, LinearLayout.LayoutParams(-1, -2))
 
         // Ruedas de fecha y hora
@@ -2057,6 +2141,7 @@ class MainActivity : Activity() {
         }
         root.addView(shade)
         sheet = shade
+        shade.alpha = 0f; shade.animate().alpha(1f).setDuration(200).start()
         dismiss = { closeProfile() }
         card.pivotX = 0f; card.pivotY = dp(82).toFloat()
         card.alpha = 0f; card.scaleX = 0.6f; card.scaleY = 0.6f
@@ -2089,6 +2174,7 @@ class MainActivity : Activity() {
         })
         root.addView(shade)
         sheet = shade
+        shade.alpha = 0f; shade.animate().alpha(1f).setDuration(200).start()
         dismiss = { closeProfile() }
         card.pivotX = dp(260).toFloat(); card.pivotY = dp(160).toFloat()
         card.alpha = 0f; card.scaleX = 0.6f; card.scaleY = 0.6f
@@ -2115,8 +2201,15 @@ class MainActivity : Activity() {
         lifted?.alpha = 1f; lifted = null; dismiss = null
         popup?.let { popup = null; it.dismiss() }
         composing = false
-        sheet?.let { root.removeView(it) }; sheet = null
-        if (Build.VERSION.SDK_INT >= 31) root.getChildAt(0)?.setRenderEffect(null)
+        val gone = sheet
+        sheet = null
+        val back = root.getChildAt(0)
+        if (gone == null) { if (Build.VERSION.SDK_INT >= 31) back?.setRenderEffect(null); return }
+        gone.animate().setStartDelay(0).alpha(0f).translationY(dp(40).toFloat()).setDuration(200)
+            .withEndAction {
+                root.removeView(gone)
+                if (sheet == null && Build.VERSION.SDK_INT >= 31) back?.setRenderEffect(null)
+            }.start()
     }
 
     // Personas de la conversación (más de una = grupo)
@@ -2392,6 +2485,7 @@ class MainActivity : Activity() {
         }
         root.addView(view)
         insets(view) { t, b -> view.setPadding(0, t, 0, b) }
+        slideUp(view)
         sheet = view
     }
 
@@ -2790,6 +2884,13 @@ class MainActivity : Activity() {
         val to = chat
         val root = focus
         if (to != null && root != null) fillThread(box, root) else if (to != null) fillChat(box, to) else if (searching) fillSearch(box) else fillHome(box)
+        val now = "$to|$searching|$query|$section|$folder"
+        if (fillCount > 0 && (now != fillKey || box.childCount < fillCount)) {
+            box.animate().cancel()
+            box.alpha = 0.25f; box.translationY = dp(10).toFloat()
+            box.animate().alpha(1f).translationY(0f).setDuration(240).setInterpolator(soft3).start()
+        }
+        fillKey = now; fillCount = box.childCount
     }
 
     private fun addDays(n: Int) = java.util.Calendar.getInstance().apply { add(java.util.Calendar.DAY_OF_YEAR, n) }.timeInMillis
@@ -4545,6 +4646,7 @@ class MainActivity : Activity() {
         shade.addView(view, FrameLayout.LayoutParams(-1, dp(340) + navBottom, Gravity.BOTTOM))
         root.addView(shade)
         sheet = shade
+        shade.alpha = 0f; shade.animate().alpha(1f).setDuration(200).start()
         dismiss = { closeProfile() }
     }
 
