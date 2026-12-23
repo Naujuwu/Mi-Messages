@@ -277,34 +277,51 @@ class VoiceBar(context: Context, private val note: VoiceNote, private val dark: 
 
 // Mensaje de audio dentro del chat
 class VoiceBubble(context: Context, private val uri: String, private val mine: Boolean, tail: Boolean,
-    color: Int, private val ink: Int) : View(context) {
+    private val color: Int, private val ink: Int) : View(context) {
     private val d = resources.displayMetrics.density
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val ms = VoicePlayer.length(context, uri)
-    private val heights = java.util.Random(uri.hashCode().toLong()).let { r -> List(26) { 0.15f + r.nextFloat() * 0.85f } }
+    private val random = java.util.Random(uri.hashCode().toLong())
+    private val levels = List(64) { random.nextFloat() }
 
     init { background = Bubble(color, mine, tail, d) }
 
+    // Como en iOS: botón redondo, onda fina con puntos en los extremos y duración
     override fun onDraw(c: Canvas) {
-        val left = (if (mine) 14 else 20) * d
+        val start = (if (mine) 12 else 18) * d
+        val end = width - (if (mine) 20 else 14) * d
         val mid = height / 2f
-        val playing = VoicePlayer.playing && VoicePlayer.current == uri
-        p.color = ink
-        if (playing) {
-            c.drawRoundRect(left, mid - 8 * d, left + 4 * d, mid + 8 * d, d, d, p)
-            c.drawRoundRect(left + 8 * d, mid - 8 * d, left + 12 * d, mid + 8 * d, d, d, p)
+        val cx = start + 17 * d
+        p.color = ink; p.alpha = 255
+        c.drawCircle(cx, mid, 17 * d, p)
+        p.color = if (mine) color else (color or -0x1000000)
+        if (VoicePlayer.playing && VoicePlayer.current == uri) {
+            c.drawRoundRect(cx - 6 * d, mid - 7 * d, cx - 2 * d, mid + 7 * d, d, d, p)
+            c.drawRoundRect(cx + 2 * d, mid - 7 * d, cx + 6 * d, mid + 7 * d, d, d, p)
         } else c.drawPath(Path().apply {
-            moveTo(left, mid - 9 * d); lineTo(left + 14 * d, mid); lineTo(left, mid + 9 * d); close()
+            moveTo(cx - 5 * d, mid - 8 * d); lineTo(cx + 9 * d, mid); lineTo(cx - 5 * d, mid + 8 * d); close()
         }, p)
+
+        val time = "%02d:%02d".format(ms / 60000, ms / 1000 % 60)
+        p.textSize = 14 * resources.displayMetrics.scaledDensity
+        val timeAt = end - p.measureText(time)
+        p.color = ink; p.alpha = 190
+        c.drawText(time, timeAt, mid - (p.ascent() + p.descent()) / 2, p)
+
+        val left = cx + 27 * d
+        val step = 3.4f * d
+        val count = maxOf(1, ((timeAt - 10 * d - left) / step).toInt())
         val progress = VoicePlayer.progress(uri)
-        heights.forEachIndexed { i, value ->
-            p.alpha = if (progress > 0f && i >= progress * heights.size) 110 else 255
-            val x = left + 24 * d + i * 4.6f * d
-            val h = 22 * d * value
-            c.drawRoundRect(x, mid - h / 2, x + 2.4f * d, mid + h / 2, d, d, p)
+        for (i in 0 until count) {
+            // Sube hacia el centro; en las puntas quedan puntos
+            val at = i.toFloat() / count
+            val shape = if (at < 0.18f || at > 0.84f) 0f else 1f
+            val h = 2 * d + shape * (4 + 20 * levels[i % levels.size]) * d
+            p.alpha = if (progress > 0f && at >= progress) 100 else 255
+            val x = left + i * step
+            c.drawRoundRect(x, mid - h / 2, x + 2 * d, mid + h / 2, d, d, p)
         }
-        p.alpha = 255; p.textSize = 13 * resources.displayMetrics.scaledDensity
-        c.drawText(voiceTime(ms), left + 24 * d + heights.size * 4.6f * d + 6 * d, mid - (p.ascent() + p.descent()) / 2, p)
+        p.alpha = 255
         if (VoicePlayer.current == uri) postInvalidateDelayed(60)
     }
 }

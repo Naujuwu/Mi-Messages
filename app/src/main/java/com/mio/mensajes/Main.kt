@@ -980,13 +980,6 @@ class MainActivity : Activity() {
         else ask()
     }
     override fun onActivityResult(r: Int, c: Int, d: Intent?) {
-        if (r == 60) {
-            val reply = threadReply; threadReply = null
-            val uri = d?.data
-            if (c == RESULT_OK && reply != null && uri != null)
-                sendPicks(reply.first, listOf(uri.toString()), if (reply.second.endsWith("\n")) reply.second + "📷" else reply.second)
-            return
-        }
         if (r in 50..52) { if (c == RESULT_OK) received(r, d); return }
         if (r != 3) { ask(); return }
         val said = d?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull() ?: return
@@ -1041,7 +1034,7 @@ class MainActivity : Activity() {
         draft = i.getStringExtra("sms_body") ?: i.getStringExtra(Intent.EXTRA_TEXT) ?: ""
     }
     @Deprecated("") override fun onBackPressed() {
-        if (sheet != null) dismiss?.invoke() ?: closeProfile() else if (closePanel?.invoke() == true) Unit else if (picked != null) { picked = null; show() } else if (chat != null) { chat = null; show() } else if (searching) closeSearch() else if (folder != 0) { folder = 0; show() } else super.onBackPressed()
+        if (sheet != null) dismiss?.invoke() ?: closeProfile() else if (closePanel?.invoke() == true) Unit else if (focus != null) closeThread() else if (picked != null) { picked = null; show() } else if (chat != null) { chat = null; show() } else if (searching) closeSearch() else if (folder != 0) { folder = 0; show() } else super.onBackPressed()
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -1132,6 +1125,7 @@ class MainActivity : Activity() {
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, dp(8)) }
         scroll = ScrollView(this).apply { addView(list); isVerticalScrollBarEnabled = false }
         val to = chat
+        if (focus != null && to != focusChat) { focus = null; focusShot = null; replying = null }
         if (to == null) homeScreen() else chatScreen(to)
     }
 
@@ -1287,8 +1281,10 @@ class MainActivity : Activity() {
         scroll!!.clipToPadding = false
         val wall = prefs(this).getInt("wall_" + key(to), 0)
         val colored = wall in 1 until walls.size
+        val shot = if (focus != null) focusShot else null
         fun glass(fade: Int = 0) = Glass(this, content, dark, fade).also {
             if (colored) it.backdrop = wallpaper(walls[wall])
+            if (shot != null) it.backdrop = android.graphics.drawable.BitmapDrawable(resources, shot)
             glasses.add(it)
         }
         val topFade = glass(1)
@@ -1327,23 +1323,24 @@ class MainActivity : Activity() {
             if (chosen.isNotEmpty()) {
                 if (at != null) Toast.makeText(this, "Las fotos no se pueden programar", Toast.LENGTH_SHORT).show()
                 else {
-                    sendPicks(to, chosen, input.text.toString().trim(), linked)
+                    sendPicks(to, chosen, threadCaption(input.text.toString().trim()), linked)
                     picks.clear(); closePanel?.invoke(); attachSketch?.invoke()
                     clearPreview(); input.setText(""); draft = ""
                 }
             } else if (drawn != null) {
                 if (at != null) Toast.makeText(this, "La imagen no se puede programar", Toast.LENGTH_SHORT).show()
                 else {
+                    val words = threadCaption(t)
                     if (sketchPhoto) Thread {
-                        val data = jpeg(drawn, t)
-                        runOnUiThread { sendMms(this, to, data, "image/jpeg", t); fill() }
-                    }.start() else { sendMms(this, to, png(drawn), "image/png", t); fill() }
+                        val data = jpeg(drawn, words)
+                        runOnUiThread { sendMms(this, to, data, "image/jpeg", words); fill() }
+                    }.start() else { sendMms(this, to, png(drawn), "image/png", words); fill() }
                     sketch = null; attachSketch?.invoke()
                     clearPreview(); input.setText(""); draft = ""
                 }
             } else if (t.isNotBlank()) {
                 val quoted = replying?.takeIf { key(it.first) == key(to) }
-                val out = if (quoted == null) t else "↪ “${quoted.second}”\n$t"
+                val out = if (focus != null) threadCaption(t) else if (quoted == null) t else "↪ “${quoted.second}”\n$t"
                 if (at == null) send(this, to, out) else {
                     if (at <= System.currentTimeMillis()) {
                         Toast.makeText(this, "Elige una hora futura", Toast.LENGTH_SHORT).show(); return@button
@@ -1352,8 +1349,8 @@ class MainActivity : Activity() {
                     Later.add(this, to, out, at)
                 }
                 val wasReply = quoted != null
-                if (wasReply) replying = null
-                clearPreview(); input.setText(""); draft = ""; closeLater(); if (wasReply) show() else fill()
+                if (wasReply && focus == null) replying = null
+                clearPreview(); input.setText(""); draft = ""; closeLater(); if (wasReply && focus == null) show() else fill()
             }
         }
         fun toggle() {
@@ -1383,7 +1380,7 @@ class MainActivity : Activity() {
         val chipClose = Icon(this, "x", blue)
         chip.addView(chipClose, LinearLayout.LayoutParams(dp(34), dp(34)))
         stack.addView(chip, LinearLayout.LayoutParams(-1, dp(34)).apply { leftMargin = dp(8); rightMargin = dp(8); topMargin = dp(8) })
-        replying?.takeIf { key(it.first) == key(to) }?.let { quoted ->
+        replying?.takeIf { focus == null && key(it.first) == key(to) }?.let { quoted ->
             val answer = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(14), 0, dp(4), 0) }
             answer.addView(Icon(this, "reply", blue), LinearLayout.LayoutParams(dp(20), dp(20)).apply { rightMargin = dp(8) })
             answer.addView(label(quoted.second, 14f, dim).apply {
@@ -1576,7 +1573,7 @@ class MainActivity : Activity() {
             closePanel?.invoke(); closeLater()
             lateinit var voice: VoiceBar
             voice = VoiceBar(this, note, dark, { glass() }, { file ->
-                sendMms(this, to, file.readBytes(), "audio/amr"); fill()
+                sendMms(this, to, file.readBytes(), "audio/amr", if (focus != null) threadCaption(AUDIO_TEXT) else ""); fill()
             }, {
                 voiceNote = null
                 dock.removeView(voice); bar.visibility = View.VISIBLE
@@ -1680,6 +1677,14 @@ class MainActivity : Activity() {
             topFade.visibility = View.GONE; bottomFade.visibility = View.GONE
             screen.background = wallpaper(walls[wall]); content.setBackgroundColor(Color.TRANSPARENT)
         }
+        if (focus != null) {
+            topFade.visibility = View.GONE; bottomFade.visibility = View.GONE
+            scroll!!.isFillViewport = true
+            if (shot != null) {
+                screen.background = android.graphics.drawable.BitmapDrawable(resources, shot)
+                content.setBackgroundColor(Color.TRANSPARENT)
+            }
+        }
         fill()
     }
 
@@ -1702,10 +1707,10 @@ class MainActivity : Activity() {
         frame.addView(back, at(-2, Gravity.START or Gravity.TOP, 6, 16))
 
         val video = glass().apply { setOnClickListener {
-            if (picked != null) { picked = null; show() } else open(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", to, null))
+            if (focus != null) closeThread() else if (picked != null) { picked = null; show() } else open(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", to, null))
                 .putExtra("android.telecom.extra.START_CALL_WITH_VIDEO_STATE", 3))
         } }
-        video.addView(Icon(this, if (picked != null) "x" else "video", fg), FrameLayout.LayoutParams(dp(44), dp(44)))
+        video.addView(Icon(this, if (picked != null || focus != null) "x" else "video", fg), FrameLayout.LayoutParams(dp(44), dp(44)))
         if (picked != null) back.visibility = View.GONE
         frame.addView(video, at(dp(44), Gravity.END or Gravity.TOP, 6, 16))
 
@@ -1774,7 +1779,7 @@ class MainActivity : Activity() {
                 audio.setOnClickListener { VoicePlayer.toggle(this@MainActivity, uri); audio.invalidate() }
                 audio.setOnLongClickListener { holder.performLongClick() }
             }
-            addView(audio, LinearLayout.LayoutParams(dp(240), dp(48)))
+            addView(audio, LinearLayout.LayoutParams(minOf(dp(280), resources.displayMetrics.widthPixels * 3 / 4), dp(56)))
             return@apply
         }
         val video = uri.endsWith("#video")
@@ -2603,7 +2608,8 @@ class MainActivity : Activity() {
             return
         }
         val to = chat
-        if (to != null) fillChat(box, to) else if (searching) fillSearch(box) else fillHome(box)
+        val root = focus
+        if (to != null && root != null) fillThread(box, root) else if (to != null) fillChat(box, to) else if (searching) fillSearch(box) else fillHome(box)
     }
 
     private fun addDays(n: Int) = java.util.Calendar.getInstance().apply { add(java.util.Calendar.DAY_OF_YEAR, n) }.timeInMillis
@@ -2659,12 +2665,7 @@ class MainActivity : Activity() {
     // Mensaje original seguido de todas sus respuestas
     private fun threadOf(m: Msg): List<Msg> {
         val all = load("thread_id=?", arrayOf(m.thread.toString())).asReversed()
-        val latest = HashMap<String, Msg>()
-        val parents = HashMap<Long, Msg>()
-        all.forEach { x ->
-            answerParts(x.body)?.let { (quote, _) -> latest[quote]?.let { parents[x.date] = it } }
-            latest[quoteOf(x.body)] = x
-        }
+        val parents = parentsOf(all)
         fun rootOf(x: Msg): Msg {
             var r = x
             while (true) r = parents[r.date]?.takeIf { it.date < r.date } ?: return r
@@ -2673,132 +2674,102 @@ class MainActivity : Activity() {
         return listOf(root) + all.filter { it.date != root.date && rootOf(it).date == root.date }
     }
 
-    private var threadReply: Pair<String, String>? = null
+    private var focus: Msg? = null // mensaje original del hilo abierto
+    private var focusChat: String? = null
+    private var focusShot: Bitmap? = null
 
-    // Hilo como en iOS: chat desenfocado, contacto arriba y caja de respuesta abajo
-    private fun showThread(messages: List<Msg>, keyboard: Boolean = false, typed: String = "") {
+    // El hilo usa la misma cabecera y barra del chat: solo cambian los mensajes y el fondo
+    private fun showThread(messages: List<Msg>, keyboard: Boolean = true) {
         val to = chat ?: return
         val first = messages.firstOrNull() ?: return
-        val again = sheet != null
         closeProfile()
-        val root = findViewById<FrameLayout>(android.R.id.content)
-        val ime = getSystemService(android.view.inputmethod.InputMethodManager::class.java)
-        ime.hideSoftInputFromWindow(root.windowToken, 0)
-        if (Build.VERSION.SDK_INT >= 31)
-            root.getChildAt(0)?.setRenderEffect(RenderEffect.createBlurEffect(dp(34).toFloat(), dp(34).toFloat(), Shader.TileMode.CLAMP))
-        fun close() { ime.hideSoftInputFromWindow(root.windowToken, 0); closeProfile() }
-        val glassColor = if (dark) Color.argb(235, 34, 34, 36) else Color.argb(240, 240, 240, 244)
-        fun circleButton(kind: String, action: () -> Unit) = button(kind, fg, glassColor, action)
+        if (focus == null) focusShot = blurredChat()
+        focus = first; focusChat = to
+        replying = to to quoteOf(first.body)
+        show()
+        if (keyboard) field?.let { f -> f.postDelayed({
+            f.requestFocus()
+            getSystemService(android.view.inputmethod.InputMethodManager::class.java).showSoftInput(f, 0)
+        }, 300) }
+    }
 
-        val column = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; gravity = Gravity.BOTTOM
-            setPadding(dp(10), dp(12), dp(10), dp(8)); setOnClickListener { close() }
+    private fun threadCaption(text: String): String {
+        val root = focus ?: return text
+        val out = "↪ “${quoteOf(root.body)}”\n${text.ifEmpty { "📷" }}"
+        prefs(this).edit().putLong("up_${root.thread}_${out.hashCode()}", root.date).apply()
+        return out
+    }
+
+    // Mensaje al que responde cada respuesta: el elegido aquí o, si no, el último con ese texto
+    private fun parentsOf(all: List<Msg>): HashMap<Long, Msg> {
+        val saved = prefs(this)
+        val dates = all.associateBy { it.date }
+        val latest = HashMap<String, Msg>()
+        val parents = HashMap<Long, Msg>()
+        all.forEach { x ->
+            answerParts(x.body)?.let { (quote, _) ->
+                val chosen = dates[saved.getLong("up_${x.thread}_${x.body.hashCode()}", 0L)]?.takeIf { it.date < x.date }
+                (chosen ?: latest[quote])?.let { parents[x.date] = it }
+            }
+            latest[quoteOf(x.body)] = x
         }
+        return parents
+    }
+
+    private fun closeThread() {
+        focus = null; focusShot = null; replying = null
+        show()
+    }
+
+    // Foto muy reducida del chat: al ampliarla se ve desenfocada
+    private fun blurredChat(): Bitmap? = try {
+        val view = scroll!!
+        val w = view.width; val h = view.height
+        val small = Bitmap.createBitmap(w / 24, h / 24, Bitmap.Config.ARGB_8888)
+        Canvas(small).apply {
+            drawColor(bg)
+            val wall = prefs(this@MainActivity).getInt("wall_" + key(chat!!), 0)
+            if (wall in 1 until walls.size) wallpaper(walls[wall]).apply { setBounds(0, 0, width, height) }.draw(this)
+            scale(1f / 24, 1f / 24)
+            translate(0f, -view.scrollY.toFloat())
+            try { list!!.draw(this) } catch (e: Exception) {}
+        }
+        val soft = Bitmap.createScaledBitmap(small, w / 6, h / 6, true)
+        Canvas(soft).drawColor(if (dark) Color.argb(165, 0, 0, 0) else Color.argb(175, 255, 255, 255))
+        soft
+    } catch (e: Exception) { null }
+
+    private fun fillThread(box: LinearLayout, root: Msg) {
+        hasOlder = false
+        box.gravity = Gravity.BOTTOM
         var last = 0L
-        messages.forEach { m ->
+        threadOf(root).forEach { m ->
             val mine = m.type != Sms.MESSAGE_TYPE_INBOX
-            if (m.date - last > DateUtils.HOUR_IN_MILLIS) column.addView(label("", 13f, dim).apply {
-                text = stamp(m.date); gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(4))
+            val side = if (mine) Gravity.END else Gravity.START
+            if (m.date - last > DateUtils.HOUR_IN_MILLIS) box.addView(label("", 13f).apply {
+                text = stamp(m.date); gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(6))
             })
             last = m.date
-            val side = if (mine) Gravity.END else Gravity.START
-            val image = m.image
-            if (image != null && !image.endsWith("#audio")) {
-                val photo = PhotoView(this, mine, false, image.endsWith("#video"), soft)
-                photo.setOnClickListener { view(image) }
-                showPicture(photo, image) {}
-                column.addView(photo, LinearLayout.LayoutParams(resources.displayMetrics.widthPixels / 2, dp(200)).apply {
-                    gravity = side; topMargin = dp(8)
-                })
-                if (m.body == PHOTO_TEXT || m.body == VIDEO_TEXT) return@forEach
-            }
             val text = plainBody(m.body)
             val big = m.image == null && jumbo(text)
-            column.addView(label(text, if (big) 48f else 17f, if (mine) Color.WHITE else fg).apply {
-                maxWidth = resources.displayMetrics.widthPixels * 3 / 4
+            val bubble = label(text, if (big) 48f else 17f, if (mine) Color.WHITE else fg).apply {
                 if (!big) background = skin(mine, true)
                 if (big) setPadding(dp(4), 0, dp(4), 0)
                 else setPadding(dp(if (mine) 14 else 20), dp(8), dp(if (mine) 20 else 14), dp(8))
-            }, LinearLayout.LayoutParams(-2, -2).apply { gravity = side; topMargin = dp(8) })
-        }
-        val scroller = ScrollView(this).apply {
-            isFillViewport = true; isVerticalScrollBarEnabled = false; addView(column)
-        }
-
-        val top = FrameLayout(this)
-        top.addView(circleButton("back") { close() }.apply { background = null },
-            FrameLayout.LayoutParams(dp(44), dp(44), Gravity.START).apply { leftMargin = dp(12); topMargin = dp(8) })
-        top.addView(circleButton("x") { close() },
-            FrameLayout.LayoutParams(dp(44), dp(44), Gravity.END).apply { rightMargin = dp(16); topMargin = dp(4) })
-        top.addView(bold("${chatTitle(to)}  ›", 14f).apply {
-            isSingleLine = true; maxWidth = dp(220); ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
-            setPadding(dp(14), dp(6), dp(14), dp(6)); background = round(glassColor)
-        }, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(56) })
-        top.addView(avatar(to, 60).apply { elevation = dp(4).toFloat() },
-            FrameLayout.LayoutParams(dp(60), dp(60), Gravity.CENTER_HORIZONTAL))
-
-        val input = EditText(this).apply {
-            iosEdit(this)
-            hint = "Responder"; setText(typed); setSelection(typed.length)
-            textSize = 17f; setTextColor(fg); setHintTextColor(dim); background = null
-            minHeight = dp(44); maxLines = 5; setPadding(dp(18), dp(9), dp(52), dp(9))
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or
-                android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
-        }
-        val up = button("up", Color.WHITE, blue) {}
-        up.setOnClickListener {
-            val t = input.text.toString().trim()
-            if (t.isEmpty()) return@setOnClickListener
-            send(this, to, "↪ “${quoteOf(first.body)}”\n$t")
-            input.setText("")
-            // Se vuelve a dibujar el hilo solo si cambió algo y sigue abierto
-            var shown = messages
-            fun reload() {
-                if (sheet?.tag != first.date || !input.isAttachedToWindow) return
-                val now = threadOf(first)
-                if (now != shown) { shown = now; showThread(now, true, input.text.toString()) }
+                maxWidth = resources.displayMetrics.widthPixels * 3 / 4
             }
-            refreshMessages(this) { fill(); reload() }
-            up.postDelayed({ reload() }, 700)
-            up.postDelayed({ reload() }, 2500)
+            val shown: View = if (m.image != null) photoBubble(m, bubble) else bubble
+            shown.setOnLongClickListener { actions(m); true }
+            box.addView(withReaction(shown, m, mine), LinearLayout.LayoutParams(-2, -2).apply {
+                gravity = side; leftMargin = dp(10); rightMargin = dp(10); topMargin = dp(8)
+            })
+            if (mine && (m.type == Sms.MESSAGE_TYPE_FAILED || m.type == Sms.MESSAGE_TYPE_OUTBOX))
+                box.addView(label(if (m.type == Sms.MESSAGE_TYPE_FAILED) "No enviado" else "Enviando…", 11f,
+                    if (m.type == Sms.MESSAGE_TYPE_FAILED) Color.RED else dim).apply {
+                    gravity = Gravity.END; setPadding(0, 0, dp(18), 0)
+                })
         }
-        up.visibility = if (typed.isBlank()) View.GONE else View.VISIBLE
-        input.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun afterTextChanged(s: Editable?) {
-                up.visibility = if (s.isNullOrBlank()) View.GONE else View.VISIBLE
-            }
-        })
-        input.tag = "reply"
-        val pill = FrameLayout(this).apply { background = round(glassColor) }
-        pill.addView(input, FrameLayout.LayoutParams(-1, -2))
-        pill.addView(up, FrameLayout.LayoutParams(dp(42), dp(32), Gravity.END or Gravity.BOTTOM).apply {
-            rightMargin = dp(6); bottomMargin = dp(6)
-        })
-        val bar = LinearLayout(this).apply { gravity = Gravity.BOTTOM; setPadding(dp(16), dp(6), dp(16), dp(10)) }
-        bar.addView(circleButton("plus") {
-            threadReply = to to "↪ “${quoteOf(first.body)}”\n${input.text.toString().trim()}"
-            close(); pickImage(60)
-        }, LinearLayout.LayoutParams(dp(40), dp(40)).apply { rightMargin = dp(12); bottomMargin = dp(2) })
-        bar.addView(pill, LinearLayout.LayoutParams(0, -2, 1f))
-
-        val screen = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; isClickable = true; tag = first.date
-            setBackgroundColor(if (dark) Color.argb(205, 0, 0, 0) else Color.argb(205, 255, 255, 255))
-        }
-        screen.addView(top, LinearLayout.LayoutParams(-1, dp(96)))
-        screen.addView(scroller, LinearLayout.LayoutParams(-1, 0, 1f))
-        screen.addView(bar, LinearLayout.LayoutParams(-1, -2))
-        root.addView(screen)
-        insets(screen) { t, b ->
-            screen.setPadding(0, t, 0, b)
-            scroller.post { scroller.fullScroll(View.FOCUS_DOWN) }
-        }
-        sheet = screen
-        scroller.post { scroller.fullScroll(View.FOCUS_DOWN) }
-        if (keyboard) input.postDelayed({ input.requestFocus(); ime.showSoftInput(input, 0) }, 150)
-        if (!again) { screen.alpha = 0f; screen.animate().alpha(1f).setDuration(200).start() }
+        scroll?.post { scroll?.fullScroll(View.FOCUS_DOWN) }
     }
 
     private val stickerSizes = HashMap<String, Boolean>()
@@ -3008,7 +2979,8 @@ class MainActivity : Activity() {
             cell.addView(face, LinearLayout.LayoutParams(minOf(width, dp(116)), dp(100)))
             val name = LinearLayout(this).apply { gravity = Gravity.CENTER; setPadding(dp(6), dp(2), dp(6), 0) }
             if (m.thread in unread) name.addView(unreadDot(), LinearLayout.LayoutParams(dp(12), dp(12)).apply { rightMargin = dp(5) })
-            name.addView(label(who(m.address).name, 13f, dim).apply {
+            name.addView(label(who(m.address).name, 13f, if (m.thread in unread) fg else dim).apply {
+                if (m.thread in unread) typeface = Typeface.DEFAULT_BOLD
                 isSingleLine = true; ellipsize = android.text.TextUtils.TruncateAt.END; maxWidth = width - dp(30)
             })
             cell.addView(name, LinearLayout.LayoutParams(-1, -2))
@@ -3043,7 +3015,12 @@ class MainActivity : Activity() {
                 })
             }
             col.addView(head)
-            val text = label(plainBody(m.body), 15f, dim).apply { setLines(2); ellipsize = android.text.TextUtils.TruncateAt.END }
+            // Sin leer: el texto va claro y en negrita
+            val new = m.thread in unread
+            val text = label(plainBody(m.body), 15f, if (new) fg else dim).apply {
+                setLines(2); ellipsize = android.text.TextUtils.TruncateAt.END
+                if (new) typeface = Typeface.DEFAULT_BOLD
+            }
             val under = LinearLayout(this).apply { clipChildren = false }
             under.addView(text, LinearLayout.LayoutParams(0, -2, 1f))
             // Centrada bajo la flecha ">"
@@ -4401,13 +4378,7 @@ class MainActivity : Activity() {
         val rising = SystemClock.uptimeMillis() - riseStart < 380
         var first = -1
         // A qué mensaje responde cada respuesta y cuántas tiene cada original
-        val latestByQuote = HashMap<String, Msg>()
-        val parents = HashMap<Long, Msg>()
-        loaded.forEach { m ->
-            answerParts(m.body)?.let { (quote, _) -> latestByQuote[quote]?.let { parents[m.date] = it } }
-            // Varias respuestas al mismo texto siguen perteneciendo al primer mensaje del hilo
-            latestByQuote[quoteOf(m.body)] = m
-        }
+        val parents = parentsOf(loaded)
         val replies = parents.entries.groupBy({ it.value.date }, { it.key })
         fun talkOf(original: Msg) = listOf(original) + loaded.filter { parents[it.date]?.date == original.date }
         fun counter(original: Msg, count: Int) = label(if (count == 1) "1 respuesta" else "$count respuestas", 12f, blue).apply {
