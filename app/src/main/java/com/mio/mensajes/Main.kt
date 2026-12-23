@@ -1360,6 +1360,7 @@ class MainActivity : Activity() {
             leftMargin = dp(6); rightMargin = dp(6); bottomMargin = dp(6)
         })
         openPanel = { tab ->
+            closePanel?.invoke()
             panel.visibility = View.GONE
             getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(input.windowToken, 0)
             stickers.select(tab); stickers.visibility = View.VISIBLE
@@ -3365,7 +3366,7 @@ class MainActivity : Activity() {
         val thumb = m.image?.let {
             picture(applicationContext, it)
         }
-        val bubble: View = if (thumb != null) LinearLayout(this).apply {
+        val content: View = if (thumb != null) LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = side
             val fit = minOf(dp(220).toFloat() / thumb.width, dp(240).toFloat() / thumb.height)
             addView(ImageView(this@MainActivity).apply {
@@ -3383,6 +3384,7 @@ class MainActivity : Activity() {
                 addView(card, LinearLayout.LayoutParams(-2, -2))
             }
         }
+        val bubble = withSticker(content, m, mine)
         bubble.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
         val bw = bubble.measuredWidth
         val bh = bubble.measuredHeight
@@ -3408,9 +3410,6 @@ class MainActivity : Activity() {
             }, 150) }
         }
         item("sticker", "Añadir sticker") { stickerPicker(m, navBottom) }
-        if (prefs(this).contains("sticker_${m.date}")) item("x", "Quitar sticker") {
-            prefs(this).edit().remove("sticker_${m.date}").apply(); refreshChat()
-        }
         card.addView(View(this).apply { setBackgroundColor(Color.argb(60, 142, 142, 147)) },
             LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(4); bottomMargin = dp(4) })
         item("copy", "Copiar") {
@@ -3542,10 +3541,20 @@ class MainActivity : Activity() {
     private fun stickerPicker(m: Msg, navBottom: Int) {
         val root = findViewById<FrameLayout>(android.R.id.content)
         val shade = FrameLayout(this).apply { setOnClickListener { closeProfile() } }
-        val view = emojiPanel(navBottom) { value ->
-            prefs(this).edit().putString("sticker_${m.date}", value).apply()
-            closeProfile(); refreshChat()
+        // El panel sigue abierto: solo se cierra tocando fuera o con atrás
+        val key = "sticker_${m.date}"
+        val removeButton = label("Quitar sticker", 16f, Color.rgb(255, 69, 58)).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(4), 0, dp(10))
+            visibility = if (prefs(this@MainActivity).contains(key)) View.VISIBLE else View.GONE
         }
+        fun set(value: String?) {
+            prefs(this).edit().apply { if (value == null) remove(key) else putString(key, value) }.apply()
+            removeButton.visibility = if (value == null) View.GONE else View.VISIBLE
+            refreshChat()
+        }
+        removeButton.setOnClickListener { set(null) }
+        val view = emojiPanel(navBottom) { set(it) }
+        (view as LinearLayout).addView(removeButton, 0, LinearLayout.LayoutParams(-1, -2))
         shade.addView(view, FrameLayout.LayoutParams(-1, dp(340) + navBottom, Gravity.BOTTOM))
         root.addView(shade)
         sheet = shade
