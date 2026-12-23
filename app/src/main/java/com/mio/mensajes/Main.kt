@@ -1224,7 +1224,7 @@ class MainActivity : Activity() {
                 }
                 if (swiping && page != null) {
                     page.translationX = maxOf(0f, dx)
-                    if (behind?.parent === root) behind.translationX = -(page.width - maxOf(0f, dx)) * 0.25f
+                    if (behind?.parent === root) behind?.translationX = -(page.width - maxOf(0f, dx)) * 0.25f
                     return true
                 }
             }
