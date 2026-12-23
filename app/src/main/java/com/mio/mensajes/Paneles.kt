@@ -90,6 +90,14 @@ class StickerPanel(
                 if (editing) addView(c.text("✕", 13f, Color.WHITE).apply { background = c.shape(Color.GRAY, 11) },
                     FrameLayout.LayoutParams(c.px(22), c.px(22), Gravity.TOP or Gravity.END))
             }
+            // El botón + usa vistas propias: nunca toca una casilla reciclada
+            if (value == "＋") return FrameLayout(c).apply {
+                layoutParams = AbsListView.LayoutParams(-1, c.px(76))
+                addView(c.text("＋", 30f, fg).apply {
+                    gravity = Gravity.CENTER
+                    background = c.shape(if (dark) Color.rgb(58, 58, 60) else Color.rgb(222, 222, 227), 32)
+                }, FrameLayout.LayoutParams(c.px(64), c.px(64), Gravity.CENTER))
+            }
             val view = old as? TextView ?: c.text("", 34f, Color.BLACK)
             view.text = value
             view.setTextColor(fg)
@@ -97,14 +105,6 @@ class StickerPanel(
             view.layoutParams = AbsListView.LayoutParams(-1, c.px(if (tab == 1 || tab == 3) 76 else 58))
             // Los memojis van sobre un círculo de color
             view.background = if (tab == 3) c.shape(circle(i), 38) else null
-            if (value == "＋") return FrameLayout(c).apply {
-                layoutParams = AbsListView.LayoutParams(-1, c.px(76))
-                view.layoutParams = FrameLayout.LayoutParams(c.px(64), c.px(64), Gravity.CENTER)
-                view.textSize = 30f
-                view.background = c.shape(if (dark) Color.rgb(58, 58, 60) else Color.rgb(222, 222, 227), 32)
-                (view.parent as? ViewGroup)?.removeView(view)
-                addView(view)
-            }
             return view
         }
     }

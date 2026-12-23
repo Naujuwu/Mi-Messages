@@ -39,8 +39,11 @@ fun send(c: Context, to: String, text: String) {
         put(Sms.DATE, System.currentTimeMillis()); put(Sms.READ, 1)
     }
     val uri = c.contentResolver.insert(Sms.CONTENT_URI, v) ?: return
+    // La burbuja aparece ya, sin esperar a releer todos los mensajes
+    addNow(Msg(android.provider.Telephony.Threads.getOrCreateThreadId(c, to), to, text,
+        v.getAsLong(Sms.DATE), Sms.MESSAGE_TYPE_OUTBOX, true))
     try {
-        @Suppress("DEPRECATION") val sm = SmsManager.getDefault()
+        val sm = smsManager()
         val parts = sm.divideMessage(text)
         val done = PendingIntent.getBroadcast(c, 0, Intent(c, SentReceiver::class.java).setData(uri),
             PendingIntent.FLAG_IMMUTABLE)
@@ -962,6 +965,7 @@ class MainActivity : Activity() {
         if (!dark) window.decorView.systemUiVisibility =
             View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         chat = b?.getString("chat")
+        restoreMessages(this)
         Later.scheduleAll(this)
         if (b == null) read(intent)
         show()

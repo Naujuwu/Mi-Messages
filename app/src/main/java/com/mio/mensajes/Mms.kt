@@ -11,10 +11,13 @@ import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.provider.Telephony
 import android.telephony.SmsManager
+import android.telephony.SubscriptionManager
 import android.util.LruCache
 import android.widget.ImageView
 import android.widget.Toast
 import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
 import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -72,6 +75,15 @@ fun carrierLimit(): Int {
     return if (value > 0) minOf(value, 3 * 1024 * 1024) else 300 * 1024
 }
 
+// La SIM elegida para SMS (o para datos, si el teléfono "pregunta siempre")
+@Suppress("DEPRECATION")
+fun smsManager(data: Boolean = false): SmsManager {
+    val sms = SubscriptionManager.getDefaultSmsSubscriptionId()
+    val web = SubscriptionManager.getDefaultDataSubscriptionId()
+    val id = listOf(if (data) web else sms, if (data) sms else web).firstOrNull { it >= 0 }
+    return if (id != null) SmsManager.getSmsManagerForSubscriptionId(id) else SmsManager.getDefault()
+}
+
 // Usa la mayor calidad que quepa en el límite
 fun jpeg(source: Bitmap, caption: String = ""): ByteArray {
     // Deja espacio para las cabeceras y el comentario
@@ -109,8 +121,11 @@ private class Part(val type: String, val data: ByteArray)
 private fun store(c: Context, address: String, parts: List<Part>, box: Int): Uri? {
     val r = c.contentResolver
     val thread = Telephony.Threads.getOrCreateThreadId(c, address)
+    val date = System.currentTimeMillis() / 1000
+    var image: String? = null
+    var words = ""
     val uri = r.insert(Uri.parse("content://mms"), ContentValues().apply {
-        put("thread_id", thread); put("date", System.currentTimeMillis() / 1000); put("msg_box", box)
+        put("thread_id", thread); put("date", date); put("msg_box", box)
         put("read", if (box == 1) 0 else 1); put("m_type", if (box == 1) 132 else 128)
         put("ct_t", "application/vnd.wap.multipart.mixed")
     }) ?: return null
@@ -125,7 +140,11 @@ private fun store(c: Context, address: String, parts: List<Part>, box: Int): Uri
             if (text) { put("chset", 106); put("text", String(part.data)) }
         })
         if (!text && saved != null) r.openOutputStream(saved)?.use { it.write(part.data) }
+        if (text) words = String(part.data)
+        else if (saved != null) image = "content://mms/part/${saved.lastPathSegment}" +
+            if (part.type.startsWith("video/")) "#video" else if (part.type.startsWith("audio/")) "#audio" else ""
     }
+    if (box != 1) addNow(Msg(thread, address, words.ifEmpty { placeholder(image) }, date * 1000, box, true, image))
     // Avisa a la lista que ya están todas las partes
     r.notifyChange(Uri.parse("content://mms-sms/"), null)
     return uri
@@ -223,8 +242,7 @@ private fun transmit(c: Context, name: String, pdu: ByteArray, message: Uri?) {
     val done = PendingIntent.getBroadcast(c, name.hashCode(),
         Intent(c, MmsStatus::class.java).setAction("sent").setData(message ?: pduUri(name)).putExtra("file", name),
         PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-    @Suppress("DEPRECATION")
-    SmsManager.getDefault().sendMultimediaMessage(c, pduUri(name), null, null, done)
+    smsManager(true).sendMultimediaMessage(c, pduUri(name), null, null, done)
 }
 
 fun sendMms(c: Context, to: String, image: ByteArray, type: String, caption: String = "") {
@@ -243,6 +261,19 @@ fun sendMms(c: Context, to: String, image: ByteArray, type: String, caption: Str
 private fun setBox(c: Context, uri: Uri, box: Int) {
     c.contentResolver.update(uri, ContentValues().apply { put("msg_box", box) }, null, null)
     c.contentResolver.notifyChange(Uri.parse("content://mms-sms/"), null)
+}
+
+private fun mmsError(code: Int, http: Int): String {
+    val why = when (code) {
+        2 -> "el APN de MMS está mal configurado"
+        3 -> "no se pudo conectar con el servidor MMS"
+        4 -> "la operadora lo rechazó (HTTP $http)"
+        8 -> "no hay red de datos móviles"
+        9, 10 -> "no hay una SIM válida seleccionada"
+        11 -> "los datos móviles están apagados"
+        else -> "error del sistema"
+    }
+    return "MMS no enviado: $why (código $code)"
 }
 
 // ---------- Recepción ----------
@@ -266,8 +297,7 @@ fun downloadMms(c: Context, notification: ByteArray) {
         Intent(c, MmsStatus::class.java).setAction("got").setData(pduUri(name))
             .putExtra("file", name).putExtra("transaction", transaction),
         PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-    @Suppress("DEPRECATION")
-    SmsManager.getDefault().downloadMultimediaMessage(c, location, pduUri(name), null, done)
+    smsManager(true).downloadMultimediaMessage(c, location, pduUri(name), null, done)
 }
 
 class MmsStatus : BroadcastReceiver() {
@@ -276,7 +306,11 @@ class MmsStatus : BroadcastReceiver() {
         val ok = resultCode == Activity.RESULT_OK
         if (i.action == "sent") {
             val message = i.data
-            if (message?.authority == "mms") setBox(c, message, if (ok) 2 else 5)
+            if (message?.authority == "mms") {
+                setBox(c, message, if (ok) 2 else 5)
+                if (!ok) Toast.makeText(c, mmsError(resultCode, i.getIntExtra(SmsManager.EXTRA_MMS_HTTP_STATUS, 0)),
+                    Toast.LENGTH_LONG).show()
+            }
             file.delete()
             return
         }
@@ -330,8 +364,49 @@ fun refreshMessages(c: Context, changed: () -> Unit) {
         if (fresh != snapshot?.all) {
             snapshot = Snapshot(fresh)
             Handler(Looper.getMainLooper()).post(changed)
+            keep(app, fresh)
         }
     }
+}
+
+private fun placeholder(image: String?) = if (image == null) "MMS" else if (image.endsWith("#video")) VIDEO_TEXT
+    else if (image.endsWith("#audio")) AUDIO_TEXT else PHOTO_TEXT
+
+fun addNow(m: Msg) {
+    val data = snapshot ?: return
+    snapshot = Snapshot(listOf(m) + data.all)
+}
+
+// Copia en disco para abrir al instante, sin pantalla de carga
+private fun copyFile(c: Context) = File(c.filesDir, "mensajes.bin")
+
+fun restoreMessages(c: Context) {
+    if (snapshot != null || c.checkSelfPermission("android.permission.READ_SMS") != 0) return
+    try {
+        DataInputStream(copyFile(c).inputStream().buffered(1 shl 16)).use { input ->
+            fun text() = String(ByteArray(input.readInt()).also { input.readFully(it) })
+            val all = List(input.readInt()) {
+                Msg(input.readLong(), text(), text(), input.readLong(), input.readInt(), input.readBoolean(),
+                    text().ifEmpty { null })
+            }
+            snapshot = Snapshot(all)
+        }
+    } catch (e: Exception) {}
+}
+
+private fun keep(c: Context, all: List<Msg>) {
+    try {
+        val temp = File(c.filesDir, "mensajes.tmp")
+        DataOutputStream(temp.outputStream().buffered(1 shl 16)).use { out ->
+            fun text(s: String) { val b = s.toByteArray(); out.writeInt(b.size); out.write(b) }
+            out.writeInt(all.size)
+            all.forEach {
+                out.writeLong(it.thread); text(it.address); text(it.body); out.writeLong(it.date)
+                out.writeInt(it.type); out.writeBoolean(it.read); text(it.image ?: "")
+            }
+        }
+        temp.renameTo(copyFile(c))
+    } catch (e: Exception) {}
 }
 
 private fun readMms(c: Context): List<Msg> {
@@ -358,7 +433,7 @@ private fun readMms(c: Context): List<Msg> {
                 "type=${if (box == 1) 137 else 151}", null, null)?.use { a -> if (a.moveToFirst()) a.getString(0) else null }
                 ?.also { a -> addresses[id] = a } ?: ""
             val image = images[id]
-            val text = texts[id].orEmpty().ifEmpty { if (image == null) "MMS" else if (image.endsWith("#video")) VIDEO_TEXT else if (image.endsWith("#audio")) AUDIO_TEXT else PHOTO_TEXT }
+            val text = texts[id].orEmpty().ifEmpty { placeholder(image) }
             out.add(Msg(it.getLong(1), address, text, it.getLong(2) * 1000, box, box != 1 || it.getInt(4) == 1, image))
         }
     }
