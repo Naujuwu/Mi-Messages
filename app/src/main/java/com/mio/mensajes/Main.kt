@@ -388,6 +388,7 @@ class Glass(context: Context, private val source: View, private val dark: Boolea
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val node = if (Build.VERSION.SDK_INT >= 31) RenderNode("glass") else null
     var clear = false // cristal transparente estilo iOS 27
+        set(value) { field = value; if (value) elevation = 0f } // sin sombra: se veía oscura a través del cristal
     init {
         setWillNotDraw(false); elevation = if (fade == 0) 6 * d else 0f
         outlineProvider = object : ViewOutlineProvider() {
@@ -425,7 +426,7 @@ class Glass(context: Context, private val source: View, private val dark: Boolea
         if (fade == 0) c.drawPaint(paint)
         if (fade != 0) {
             val mask = Paint().apply {
-                shader = LinearGradient(0f, if (fade > 0) h * 0.3f else 26 * d, 0f, if (fade > 0) h else 0f,
+                shader = LinearGradient(0f, if (fade > 0) h * 0.3f else h * 0.7f, 0f, if (fade > 0) h else 0f,
                     Color.BLACK, Color.TRANSPARENT, Shader.TileMode.CLAMP)
                 xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
             }
@@ -2737,20 +2738,33 @@ class MainActivity : Activity() {
         val density = resources.displayMetrics.density
         val plain = if (dark) Color.rgb(44, 44, 47) else Color.rgb(233, 233, 235)
         val card = FrameLayout(this).apply { background = Bubble(plain, mine, tail, density) }
-        val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(12), dp(12), dp(12), dp(12)) }
+        val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(10), dp(8), dp(10), dp(8)) }
         val cover = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             background = round(Color.argb(60, 128, 128, 128)).apply { cornerRadius = dp(8).toFloat() }
             clipToOutline = true
         }
-        row.addView(cover, LinearLayout.LayoutParams(dp(64), dp(64)))
-        fun line(view: TextView) = view.apply { isSingleLine = true; ellipsize = android.text.TextUtils.TruncateAt.END }
-        val title = line(bold(service, 16f))
-        val artist = line(label("", 14f)).apply { visibility = View.GONE }
-        val site = line(label(service, 13f, dim))
+        row.addView(cover, LinearLayout.LayoutParams(dp(52), dp(52)))
+        // Un margen a los lados evita que las letras se corten en el borde
+        fun line(view: TextView) = view.apply {
+            isSingleLine = true; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(dp(2), 0, dp(2), 0)
+        }
+        val title = line(label(service, 15f)).apply { typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
+        val artist = line(label("", 13f)).apply { visibility = View.GONE }
+        val site = line(label(service, 12f, dim))
+        // Logo: el ícono de la app instalada en el teléfono
+        val app = when (service) {
+            "Spotify" -> "com.spotify.music"
+            "YouTube Music" -> "com.google.android.apps.youtube.music"
+            else -> "com.apple.android.music"
+        }
+        try {
+            val logo = packageManager.getApplicationIcon(app).apply { setBounds(0, 0, dp(14), dp(14)) }
+            site.setCompoundDrawables(logo, null, null, null); site.compoundDrawablePadding = dp(4)
+        } catch (e: android.content.pm.PackageManager.NameNotFoundException) {}
         val words = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         words.addView(title); words.addView(artist); words.addView(site)
-        row.addView(words, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(12); rightMargin = dp(10) })
+        row.addView(words, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8); rightMargin = dp(8) })
         val accent = when (service) { "Spotify" -> Color.rgb(29, 185, 84); else -> Color.rgb(250, 35, 59) }
         row.addView(object : View(this) {
             val p = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -2761,7 +2775,7 @@ class MainActivity : Activity() {
                 p.color = Color.WHITE
                 c.drawPath(Path().apply { moveTo(17f, 13f); lineTo(32f, 22f); lineTo(17f, 31f); close() }, p)
             }
-        }, LinearLayout.LayoutParams(dp(40), dp(40)))
+        }, LinearLayout.LayoutParams(dp(34), dp(34)))
         card.addView(row, FrameLayout.LayoutParams(width, -2).apply {
             if (mine) rightMargin = dp(6) else leftMargin = dp(6)
         })
@@ -4828,8 +4842,8 @@ class MainActivity : Activity() {
         val corner = if (mine) Gravity.START else Gravity.END
         val wrap = FrameLayout(this).apply { clipChildren = false }
         wrap.addView(view, FrameLayout.LayoutParams(-2, -2, side).apply {
-            bottomMargin = dp(36)
-            if (mine) leftMargin = dp(18) else rightMargin = dp(18)
+            bottomMargin = dp(20)
+            if (mine) leftMargin = dp(14) else rightMargin = dp(14)
         })
         val art = label(sticker, 34f).apply {
             setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 34f)
