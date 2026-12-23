@@ -780,7 +780,54 @@ object Links {
         BitmapFactory.decodeByteArray(data, 0, data.size, o)
     } catch (e: Exception) { null }
 
+    // Nombre del servicio si el enlace es una canción, álbum o lista; si no, null
+    fun music(u: String): String? {
+        val uri = Uri.parse(full(u))
+        val path = uri.pathSegments
+        return when (uri.host?.removePrefix("www.")) {
+            "open.spotify.com" -> "Spotify".takeIf { path.any { it == "track" || it == "album" || it == "playlist" } }
+            "spotify.link" -> "Spotify"
+            "music.youtube.com" -> "YouTube Music".takeIf { uri.getQueryParameter("v") != null }
+            "music.apple.com" -> "Apple Music".takeIf { appleId(uri) != null }
+            else -> null
+        }
+    }
+
+    private fun appleId(uri: Uri) = (uri.getQueryParameter("i") ?: uri.lastPathSegment)?.takeIf { id -> id.isNotEmpty() && id.all { it.isDigit() } }
+
+    private fun json(url: String) = org.json.JSONObject(String(bytes(url, 300_000)))
+
+    // Portada, nombre y artista (el artista va en "about")
+    private fun song(url: String, service: String): Preview? {
+        val uri = Uri.parse(url)
+        if (service == "Apple Music") {
+            val country = uri.pathSegments.firstOrNull()?.takeIf { it.length == 2 } ?: "us"
+            val item = json("https://itunes.apple.com/lookup?id=${appleId(uri)}&country=$country").getJSONArray("results").getJSONObject(0)
+            return Preview(item.optString("trackName").ifEmpty { item.getString("collectionName") },
+                picture(item.getString("artworkUrl100").replace("100x100", "300x300")), item.getString("artistName"))
+        }
+        if (service == "YouTube Music") {
+            val id = uri.getQueryParameter("v") ?: return null
+            val data = json("https://www.youtube.com/oembed?format=json&url=" + Uri.encode("https://www.youtube.com/watch?v=$id"))
+            // mqdefault no tiene franjas negras: el cuadro central es la portada
+            return Preview(data.getString("title"), picture("https://i.ytimg.com/vi/$id/mqdefault.jpg"),
+                data.getString("author_name").removeSuffix(" - Topic"))
+        }
+        val page = String(bytes(url, 600_000))
+        fun meta(name: String) = Regex("<meta[^>]*property=\"og:$name\"[^>]*content=\"([^\"]*)\"").find(page)
+            ?.let { android.text.Html.fromHtml(it.groupValues[1], 0).toString() }
+        val title = meta("title")
+        val cover = meta("image")
+        if (title != null && cover != null) {
+            val artist = if (url.contains("/playlist/")) "" else meta("description")?.substringBefore(" · ") ?: ""
+            return Preview(title, picture(cover), artist)
+        }
+        val data = json("https://open.spotify.com/oembed?url=" + Uri.encode(url))
+        return Preview(data.getString("title"), picture(data.getString("thumbnail_url")))
+    }
+
     private fun fetch(url: String): Preview {
+        music(url)?.let { service -> song(url, service)?.let { return it } }
         val uri = Uri.parse(url)
         val h = uri.host?.removePrefix("www.")?.removePrefix("m.") ?: ""
         val video = if (h == "youtu.be") uri.pathSegments.firstOrNull()
@@ -2584,6 +2631,7 @@ class MainActivity : Activity() {
 
     private fun linkCard(url: String, mine: Boolean, tail: Boolean, auto: Boolean,
                          max: Int = (resources.displayMetrics.widthPixels * 0.76f).toInt()): FrameLayout {
+        Links.music(url)?.let { return musicCard(url, it, mine, tail, auto, minOf(max, dp(290))) }
         val width = minOf(max, dp(310))
         val plain = if (dark) Color.rgb(44, 44, 47) else Color.rgb(233, 233, 235)
         val density = resources.displayMetrics.density
@@ -2646,6 +2694,58 @@ class MainActivity : Activity() {
         if (loaded) start() else site.text = "$host · Toca para ver la vista previa"
         card.setOnClickListener {
             if (!loaded) { loaded = true; site.text = host; start() }
+            else open(Intent(Intent.ACTION_VIEW, Uri.parse(Links.full(url))))
+        }
+        return card
+    }
+
+    // Tarjeta de canción como en iMessage: portada, nombre, artista, servicio y botón
+    private fun musicCard(url: String, service: String, mine: Boolean, tail: Boolean, auto: Boolean, width: Int): FrameLayout {
+        val density = resources.displayMetrics.density
+        val plain = if (dark) Color.rgb(44, 44, 47) else Color.rgb(233, 233, 235)
+        val card = FrameLayout(this).apply { background = Bubble(plain, mine, tail, density) }
+        val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(12), dp(12), dp(12), dp(12)) }
+        val cover = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            background = round(Color.argb(60, 128, 128, 128)).apply { cornerRadius = dp(8).toFloat() }
+            clipToOutline = true
+        }
+        row.addView(cover, LinearLayout.LayoutParams(dp(64), dp(64)))
+        fun line(view: TextView) = view.apply { isSingleLine = true; ellipsize = android.text.TextUtils.TruncateAt.END }
+        val title = line(bold(service, 16f))
+        val artist = line(label("", 14f)).apply { visibility = View.GONE }
+        val site = line(label(service, 13f, dim))
+        val words = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        words.addView(title); words.addView(artist); words.addView(site)
+        row.addView(words, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(12); rightMargin = dp(10) })
+        val accent = when (service) { "Spotify" -> Color.rgb(29, 185, 84); else -> Color.rgb(250, 35, 59) }
+        row.addView(object : View(this) {
+            val p = Paint(Paint.ANTI_ALIAS_FLAG)
+            override fun onDraw(c: Canvas) {
+                val u = getWidth() / 44f
+                c.scale(u, u)
+                p.color = accent; c.drawCircle(22f, 22f, 22f, p)
+                p.color = Color.WHITE
+                c.drawPath(Path().apply { moveTo(17f, 13f); lineTo(32f, 22f); lineTo(17f, 31f); close() }, p)
+            }
+        }, LinearLayout.LayoutParams(dp(40), dp(40)))
+        card.addView(row, FrameLayout.LayoutParams(width, -2).apply {
+            if (mine) rightMargin = dp(6) else leftMargin = dp(6)
+        })
+        fun start() = Links.load(url) { preview ->
+            title.text = preview.title
+            artist.text = preview.about
+            artist.visibility = if (preview.about.isEmpty()) View.GONE else View.VISIBLE
+            preview.image?.let {
+                cover.setImageBitmap(it)
+                card.background = Bubble(strongColor(it), mine, tail, density)
+                title.setTextColor(Color.WHITE); artist.setTextColor(Color.WHITE); site.setTextColor(Color.argb(180, 255, 255, 255))
+            }
+        }
+        var loaded = auto || Links.cached(url) != null
+        if (loaded) start() else site.text = "Toca para ver la canción"
+        card.setOnClickListener {
+            if (!loaded) { loaded = true; site.text = service; start() }
             else open(Intent(Intent.ACTION_VIEW, Uri.parse(Links.full(url))))
         }
         return card
@@ -3094,7 +3194,12 @@ class MainActivity : Activity() {
                 text = stamp(m.date); gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(6))
             })
             last = m.date
-            val text = plainBody(m.body)
+            val said = plainBody(m.body)
+            val auto = mine || who(m.address).name != m.address
+            val url = Links.first(said)
+            val text = caption(said, url, auto)
+            val card = url?.let { linkCard(it, mine, true, auto) }
+            val onlyLink = card != null && (text.isEmpty() || said.trim() == url)
             val big = m.image == null && jumbo(text)
             val bubble = label(text, if (big) 48f else 17f, if (mine) Color.WHITE else fg).apply {
                 if (!big) background = skin(mine, true)
@@ -3102,10 +3207,15 @@ class MainActivity : Activity() {
                 else setPadding(dp(if (mine) 14 else 20), dp(8), dp(if (mine) 20 else 14), dp(8))
                 maxWidth = resources.displayMetrics.widthPixels * 3 / 4
             }
-            val shown: View = if (m.image != null) photoBubble(m, bubble) else bubble
+            if (card != null && !onlyLink) bubble.background = skin(mine, false)
+            card?.setOnLongClickListener { actions(m); true }
+            val shown: View = if (onlyLink) card!! else if (m.image != null) photoBubble(m, bubble) else bubble
             shown.setOnLongClickListener { actions(m); true }
             box.addView(withReaction(shown, m, mine), LinearLayout.LayoutParams(-2, -2).apply {
                 gravity = side; leftMargin = dp(10); rightMargin = dp(10); topMargin = dp(8)
+            })
+            if (card != null && !onlyLink) box.addView(card, LinearLayout.LayoutParams(-2, -2).apply {
+                gravity = side; leftMargin = dp(10); rightMargin = dp(10); topMargin = dp(2)
             })
             if (mine && (m.type == Sms.MESSAGE_TYPE_FAILED || m.type == Sms.MESSAGE_TYPE_OUTBOX))
                 box.addView(label(if (m.type == Sms.MESSAGE_TYPE_FAILED) "No enviado" else "Enviando…", 11f,
@@ -3700,7 +3810,14 @@ class MainActivity : Activity() {
                     image.layoutParams = image.layoutParams.apply { width = w; height = h }
                 }
             }
-            val words = x.image == null || (x.body != PHOTO_TEXT && x.body != VIDEO_TEXT)
+            val audio = !stacked && x.image?.endsWith("#audio") == true
+            if (audio) chatBox.addView(photoBubble(x, label(said, 16f, if (mine) Color.WHITE else fg).apply {
+                background = Bubble(if (mine) blue else incomingColor, mine, tail, resources.displayMetrics.density)
+                setPadding(dp(if (mine) 14 else 20), dp(8), dp(if (mine) 20 else 14), dp(8))
+            }), LinearLayout.LayoutParams(-2, -2).apply {
+                gravity = if (mine) Gravity.END else Gravity.START; topMargin = dp(2); bottomMargin = dp(if (tail) 5 else 0)
+            })
+            val words = !audio && (x.image == null || (x.body != PHOTO_TEXT && x.body != VIDEO_TEXT))
             val big = x.image == null && jumbo(text)
             if (!stacked && !onlyLink && words) chatBox.addView(withReaction(label(text, if (big) 46f else 16f, if (mine) Color.WHITE else fg).apply {
                 if (!big) background = Bubble(if (mine) blue else incomingColor, mine, tail, resources.displayMetrics.density)
@@ -4498,7 +4615,7 @@ class MainActivity : Activity() {
         val thumb = m.image?.takeUnless { it.endsWith("#audio") }?.let {
             picture(applicationContext, it)
         }
-        val content: View = if (thumb != null) LinearLayout(this).apply {
+        val content: View = if (m.image?.endsWith("#audio") == true) photoBubble(m, words) else if (thumb != null) LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = side
             val fit = minOf(dp(220).toFloat() / thumb.width, dp(240).toFloat() / thumb.height)
             addView(ImageView(this@MainActivity).apply {
@@ -4871,7 +4988,11 @@ class MainActivity : Activity() {
             }
             if (threaded && (original == null || original.date != prev?.date)) {
                 val theirs = original?.let { it.type == Sms.MESSAGE_TYPE_INBOX } ?: !mine
-                val ghost = label(answer!!.first, 13f, dim).apply {
+                val quoted = original?.let { Links.first(plainBody(it.body)) }
+                val ghost: View = if (quoted != null) linkCard(quoted, !theirs, false,
+                    !theirs || who(to).name != to, dp(240)).apply {
+                    alpha = 0.6f; setOnClickListener { showThread(talkOf(original!!)) }
+                } else label(answer!!.first, 13f, dim).apply {
                     maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
                     maxWidth = resources.displayMetrics.widthPixels * 2 / 3
                     setPadding(dp(13), dp(6), dp(13), dp(6))
