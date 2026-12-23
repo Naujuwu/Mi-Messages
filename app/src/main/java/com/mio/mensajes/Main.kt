@@ -1094,7 +1094,7 @@ class MainActivity : Activity() {
     private fun label(t: String, size: Float, color: Int = fg) = TextView(this).apply { text = t; textSize = size; setTextColor(color) }
     private fun bold(t: String, size: Float) = label(t, size).apply { typeface = Typeface.DEFAULT_BOLD }
     private fun button(kind: String, color: Int, back: Int, action: () -> Unit) =
-        Icon(this, kind, color).apply { background = round(back); setOnClickListener { action() } }
+        Icon(this, kind, color).apply { background = round(back); springy(this); setOnClickListener { action() } }
 
     private fun who(a: String) = people.getOrPut(a) {
         try {
@@ -1169,6 +1169,79 @@ class MainActivity : Activity() {
         }
     }
 
+    // Los botones se encogen un poco al tocarlos
+    private fun springy(v: View) {
+        fun to(size: Float, time: Long) = android.animation.ObjectAnimator.ofPropertyValuesHolder(v,
+            android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, size),
+            android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, size)).setDuration(time)
+        v.stateListAnimator = android.animation.StateListAnimator().apply {
+            addState(intArrayOf(android.R.attr.state_pressed), to(0.9f, 90))
+            addState(intArrayOf(), to(1f, 180))
+        }
+    }
+
+    // Aparece creciendo con un pequeño rebote
+    private fun pop(v: View) {
+        v.scaleX = 0.6f; v.scaleY = 0.6f; v.alpha = 0f
+        v.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(240)
+            .setInterpolator(android.view.animation.OvershootInterpolator()).start()
+    }
+
+    // Los paneles suben desde abajo
+    private fun slideUp(v: View) {
+        v.translationY = dp(90).toFloat(); v.alpha = 0f
+        v.animate().translationY(0f).alpha(1f).setDuration(240)
+            .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+    }
+
+    // Deslizar la cabecera del chat hacia la derecha vuelve atrás
+    private var swipeX = 0f
+    private var swipeY = 0f
+    private var swipeAt = 0L
+    private var swipeReady = false
+    private var swiping = false
+
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        val page = findViewById<FrameLayout>(android.R.id.content)?.getChildAt(0)
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                val top = if (Build.VERSION.SDK_INT >= 30)
+                    window.decorView.rootWindowInsets?.getInsets(WindowInsets.Type.systemBars())?.top ?: 0 else dp(24)
+                swipeX = e.rawX; swipeY = e.rawY; swipeAt = e.eventTime; swiping = false
+                swipeReady = chat != null && sheet == null && picked == null && e.rawY < top + dp(110)
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val dx = e.rawX - swipeX
+                if (!swiping && swipeReady && dx > dp(24) && dx > 2 * Math.abs(e.rawY - swipeY)) {
+                    swiping = true
+                    // El botón bajo el dedo ya no cuenta como tocado
+                    val stop = MotionEvent.obtain(e)
+                    stop.action = MotionEvent.ACTION_CANCEL
+                    super.dispatchTouchEvent(stop); stop.recycle()
+                }
+                if (swiping) { page?.translationX = maxOf(0f, dx); return true }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (swiping) {
+                swiping = false
+                val dx = e.rawX - swipeX
+                val fast = dx / maxOf(1L, e.eventTime - swipeAt) > 0.9f
+                if (page != null && e.actionMasked == MotionEvent.ACTION_UP && (dx > page.width / 3 || fast))
+                    page.animate().translationX(page.width.toFloat()).setDuration(160).withEndAction {
+                        closePanel?.invoke()
+                        onBackPressed()
+                        // Si solo se cerró algo encima, la pantalla vuelve a su sitio
+                        page.translationX = 0f
+                    }.start()
+                else page?.animate()?.translationX(0f)?.setDuration(180)?.start()
+                return true
+            }
+        }
+        return super.dispatchTouchEvent(e)
+    }
+
+    private var shownChat: String? = null
+    private var shownFocus = 0L
+
     private fun show() {
         closeProfile()
         scheduler = null; openPanel = null; closePanel = null; openDrawing = null; openTouch = null; attachSketch = null; openGallery = null; openVoice = null; pauseVoice = null
@@ -1179,6 +1252,17 @@ class MainActivity : Activity() {
         val to = chat
         if (focus != null && to != focusChat) { focus = null; focusShot = null; replying = null }
         if (to == null) homeScreen() else chatScreen(to)
+        val page = findViewById<FrameLayout>(android.R.id.content).getChildAt(0)
+        val thread = focus?.date ?: 0L
+        if (page != null && to != shownChat) {
+            // Entrar a un chat desliza desde la derecha; volver, desde la izquierda
+            val width = resources.displayMetrics.widthPixels
+            page.translationX = if (to != null) width * 0.3f else -width * 0.15f
+            page.alpha = 0.3f
+            page.animate().translationX(0f).alpha(1f).setDuration(240)
+                .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+        } else if (thread != shownFocus) list?.let { slideUp(it) }
+        shownChat = to; shownFocus = thread
     }
 
     private fun homeScreen() {
@@ -1188,7 +1272,7 @@ class MainActivity : Activity() {
         val screen = FrameLayout(this).apply { setBackgroundColor(bg) }
         screen.addView(scroll, FrameLayout.LayoutParams(-1, -1))
         scroll!!.clipToPadding = false
-        fun glass(fade: Int = 0) = Glass(this, content, dark, fade).also { glasses.add(it) }
+        fun glass(fade: Int = 0) = Glass(this, content, dark, fade).also { glasses.add(it); springy(it) }
         val topFade = glass(1)
         val bottomFade = glass(-1)
         screen.addView(topFade, FrameLayout.LayoutParams(-1, dp(90), Gravity.TOP))
@@ -1337,7 +1421,7 @@ class MainActivity : Activity() {
         fun glass(fade: Int = 0) = Glass(this, content, dark, fade).also {
             if (colored) it.backdrop = wallpaper(walls[wall])
             if (shot != null) it.backdrop = android.graphics.drawable.BitmapDrawable(resources, shot)
-            glasses.add(it)
+            glasses.add(it); springy(it)
         }
         val topFade = glass(1)
         val bottomFade = glass(-1)
@@ -1420,6 +1504,8 @@ class MainActivity : Activity() {
         }
         fun toggle() {
             val empty = input.text.isBlank() && linked == null && (sketch == null || sketchChat != to) && (picks.isEmpty() || pickChat != to) && (clip == null || clipChat != to)
+            if (!empty && up.visibility != View.VISIBLE) pop(up)
+            if (empty && wave.visibility != View.VISIBLE) pop(wave)
             wave.visibility = if (empty) View.VISIBLE else View.GONE
             up.visibility = if (empty) View.GONE else View.VISIBLE
         }
@@ -1523,11 +1609,16 @@ class MainActivity : Activity() {
             }
             strip.visibility = if (alone && linked == null) View.GONE else View.VISIBLE
             val total = shots.childCount + if (linked != null) 1 else 0
-            if (total > count) strip.post { strip.smoothScrollTo(cards.width, 0) }
+            if (total > count) {
+                if (shots.childCount > 0) pop(shots.getChildAt(shots.childCount - 1))
+                strip.post { strip.smoothScrollTo(cards.width, 0) }
+            }
             count = total
+            val wasHidden = up.visibility != View.VISIBLE
             val empty = input.text.isBlank() && linked == null && image == null && chosen.isEmpty() && attached == null
             wave.visibility = if (empty) View.VISIBLE else View.GONE
             up.visibility = if (empty) View.GONE else View.VISIBLE
+            if (wasHidden && !empty) pop(up)
         }
         attachSketch = { showSketch() }
         showSketch()
@@ -1596,7 +1687,7 @@ class MainActivity : Activity() {
             closePanel?.invoke()
             panel.visibility = View.GONE
             getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(input.windowToken, 0)
-            stickers.select(tab); stickers.visibility = View.VISIBLE
+            stickers.select(tab); stickers.visibility = View.VISIBLE; slideUp(stickers)
         }
         var canvasPanel: View? = null
         closePanel = {
@@ -1609,6 +1700,7 @@ class MainActivity : Activity() {
             closePanel?.invoke(); panel.visibility = View.GONE
             getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(input.windowToken, 0)
             canvasPanel = drawingPad().also {
+                slideUp(it)
                 dock.addView(it, LinearLayout.LayoutParams(-1, -2).apply {
                     leftMargin = dp(6); rightMargin = dp(6); bottomMargin = dp(6)
                 })
@@ -1628,6 +1720,7 @@ class MainActivity : Activity() {
                     }
                 }.start()
             }.also {
+                slideUp(it)
                 dock.addView(it, LinearLayout.LayoutParams(-1, dp(300)).apply {
                     leftMargin = dp(6); rightMargin = dp(6); bottomMargin = dp(6)
                 })
@@ -1643,6 +1736,7 @@ class MainActivity : Activity() {
                 showSketch()
             }, { closePanel?.invoke() })
             gallery = view
+            slideUp(view)
             dock.addView(view, LinearLayout.LayoutParams(-1, view.startHeight()).apply {
                 leftMargin = dp(6); rightMargin = dp(6); bottomMargin = dp(6)
             })
@@ -4211,7 +4305,11 @@ class MainActivity : Activity() {
                 if (current() == value) { background = round(blue); setTextColor(Color.WHITE) }
                 setOnClickListener {
                     react(m, if (current() == value) null else value)
-                    closeProfile(); refreshChat()
+                    val menu = sheet
+                    performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                    animate().scaleX(1.6f).scaleY(1.6f).setDuration(160)
+                        .setInterpolator(android.view.animation.OvershootInterpolator(3f))
+                        .withEndAction { if (sheet === menu) { closeProfile(); refreshChat() } }.start()
                 }
             }, LinearLayout.LayoutParams(dp(48), dp(48)))
         }
@@ -4367,13 +4465,45 @@ class MainActivity : Activity() {
         }
         thought.setOnClickListener { openEmojis() }
         cross.setOnClickListener { back() }
-        shade.setOnClickListener { if (picking) back() else closeProfile() }
+        fun leave() {
+            strip.animate().scaleX(0.5f).scaleY(0.5f).setDuration(150).start()
+            card.animate().scaleX(0.5f).scaleY(0.5f).setDuration(150).start()
+            shade.animate().alpha(0f).setDuration(150).withEndAction { if (sheet === shade) closeProfile() }.start()
+        }
+        shade.setOnClickListener { if (picking) back() else leave() }
 
         root.addView(shade)
         sheet = shade
-        dismiss = { if (picking) back() else closeProfile() }
+        dismiss = { if (picking) back() else leave() }
         shade.alpha = 0f
         shade.animate().alpha(1f).setDuration(160).start()
+        shade.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+
+        // El mensaje sube (o baja) desde donde estaba el dedo, con rebote
+        val spring = android.view.animation.OvershootInterpolator(1.4f)
+        bubble.translationY = (swipeY - shown / 2).coerceIn(top.toFloat(), maxOf(top.toFloat(), bottom - shown))
+        bubble.animate().translationY(bubbleY).setDuration(320).setInterpolator(spring).start()
+        // La barra de Tapback y el menú crecen desde el lado del mensaje
+        strip.alpha = 0f; card.alpha = 0f
+        strip.post {
+            strip.pivotX = if (mine) strip.width.toFloat() else 0f; strip.pivotY = strip.height.toFloat()
+            card.pivotX = if (mine) card.width.toFloat() else 0f; card.pivotY = 0f
+            listOf<View>(strip, card).forEach {
+                it.scaleX = 0.4f; it.scaleY = 0.4f
+                it.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(280).setInterpolator(spring).start()
+            }
+        }
+        // Las reacciones aparecen una tras otra
+        for (i in 0 until emojis.childCount) {
+            val one = emojis.getChildAt(if (mine) emojis.childCount - 1 - i else i)
+            one.scaleX = 0f; one.scaleY = 0f
+            one.animate().scaleX(1f).scaleY(1f).setStartDelay(60L + i * 30L).setDuration(260)
+                .setInterpolator(android.view.animation.OvershootInterpolator(2.5f))
+                .withEndAction { one.animate().setStartDelay(0) }.start()
+        }
+        thought.scaleX = 0f; thought.scaleY = 0f
+        thought.animate().scaleX(1f).scaleY(1f).setStartDelay(160).setDuration(260).setInterpolator(spring)
+            .withEndAction { thought.animate().setStartDelay(0) }.start()
     }
 
     // Globo de reacción sobre la esquina superior: derecha en los recibidos, izquierda en los míos
