@@ -14,6 +14,7 @@ object Glifos {
     private const val REFERENCIA = 20.5381f
 
     private val glifos = mapOf(
+        "memoji" to Glifo(R.drawable.memoji, 18.1844f, 22.6000f),
         "bell" to Glifo(R.drawable.bell, 19.3094f, 20.4808f),
         "bell_fill" to Glifo(R.drawable.bell_fill, 19.1828f, 20.7957f),
         "bell_slash" to Glifo(R.drawable.bell_slash, 22.0247f, 21.9636f),

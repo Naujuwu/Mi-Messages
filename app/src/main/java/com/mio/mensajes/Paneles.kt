@@ -93,10 +93,9 @@ class StickerPanel(
             // El botón + usa vistas propias: nunca toca una casilla reciclada
             if (value == "＋") return FrameLayout(c).apply {
                 layoutParams = AbsListView.LayoutParams(-1, c.px(76))
-                addView(c.text("＋", 30f, fg).apply {
-                    gravity = Gravity.CENTER
-                    background = c.shape(if (dark) Color.rgb(58, 58, 60) else Color.rgb(222, 222, 227), 32)
-                }, FrameLayout.LayoutParams(c.px(64), c.px(64), Gravity.CENTER))
+                addView(View(c).apply { background = c.shape(if (dark) Color.rgb(58, 58, 60) else Color.rgb(222, 222, 227), 32) },
+                    FrameLayout.LayoutParams(c.px(64), c.px(64), Gravity.CENTER))
+                addView(Icon(c, "plus", fg), FrameLayout.LayoutParams(c.px(44), c.px(44), Gravity.CENTER))
             }
             val view = old as? TextView ?: c.text("", 34f, Color.BLACK)
             view.text = value
@@ -329,27 +328,18 @@ class TabIcon(c: Context, private val kind: Int, private val color: Int) : View(
         strokeCap = android.graphics.Paint.Cap.ROUND; strokeJoin = android.graphics.Paint.Join.ROUND; strokeWidth = 2.8f
     }
     private val line = android.graphics.Paint.Style.STROKE
-    private val full = android.graphics.Paint.Style.FILL
     override fun onDraw(c: android.graphics.Canvas) {
         val u = minOf(width, height) / 40f
         c.translate((width - 40 * u) / 2, (height - 40 * u) / 2); c.scale(u, u)
         p.color = color; p.alpha = 190; p.style = line
         when (kind) {
-            0 -> { c.drawCircle(20f, 20f, 12f, p); c.drawLine(20f, 13f, 20f, 20f, p); c.drawLine(20f, 20f, 15f, 20f, p) }
+            0 -> Glifos.draw(context, c, "clock", 20f, 20f, 24f, color)
             1 -> c.drawPath(android.graphics.Path().apply {
                 moveTo(32f, 20f); arcTo(8f, 8f, 32f, 32f, 0f, -270f, false)
                 cubicTo(21f, 24f, 25f, 20f, 32f, 20f); lineTo(20f, 32f)
             }, p)
-            2 -> {
-                p.alpha = 255; p.style = line; c.drawCircle(20f, 20f, 12f, p)
-                p.style = full; c.drawCircle(15.5f, 17f, 2f, p); c.drawCircle(24.5f, 17f, 2f, p)
-                c.drawArc(13f, 14f, 27f, 28f, 20f, 140f, true, p)
-            }
-            else -> listOf(Triple(12f, 17f, 0xFF8E5CF7), Triple(28f, 17f, 0xFF34B3F1), Triple(20f, 24f, 0xFFFFB340)).forEach { (x, y, face) ->
-                p.style = full; p.color = face.toInt(); c.drawCircle(x, y, 9f, p)
-                p.color = 0xFF2B2B2E.toInt(); c.drawCircle(x - 3f, y - 1.5f, 1.3f, p); c.drawCircle(x + 3f, y - 1.5f, 1.3f, p)
-                p.style = line; p.strokeWidth = 1.4f; c.drawArc(x - 4f, y - 3f, x + 4f, y + 4.5f, 30f, 120f, false, p)
-            }
+            2 -> Glifos.draw(context, c, "face_smiling", 20f, 20f, 24f, color)
+            else -> Glifos.draw(context, c, "memoji", 20f, 20f, 24f, color)
         }
     }
 }
