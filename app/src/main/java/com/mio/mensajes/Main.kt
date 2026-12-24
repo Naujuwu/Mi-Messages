@@ -214,7 +214,18 @@ class Icon(context: Context, private val kind: String, var color: Int) : View(co
         if (kind == "up") c.translate((width - 44 * u) / 2, (height - 44 * u) / 2)
         c.scale(u, u)
         // La x y la flecha de detalle conservan su peso visual dentro del botón
-        val size = if (kind == "x") 19f else 25f
+        val size = when (kind) {
+            "x" -> 19f
+            "compose" -> 18.5f
+            "filter" -> 22f
+            "search" -> 23f
+            "video" -> 18.5f
+            "wave" -> 19f
+            "phone_fill" -> 19.5f
+            "video_fill" -> 16f
+            "envelope_fill" -> 16.5f
+            else -> 25f
+        }
         val tint = if (kind == "chevron") Color.argb(190, Color.red(color), Color.green(color), Color.blue(color)) else color
         if (Glifos.draw(context, c, kind, 22f, 22f, size, tint)) return
         // Solo quedan a mano los que no tienen XML: enviar y sticker
@@ -872,8 +883,9 @@ class MainActivity : Activity() {
             }
             cell.addView(image, FrameLayout.LayoutParams(dp(134), dp(170)))
         }
-        cell.addView(label("✕", 16f, if (audio) fg else Color.WHITE).apply {
-            gravity = Gravity.CENTER; setOnClickListener { VoicePlayer.stop(); vanish(cell, remove) }
+        cell.addView(Icon(this, "x", if (audio) fg else Color.WHITE).apply {
+            if (!audio) background = android.graphics.drawable.InsetDrawable(round(Color.argb(130, 0, 0, 0)), dp(7))
+            setOnClickListener { VoicePlayer.stop(); vanish(cell, remove) }
         }, FrameLayout.LayoutParams(dp(34), dp(34), Gravity.TOP or Gravity.END))
         return cell
     }
@@ -1068,6 +1080,8 @@ class MainActivity : Activity() {
     }
 
     // Los botones se encogen un poco al tocarlos
+    private fun sp(value: Int) = (value * resources.displayMetrics.scaledDensity).toInt()
+
     private fun springy(v: View) {
         fun to(size: Float, time: Long) = android.animation.ObjectAnimator.ofPropertyValuesHolder(v,
             android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, size),
@@ -1315,7 +1329,7 @@ class MainActivity : Activity() {
             }
         })
         pill.addView(search, FrameLayout.LayoutParams(-1, -1))
-        pill.addView(Icon(this, "search", dim), FrameLayout.LayoutParams(dp(40), dp(40), Gravity.CENTER_VERTICAL).apply { leftMargin = dp(6) })
+        pill.addView(Icon(this, "search", dim), FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER_VERTICAL).apply { leftMargin = dp(4) })
         pill.addView(clear, FrameLayout.LayoutParams(dp(40), dp(40), Gravity.END or Gravity.CENTER_VERTICAL).apply { rightMargin = dp(4) })
         bar.addView(pill, LinearLayout.LayoutParams(0, dp(46), 1f))
         val write = glass().apply { setOnClickListener { if (searching) closeSearch() else compose() } }
@@ -1551,7 +1565,7 @@ class MainActivity : Activity() {
             }
         }
         val chipText = label("", 15f, blue)
-        chip.addView(Icon(this, "clock_fill", blue), LinearLayout.LayoutParams(dp(18), dp(18)).apply { rightMargin = dp(6) })
+        chip.addView(Icon(this, "clock_fill", blue), LinearLayout.LayoutParams(sp(24), sp(24)).apply { rightMargin = dp(4) })
         chip.addView(chipText, LinearLayout.LayoutParams(0, -2, 1f))
         val chipClose = Icon(this, "x", blue)
         chip.addView(chipClose, LinearLayout.LayoutParams(dp(34), dp(34)))
@@ -1605,8 +1619,8 @@ class MainActivity : Activity() {
                         background = round(Color.BLACK).apply { cornerRadius = dp(20).toFloat() }; clipToOutline = true
                     }
                 }, FrameLayout.LayoutParams(-2, dp(if (!sketchPhoto && image.width == 320) 120 else 170)))
-                cell.addView(label("✕", 16f, Color.WHITE).apply {
-                    gravity = Gravity.CENTER; setShadowLayer(dp(4).toFloat(), 0f, 0f, Color.BLACK)
+                cell.addView(Icon(this, "x", Color.WHITE).apply {
+                    background = android.graphics.drawable.InsetDrawable(round(Color.argb(130, 0, 0, 0)), dp(7))
                     setOnClickListener { vanish(cell) { sketch = null; showSketch() } }
                 }, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.TOP or Gravity.END))
                 shots.addView(cell, LinearLayout.LayoutParams(-2, dp(if (!sketchPhoto && image.width == 320) 120 else 170)).apply { leftMargin = dp(4); rightMargin = dp(4) })
@@ -1621,8 +1635,8 @@ class MainActivity : Activity() {
                     background = round(Color.DKGRAY).apply { cornerRadius = dp(20).toFloat() }; clipToOutline = true
                     thumbnail(this, item)
                 }, FrameLayout.LayoutParams(-1, -1))
-                cell.addView(label("✕", 16f, Color.WHITE).apply {
-                    gravity = Gravity.CENTER; setShadowLayer(dp(4).toFloat(), 0f, 0f, Color.BLACK)
+                cell.addView(Icon(this, "x", Color.WHITE).apply {
+                    background = android.graphics.drawable.InsetDrawable(round(Color.argb(130, 0, 0, 0)), dp(7))
                     setOnClickListener { vanish(cell) { picks.remove(item); gallery?.refresh(); showSketch() } }
                 }, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.TOP or Gravity.END))
                 shots.addView(cell, LinearLayout.LayoutParams(dp(150), dp(170)).apply { leftMargin = dp(4); rightMargin = dp(4) })
@@ -1824,7 +1838,12 @@ class MainActivity : Activity() {
             minuteWheel.select(c.get(java.util.Calendar.MINUTE))
             halfWheel.select(c.get(java.util.Calendar.AM_PM))
         }
-        fun showTime(at: Long) { laterAt = at; chipText.text = "${pretty(at)}  ›" }
+        fun showTime(at: Long) {
+            laterAt = at
+            val value = SpannableStringBuilder("${pretty(at)}  ›")
+            value.setSpan(CapSpan(this@MainActivity, "chev", 1f), value.length - 1, value.length, 0)
+            chipText.text = value
+        }
         fun picked() {
             var at = java.util.Calendar.getInstance().apply {
                 timeInMillis = addDays(dayWheel.index)
@@ -2360,8 +2379,8 @@ class MainActivity : Activity() {
             val grid = GridLayout(this).apply { columnCount = 4; setPadding(0, dp(16), 0, 0) }
             val size = width / 4 - dp(12)
             walls.forEachIndexed { i, color ->
-                grid.addView(label(if (i == current) "✓" else "", 22f).apply {
-                    gravity = Gravity.CENTER
+                grid.addView(FrameLayout(this).apply {
+                    if (i == current) addView(Icon(this@MainActivity, "check", fg), FrameLayout.LayoutParams(dp(40), dp(40), Gravity.CENTER))
                     background = (if (i == 0) GradientDrawable().apply { setColor(bg) } else wallpaper(color)).apply {
                         cornerRadius = dp(16).toFloat(); setStroke(dp(if (i == current) 3 else 1), if (i == current) blue else line)
                     }
@@ -2561,7 +2580,7 @@ class MainActivity : Activity() {
         }
         words.addView(title); words.addView(about); words.addView(site)
         info.addView(words, LinearLayout.LayoutParams(0, -2, 1f))
-        info.addView(Icon(this, "chevron", dim), LinearLayout.LayoutParams(dp(22), dp(22)))
+        info.addView(Icon(this, "chev", dim), LinearLayout.LayoutParams(dp(28), dp(28)))
         content.addView(info)
         card.addView(content, FrameLayout.LayoutParams(width, -2).apply {
             if (mine) rightMargin = dp(6) else leftMargin = dp(6)
@@ -2632,7 +2651,7 @@ class MainActivity : Activity() {
                 c.scale(u, u)
                 p.color = accent; c.drawCircle(22f, 22f, 22f, p)
                 p.color = Color.WHITE
-                Glifos.draw(context, c, "play", 23.5f, 22f, 23f, Color.WHITE)
+                Glifos.draw(context, c, "play", 22f, 22f, 20f, Color.WHITE)
             }
         }, LinearLayout.LayoutParams(dp(34), dp(34)))
         card.addView(row, FrameLayout.LayoutParams(width, -2).apply {
@@ -3159,7 +3178,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8), dp(4), dp(8), dp(4))
             setOnClickListener { photoGrid(uris) }
         }
-        title.addView(Icon(this@MainActivity, "grid", blue), LinearLayout.LayoutParams(dp(20), dp(20)))
+        title.addView(Icon(this@MainActivity, "grid", blue), LinearLayout.LayoutParams(sp(24), sp(24)))
         title.addView(bold("${uris.size} $name", 14f).apply { setTextColor(blue); setPadding(dp(5), 0, 0, 0) })
         addView(title, LinearLayout.LayoutParams(-2, -2).apply { gravity = side })
         addView(PhotoStack(this@MainActivity, uris, mine, soft, { view(uris[it]) }, { actions(group[it]) }),
@@ -3215,7 +3234,7 @@ class MainActivity : Activity() {
         val tone = if (dark) Color.argb(215, 255, 255, 255) else dim
         gravity = Gravity.CENTER; setPadding(dp(16), dp(16), dp(16), dp(10))
         val text = SpannableStringBuilder("\u263E  ${who(to).name} tiene las notificaciones silenciadas")
-        text.setSpan(MoonSpan(), 0, 1, 0)
+        text.setSpan(CapSpan(context, "moon", 1.25f), 0, 1, 0)
         addView(label("", 13f, tone).apply { this.text = text; this.gravity = Gravity.CENTER })
     }
 
@@ -3361,8 +3380,8 @@ class MainActivity : Activity() {
             if (!editing) row.setOnLongClickListener { talkMenu(it, m); true }
             val dot = View(this)
             if (m.thread in unread) dot.background = unreadDot().background
-            row.addView(dot, LinearLayout.LayoutParams(dp(12), dp(12)).apply {
-                leftMargin = dp(2); rightMargin = dp(2); gravity = Gravity.CENTER_VERTICAL
+            row.addView(dot, LinearLayout.LayoutParams(dp(10), dp(10)).apply {
+                leftMargin = dp(3); rightMargin = dp(3); gravity = Gravity.CENTER_VERTICAL
             })
             row.addView(avatar(m.address, 48), LinearLayout.LayoutParams(dp(48), dp(48)).apply { gravity = Gravity.CENTER_VERTICAL })
             val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(9), dp(16), 0) }
@@ -3386,8 +3405,8 @@ class MainActivity : Activity() {
             // Centrada bajo la flecha ">"
             if (!editing && prefs(this).getBoolean("mute_" + key(m.address), false)) {
                 col.clipChildren = false; col.clipToPadding = false
-                under.addView(Icon(this, "bellfill", dim), LinearLayout.LayoutParams(dp(22), dp(22)).apply {
-                    rightMargin = -dp(8)
+                under.addView(Icon(this, "bellfill", dim), LinearLayout.LayoutParams(dp(28), dp(28)).apply {
+                    rightMargin = -dp(10)
                 })
             }
             col.addView(under)
@@ -3568,9 +3587,10 @@ class MainActivity : Activity() {
                 gravity = Gravity.CENTER_VERTICAL; setPadding(dp(14), 0, dp(14), 0)
                 item.run?.let { run -> setOnClickListener { screen.removeView(shade); run() } }
             }
-            if (item.run != null) row.addView(label(if (item.checked) "✓" else "", 17f), LinearLayout.LayoutParams(dp(22), -2))
+            if (item.run != null) row.addView(Icon(this, "check", fg).apply { visibility = if (item.checked) View.VISIBLE else View.INVISIBLE },
+                LinearLayout.LayoutParams(dp(30), dp(30)).apply { leftMargin = -dp(4); rightMargin = -dp(4) })
             if (item.icon != null) row.addView(Icon(this, item.icon, item.color ?: fg), LinearLayout.LayoutParams(dp(34), dp(34)))
-            row.addView(label(item.text, if (item.run == null) 14f else 17f, item.color ?: fg).apply { setPadding(dp(8), 0, 0, 0); isSingleLine = true })
+            row.addView(label(item.text, if (item.run == null) 14f else 17f, item.color ?: fg).apply { setPadding(dp(if (item.run == null) 28 else 8), 0, 0, 0); isSingleLine = true })
             col.addView(row, LinearLayout.LayoutParams(-1, dp(46)))
         }
         card.addView(col, FrameLayout.LayoutParams(-1, -2))
@@ -3582,6 +3602,10 @@ class MainActivity : Activity() {
             topMargin = y; rightMargin = dp(16)
         })
         shade.elevation = dp(24).toFloat()
+        shade.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) { filterBadge?.alpha = 0f }
+            override fun onViewDetachedFromWindow(v: View) { filterBadge?.alpha = 1f }
+        })
         screen.addView(shade, FrameLayout.LayoutParams(-1, -1))
         card.alpha = 0f; card.scaleX = 0.9f; card.scaleY = 0.9f
         card.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(180).start()
@@ -3795,11 +3819,11 @@ class MainActivity : Activity() {
             val incoming = msgs.lastOrNull { it.type == Sms.MESSAGE_TYPE_INBOX }
             val muted = prefs(this).getBoolean("mute_$k", false)
             item(if (k in marked(this, "pins")) "pinoff" else "pin", if (k in marked(this, "pins")) "Dejar de fijar" else "Fijar", fg) { pin(m); show() }
-            if (unread || incoming != null) item("unread", if (unread) "Marcar como leído" else "Marcar como no leído", fg) {
+            if (unread || incoming != null) item(if (unread) "message" else "unread", if (unread) "Marcar como leído" else "Marcar como no leído", fg) {
                 if (unread) markRead("${m.thread}", m.address) else markUnread(incoming!!, incoming.date)
                 show()
             }
-            item("belloff", if (muted) "Mostrar alertas" else "Ocultar alertas", fg) {
+            item(if (muted) "bellon" else "belloff", if (muted) "Mostrar alertas" else "Ocultar alertas", fg) {
                 prefs(this).edit().putBoolean("mute_$k", !muted).apply(); fill()
             }
             if (k in marked(this, "junk")) item("junk", "Quitar de No deseados", fg) { toggle(this, "junk", k); show() }
@@ -5181,28 +5205,19 @@ class TypingDots(context: Context, color: Int, private val dot: Int) : View(cont
     }
 }
 
-// Luna del mismo tamaño y altura que las letras
-class MoonSpan : android.text.style.ReplacementSpan() {
+// Símbolo dentro de una línea de texto, proporcional a las mayúsculas
+class CapSpan(private val context: Context, private val name: String, private val scale: Float) : android.text.style.ReplacementSpan() {
     private fun cap(paint: Paint) = android.graphics.Rect().also { paint.getTextBounds("H", 0, 1, it) }.height().toFloat()
 
     override fun getSize(paint: Paint, text: CharSequence?, start: Int, end: Int, fm: Paint.FontMetricsInt?): Int {
         if (fm != null) paint.getFontMetricsInt(fm)
-        return Math.ceil(cap(paint).toDouble()).toInt()
+        return Math.ceil((cap(paint) * scale).toDouble()).toInt()
     }
 
     override fun draw(c: Canvas, text: CharSequence?, start: Int, end: Int, x: Float, top: Int, y: Int, bottom: Int, paint: Paint) {
-        val moon = Path().apply { addCircle(21f, 23f, 15f, Path.Direction.CW) }
-        moon.op(Path().apply { addCircle(30f, 16f, 13f, Path.Direction.CW) }, Path.Op.DIFFERENCE)
-        val box = android.graphics.RectF().also { moon.computeBounds(it, true) }
-        val scale = cap(paint) / box.height()
-        c.save()
-        c.translate(x, y - cap(paint))
-        c.scale(scale, scale)
-        c.translate(-box.left, -box.top)
-        val style = paint.style
-        paint.style = Paint.Style.FILL
-        c.drawPath(moon, paint)
-        paint.style = style
-        c.restore()
+        // Centrado con las mayúsculas; el chevron mide de alto lo mismo que ellas
+        val side = cap(paint) * scale
+        val longest = if (name == "moon") 20.0434f else 17.2969f
+        Glifos.draw(context, c, name, x + side / 2f, y - cap(paint) / 2f, side * 20.5381f / longest, paint.color)
     }
 }

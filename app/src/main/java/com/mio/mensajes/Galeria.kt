@@ -124,8 +124,7 @@ class GalleryPanel(c: Context, private val picks: MutableList<String>, private v
         header.addView(TextView(c).apply {
             text = "Selecciona hasta $MAX_PICKS"; setTextColor(Color.WHITE); textSize = 15f; gravity = Gravity.CENTER
         }, FrameLayout.LayoutParams(-1, -1))
-        header.addView(TextView(c).apply {
-            text = "✓"; setTextColor(Color.WHITE); textSize = 22f; gravity = Gravity.CENTER
+        header.addView(Icon(c, "check", Color.WHITE).apply {
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.rgb(10, 132, 255)) }
             setOnClickListener { glide(small) }
         }, FrameLayout.LayoutParams(px(44), px(44), Gravity.END or Gravity.CENTER_VERTICAL).apply { rightMargin = px(14) })

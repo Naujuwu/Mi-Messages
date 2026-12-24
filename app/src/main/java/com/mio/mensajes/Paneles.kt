@@ -87,7 +87,7 @@ class StickerPanel(
             if (value.startsWith("/")) return FrameLayout(c).apply {
                 layoutParams = AbsListView.LayoutParams(-1, c.px(76))
                 addView(ImageView(c).apply { setImageBitmap(BitmapFactory.decodeFile(value)) }, FrameLayout.LayoutParams(-1, -1))
-                if (editing) addView(c.text("✕", 13f, Color.WHITE).apply { background = c.shape(Color.GRAY, 11) },
+                if (editing) addView(Icon(c, "x", Color.WHITE).apply { background = c.shape(Color.GRAY, 11) },
                     FrameLayout.LayoutParams(c.px(22), c.px(22), Gravity.TOP or Gravity.END))
             }
             // El botón + usa vistas propias: nunca toca una casilla reciclada
