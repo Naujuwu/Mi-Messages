@@ -363,10 +363,6 @@ class AppIcon(context: Context, private val kind: String) : View(context) {
                     c.drawLine(12f + i * 4, 22f - h / 2, 12f + i * 4, 22f + h / 2, p)
                 }
             }
-            "translate" -> {
-                p.style = Paint.Style.FILL; p.color = white; p.textSize = 17f; p.textAlign = Paint.Align.CENTER
-                c.drawText("文A", 20f, 26f, p); p.textAlign = Paint.Align.LEFT
-            }
             "images" -> { stroke(white, 3f); c.drawCircle(20f, 20f, 8f, p); c.drawLine(26f, 26f, 32f, 32f, p) }
             "checkin" -> { stroke(Color.BLACK, 4f); c.drawPath(Path().apply { moveTo(13f, 23f); lineTo(19f, 30f); lineTo(31f, 14f) }, p) }
             "store" -> {
@@ -1509,8 +1505,6 @@ class MainActivity : Activity() {
         var laterAt: Long? = null
         var laterId: Long? = null
         var closeLater: () -> Unit = {}
-        // Texto escrito y su traducción
-        var translated = "" to ""
         val up = button("up", Color.WHITE, blue) {
             val t = joined(input.text.toString(), linked)
             val at = laterAt
@@ -1567,17 +1561,9 @@ class MainActivity : Activity() {
                 }
             } else if (t.isNotBlank()) {
                 val quoted = replying?.takeIf { key(it.first) == key(to) }
-                val translating = Traductor.lang(this, to) != null && Links.first(t) == null
-                if (translating && translated.first != t.trim()) {
-                    Toast.makeText(this, "Traduciendo… toca la flecha de nuevo", Toast.LENGTH_SHORT).show()
-                    Traductor.outgoing(this, to, t.trim()) { translated = t.trim() to it }
-                    return@button
-                }
-                val words = if (translating) translated.second else t
-                if (translating) Traductor.remember(this, to, words, t.trim())
-                val out = if (focus != null) threadCaption(words) else if (quoted == null) words else "↪ “${quoted.second}”\n$words"
+                val out = if (focus != null) threadCaption(t) else if (quoted == null) t else "↪ “${quoted.second}”\n$t"
                 if (effectsPanel?.parent != null) closePanel?.invoke()
-                val coded = if (translating) out else out + Efectos.pack(input.text)
+                val coded = out + Efectos.pack(input.text)
                 if (at == null) send(this, to, coded) else {
                     if (at <= System.currentTimeMillis()) {
                         Toast.makeText(this, "Elige una hora futura", Toast.LENGTH_SHORT).show(); return@button
@@ -1639,36 +1625,6 @@ class MainActivity : Activity() {
         line.addView(up, FrameLayout.LayoutParams(dp(42), dp(32), Gravity.END or Gravity.BOTTOM).apply {
             rightMargin = dp(6); bottomMargin = dp(6)
         })
-        val code = Traductor.lang(this, to)
-        if (code != null) {
-            stack.addView(label("Traduciendo ${Traductor.name(code)} ⇅", 13f, blue).apply {
-                gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(2))
-                setOnClickListener { Traductor.choose(this@MainActivity, to) { show() } }
-            }, LinearLayout.LayoutParams(-1, -2))
-            val preview = label("", 14f, dim).apply {
-                visibility = View.GONE; setPadding(dp(16), dp(6), dp(16), 0)
-            }
-            stack.addView(preview, LinearLayout.LayoutParams(-1, -2))
-            val refresh = Runnable {
-                val source = input.text.toString().trim()
-                if (source.isEmpty() || Links.first(source) != null) preview.visibility = View.GONE
-                else Traductor.outgoing(this, to, source) {
-                    if (input.text.toString().trim() == source) {
-                        translated = source to it
-                        preview.text = it; preview.visibility = View.VISIBLE
-                    }
-                }
-            }
-            input.addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-                override fun afterTextChanged(s: Editable?) {
-                    input.removeCallbacks(refresh)
-                    if (s.isNullOrBlank()) preview.visibility = View.GONE else input.postDelayed(refresh, 400)
-                }
-            })
-            input.post(refresh)
-        }
         stack.addView(line)
         val shots = LinearLayout(this)
         val cards = LinearLayout(this)
@@ -4118,7 +4074,6 @@ class MainActivity : Activity() {
         option("touch", "Digital Touch", mms, openTouch?.takeIf { behind == null })
         option("drawing", "Dibujo", soon, openDrawing?.takeIf { behind == null })
         option("location", "Ubicación", soon) { shareLocation() }
-        option("translate", "Traducir", mms, chat?.takeIf { behind == null }?.let { who -> { Traductor.choose(this, who) { show() } } })
         option("memoji", "Memoji", soon, openPanel?.takeIf { behind == null }?.let { o -> { o(3) } })
         option("sticker", "Stickers", soon, openPanel?.takeIf { behind == null }?.let { o -> { o(1) } })
         val open = scheduler?.takeIf { behind == null }
@@ -5078,7 +5033,6 @@ class MainActivity : Activity() {
                     Efectos.show(bubble, m, text)
                 }
             } else Efectos.show(bubble, m, text)
-            if (!big && !stacked) Traductor.show(bubble, to, mine, body)
             val marks = picked
             val url = if (stacked) null else Links.first(body)
             val card = url?.let { linkCard(it, mine, tail, mine || who(to).name != to) }
