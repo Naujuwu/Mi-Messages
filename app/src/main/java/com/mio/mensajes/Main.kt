@@ -1551,7 +1551,7 @@ class MainActivity : Activity() {
             }
         }
         val chipText = label("", 15f, blue)
-        chip.addView(Icon(this, "clock", blue), LinearLayout.LayoutParams(dp(18), dp(18)).apply { rightMargin = dp(6) })
+        chip.addView(Icon(this, "clock_fill", blue), LinearLayout.LayoutParams(dp(18), dp(18)).apply { rightMargin = dp(6) })
         chip.addView(chipText, LinearLayout.LayoutParams(0, -2, 1f))
         val chipClose = Icon(this, "x", blue)
         chip.addView(chipClose, LinearLayout.LayoutParams(dp(34), dp(34)))
@@ -2293,12 +2293,12 @@ class MainActivity : Activity() {
         fun action(kind: String, enabled: Boolean, run: () -> Unit) = actions.addView(
             button(kind, if (enabled) fg else dim, card) { if (enabled) run() },
             LinearLayout.LayoutParams(dp(54), dp(54)).apply { leftMargin = dp(10); rightMargin = dp(10) })
-        action("phone", true) { choosePerson { open(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", it, null))) } }
-        action("video", true) {
+        action("phone_fill", true) { choosePerson { open(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", it, null))) } }
+        action("video_fill", true) {
             choosePerson { open(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", it, null))
                 .putExtra("android.telecom.extra.START_CALL_WITH_VIDEO_STATE", 3)) }
         }
-        action("mail", group || email != null) {
+        action("envelope_fill", group || email != null) {
             if (group) Toast.makeText(this, "No hay correo de grupo", Toast.LENGTH_SHORT).show()
             else open(Intent(Intent.ACTION_SENDTO, Uri.fromParts("mailto", email, null)))
         }
@@ -3529,7 +3529,7 @@ class MainActivity : Activity() {
 
         val incoming = load("thread_id=? AND type=1", arrayOf("${m.thread}")).firstOrNull()
         if (unread || incoming != null)
-            add(view.leading, if (unread) "bubblefill" else "unread", blue, 52, 52,
+            add(view.leading, if (unread) "bubblefill" else "message_badge_filled_fill", blue, 52, 52,
                 if (unread) "Marcar como leído" else "Marcar como no leído") {
                 if (unread) markRead("${m.thread}", m.address) else markUnread(incoming!!, incoming.date)
             }
