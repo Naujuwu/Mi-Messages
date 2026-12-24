@@ -168,7 +168,8 @@ object Lugar {
 
     // Mapa que se puede mover y acercar (Mapbox GL JS, estilo Standard de noche).
     // Queda encima de la imagen: si no carga, se sigue viendo la imagen
-    private fun web(c: Context, token: String, lat: Double, lon: Double): android.webkit.WebView {
+    private fun web(c: Context, token: String, lat: Double, lon: Double, nav: Int): android.webkit.WebView {
+        val lift = 74 + (nav / c.resources.displayMetrics.density).toInt()
         val view = android.webkit.WebView(c)
         view.settings.javaScriptEnabled = true
         view.settings.domStorageEnabled = true
@@ -182,7 +183,7 @@ object Lugar {
 <link href="$base.css" rel="stylesheet">
 <style>
 html,body,#map{margin:0;height:100%}
-.mapboxgl-ctrl-bottom-left,.mapboxgl-ctrl-bottom-right{bottom:74px}
+.mapboxgl-ctrl-bottom-left,.mapboxgl-ctrl-bottom-right{bottom:${lift}px}
 .me{width:18px;height:18px;border-radius:50%;background:#0a84ff;border:4px solid #fff;box-shadow:0 0 0 18px rgba(10,132,255,.22)}
 </style></head><body><div id="map"></div>
 <script src="$base.js"></script>
@@ -214,9 +215,9 @@ new mapboxgl.Marker({element: me}).setLngLat($point).addTo(map);
             clipToOutline = true
         }
         val map = ImageView(c).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
-        root.addView(map, FrameLayout.LayoutParams(-1, -1).apply { bottomMargin = nav })
+        root.addView(map, FrameLayout.LayoutParams(-1, -1))
         val screen = c.resources.displayMetrics
-        val tall = 800 * (screen.heightPixels * 45 / 100) / screen.widthPixels
+        val tall = 800 * (screen.heightPixels * 45 / 100 + nav) / screen.widthPixels
         val wait = TextView(c).apply { text = "Buscando ubicación…"; textSize = 16f; setTextColor(Color.WHITE) }
         root.addView(wait, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
 
@@ -235,8 +236,8 @@ new mapboxgl.Marker({element: me}).setLngLat($point).addTo(map);
             live = null
             val token = prefs(c).getString("mapbox", null)
             if (token.isNullOrEmpty()) return
-            live = web(c, token, here.latitude, here.longitude).also {
-                root.addView(it, 1, FrameLayout.LayoutParams(-1, -1).apply { bottomMargin = nav })
+            live = web(c, token, here.latitude, here.longitude, nav).also {
+                root.addView(it, 1, FrameLayout.LayoutParams(-1, -1))
             }
         }
         fun button(name: String, color: Int, tap: () -> Unit) = TextView(c).apply {
