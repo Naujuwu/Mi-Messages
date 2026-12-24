@@ -3161,7 +3161,7 @@ class MainActivity : Activity() {
                 maxWidth = resources.displayMetrics.widthPixels * 3 / 4
             }
             if (card != null && !onlyLink) bubble.background = skin(mine, false)
-            if (!big) Efectos.show(bubble, m, text)
+            Efectos.show(bubble, m, text)
             card?.setOnLongClickListener { actions(m); true }
             val shown: View = if (onlyLink) card!! else if (m.image != null) photoBubble(m, bubble) else bubble
             shown.setOnLongClickListener { actions(m); true }
@@ -3298,7 +3298,7 @@ class MainActivity : Activity() {
                 maxWidth = resources.displayMetrics.widthPixels * 3 / 4
                 setOnClickListener { menu() }
             }
-            if (!emoji) Efectos.restyle(bubble, item.text)
+            Efectos.restyle(bubble, item.text)
             box.addView(bubble, LinearLayout.LayoutParams(-2, -2).apply {
                 gravity = Gravity.END; rightMargin = dp(10); topMargin = dp(2); bottomMargin = dp(if (tail) 6 else 0)
             })
@@ -3791,7 +3791,7 @@ class MainActivity : Activity() {
                 if (big) setPadding(dp(4), 0, dp(4), 0)
                 else setPadding(dp(if (mine) 14 else 20), dp(8), dp(if (mine) 20 else 14), dp(8))
                 maxWidth = resources.displayMetrics.widthPixels * 2 / 3; setOnClickListener { enter() }
-            }.also { if (!big) Efectos.show(it, x, text) }, x, mine), LinearLayout.LayoutParams(-2, -2).apply {
+            }.also { Efectos.show(it, x, text) }, x, mine), LinearLayout.LayoutParams(-2, -2).apply {
                 gravity = if (mine) Gravity.END else Gravity.START; topMargin = dp(2); bottomMargin = dp(if (tail) 5 else 0)
             })
             if (!stacked && link != null) {
@@ -4590,7 +4590,7 @@ class MainActivity : Activity() {
             else setPadding(dp(if (mine) 14 else 20), dp(9), dp(if (mine) 20 else 14), dp(9))
             isClickable = true
         }
-        if (!big) Efectos.show(words, m, text)
+        Efectos.show(words, m, text)
         val thumb = m.image?.takeUnless { it.endsWith("#audio") }?.let {
             picture(applicationContext, it)
         }
@@ -4965,9 +4965,9 @@ class MainActivity : Activity() {
                 bubble.text = short
                 bubble.setOnClickListener {
                     expanded.add(m.date); bubble.text = text
-                    if (!big) Efectos.show(bubble, m, text)
+                    Efectos.show(bubble, m, text)
                 }
-            } else if (!big) Efectos.show(bubble, m, text)
+            } else Efectos.show(bubble, m, text)
             val marks = picked
             val url = if (stacked) null else Links.first(body)
             val card = url?.let { linkCard(it, mine, tail, mine || who(to).name != to) }
