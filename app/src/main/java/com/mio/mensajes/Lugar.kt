@@ -42,17 +42,15 @@ object Lugar {
     fun note(body: String) = body.replace(spot, "").trim()
 
     // Une las piezas de OpenStreetMap alrededor del punto y marca el centro
-    private fun draw(c: Context, lat: Double, lon: Double): Bitmap {
+    private fun draw(c: Context, lat: Double, lon: Double, width: Int = 768, height: Int = 512): Bitmap {
         val zoom = 16
         val tiles = (1 shl zoom).toDouble()
         val x = (lon + 180) / 360 * tiles
         val y = (1 - asinh(tan(lat * PI / 180)) / PI) / 2 * tiles
-        val width = 768
-        val height = 512
         val image = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(image)
         // Con clave de Mapbox se usa su mapa; si falla o no hay clave, OpenStreetMap
-        val mapbox = prefs(c).getString("mapbox", null)?.takeIf { it.isNotEmpty() }?.let { mapbox(it, lat, lon) }
+        val mapbox = prefs(c).getString("mapbox", null)?.takeIf { it.isNotEmpty() }?.let { mapbox(it, lat, lon, width, height) }
         canvas.drawColor(Color.rgb(232, 232, 226))
         val left = x * 256 - width / 2
         val top = y * 256 - height / 2
@@ -97,14 +95,14 @@ object Lugar {
         val app = c.applicationContext
         val main = android.os.Handler(android.os.Looper.getMainLooper())
         pool.execute {
-            val image = maps.get(text(lat, lon)) ?: try { draw(app, lat, lon) } catch (e: Exception) { null }
+            val image = maps.get(text(lat, lon) + " 768x512") ?: try { draw(app, lat, lon) } catch (e: Exception) { null }
             main.post { done(image) }
         }
     }
 
-    private fun mapbox(token: String, lat: Double, lon: Double): Bitmap? = try {
-        val url = "https://api.mapbox.com/styles/v1/mapbox/dark-v11/static/" +
-            String.format(Locale.US, "%.6f,%.6f,15/384x256@2x", lon, lat) + "?access_token=" + Uri.encode(token)
+    private fun mapbox(token: String, lat: Double, lon: Double, width: Int, height: Int): Bitmap? = try {
+        val url = "https://api.mapbox.com/styles/v1/mapbox/navigation-night-v1/static/" +
+            String.format(Locale.US, "%.6f,%.6f,15.16/%dx%d@2x", lon, lat, width / 2, height / 2) + "?access_token=" + Uri.encode(token)
         val link = URL(url).openConnection() as HttpURLConnection
         link.connectTimeout = 10000
         link.readTimeout = 10000
@@ -129,13 +127,13 @@ object Lugar {
             .setNegativeButton("Cancelar", null).show()
     }
 
-    private fun load(view: ImageView, lat: Double, lon: Double) {
-        val key = text(lat, lon)
+    private fun load(view: ImageView, lat: Double, lon: Double, width: Int = 768, height: Int = 512) {
+        val key = text(lat, lon) + " ${width}x$height"
         maps.get(key)?.let { view.setImageBitmap(it); return }
         val c = view.context.applicationContext
         pool.execute {
             try {
-                val image = draw(c, lat, lon)
+                val image = draw(c, lat, lon, width, height)
                 maps.put(key, image)
                 view.post { view.setImageBitmap(image) }
             } catch (e: Exception) {}
@@ -159,13 +157,49 @@ object Lugar {
             }
         }
         val map = ImageView(c).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(Color.rgb(60, 60, 62)) }
-        box.addView(map, LinearLayout.LayoutParams(px(c, 240), px(c, 150)))
+        box.addView(map, LinearLayout.LayoutParams(px(c, 240), px(c, 160)))
         box.addView(TextView(c).apply {
             text = note.ifEmpty { "Mi ubicación" }; textSize = 15f; setTextColor(Color.WHITE)
             setPadding(px(c, 14), px(c, 8), px(c, 14), px(c, 8))
         }, LinearLayout.LayoutParams(px(c, 240), -2))
         load(map, lat, lon)
         return box
+    }
+
+    // Mapa que se puede mover y acercar (Mapbox GL JS, estilo Standard de noche).
+    // Queda encima de la imagen: si no carga, se sigue viendo la imagen
+    private fun web(c: Context, token: String, lat: Double, lon: Double): android.webkit.WebView {
+        val view = android.webkit.WebView(c)
+        view.settings.javaScriptEnabled = true
+        view.settings.domStorageEnabled = true
+        view.setBackgroundColor(Color.TRANSPARENT)
+        // Arrastrar mueve el mapa, no el panel
+        view.setOnTouchListener { v, _ -> v.parent.requestDisallowInterceptTouchEvent(true); false }
+        val base = "https://api.mapbox.com/mapbox-gl-js/v3.35.3/mapbox-gl"
+        val point = String.format(Locale.US, "[%.6f,%.6f]", lon, lat)
+        val html = """<!doctype html><html><head>
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<link href="$base.css" rel="stylesheet">
+<style>
+html,body,#map{margin:0;height:100%}
+.mapboxgl-ctrl-bottom-left,.mapboxgl-ctrl-bottom-right{bottom:74px}
+.me{width:18px;height:18px;border-radius:50%;background:#0a84ff;border:4px solid #fff;box-shadow:0 0 0 18px rgba(10,132,255,.22)}
+</style></head><body><div id="map"></div>
+<script src="$base.js"></script>
+<script>
+mapboxgl.accessToken = ${org.json.JSONObject.quote(token)};
+var map = new mapboxgl.Map({container: 'map', style: 'mapbox://styles/mapbox/standard',
+  config: {basemap: {lightPreset: 'night'}}, center: $point, zoom: 15.16});
+var me = document.createElement('div');
+me.className = 'me';
+new mapboxgl.Marker({element: me}).setLngLat($point).addTo(map);
+</script></body></html>"""
+        view.loadDataWithBaseURL("https://localhost/", html, "text/html", "utf-8", null)
+        view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {}
+            override fun onViewDetachedFromWindow(v: View) { view.post { view.destroy() } }
+        })
+        return view
     }
 
     // Panel que ocupa el lugar del teclado
@@ -180,7 +214,9 @@ object Lugar {
             clipToOutline = true
         }
         val map = ImageView(c).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
-        root.addView(map, FrameLayout.LayoutParams(-1, -1))
+        root.addView(map, FrameLayout.LayoutParams(-1, -1).apply { bottomMargin = nav })
+        val screen = c.resources.displayMetrics
+        val tall = 800 * (screen.heightPixels * 45 / 100) / screen.widthPixels
         val wait = TextView(c).apply { text = "Buscando ubicación…"; textSize = 16f; setTextColor(Color.WHITE) }
         root.addView(wait, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
 
@@ -197,6 +233,17 @@ object Lugar {
         root.addView(handle, FrameLayout.LayoutParams(-1, px(c, 28)))
 
         var found: Location? = null
+        var live: android.webkit.WebView? = null
+        fun interactive() {
+            val here = found ?: return
+            live?.let { root.removeView(it) }
+            live = null
+            val token = prefs(c).getString("mapbox", null)
+            if (token.isNullOrEmpty()) return
+            live = web(c, token, here.latitude, here.longitude).also {
+                root.addView(it, 1, FrameLayout.LayoutParams(-1, -1).apply { bottomMargin = nav })
+            }
+        }
         fun button(name: String, color: Int, tap: () -> Unit) = TextView(c).apply {
             text = name; textSize = 17f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
             background = GradientDrawable().apply { setColor(color); cornerRadius = px(c, 26).toFloat() }
@@ -217,13 +264,14 @@ object Lugar {
             text = "Mapbox"; textSize = 13f; setTextColor(Color.WHITE)
             background = GradientDrawable().apply { setColor(Color.argb(170, 40, 40, 42)); cornerRadius = px(c, 14).toFloat() }
             setPadding(px(c, 12), px(c, 6), px(c, 12), px(c, 6))
-            setOnClickListener { askToken(c) { found?.let { load(map, it.latitude, it.longitude) } } }
+            setOnClickListener { askToken(c) { found?.let { load(map, it.latitude, it.longitude, 800, tall); interactive() } } }
         }, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { topMargin = px(c, 30); rightMargin = px(c, 14) })
 
         locate { here ->
             found = here
             wait.visibility = View.GONE
-            load(map, here.latitude, here.longitude)
+            load(map, here.latitude, here.longitude, 800, tall)
+            interactive()
         }
         return root
     }
