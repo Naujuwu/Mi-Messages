@@ -86,7 +86,8 @@ fun toggle(c: Context, name: String, k: String) {
     prefs(c).edit().putStringSet(name, set).apply()
 }
 
-fun notify(c: Context, from: String, body: String) {
+fun notify(c: Context, from: String, raw: String) {
+    val body = Efectos.clean(raw)
     if (prefs(c).getBoolean("mute_" + key(from), false) || key(from) in marked(c, "junk")) return
     val nm = c.getSystemService(NotificationManager::class.java)
     nm.createNotificationChannel(NotificationChannel("sms", "Mensajes", NotificationManager.IMPORTANCE_HIGH))
@@ -115,7 +116,9 @@ class ReplyService : Service() {
     }
 }
 
-data class Msg(val thread: Long, val address: String, val body: String, val date: Long, val type: Int, val read: Boolean, val image: String? = null)
+data class Msg(val thread: Long, val address: String, val raw: String, val date: Long, val type: Int, val read: Boolean, val image: String? = null) {
+    val body = Efectos.clean(raw)
+}
 data class Who(val name: String, val photo: String?)
 
 class Bubble(private val color: Int, private val mine: Boolean, val tail: Boolean, private val d: Float,
@@ -1529,14 +1532,14 @@ class MainActivity : Activity() {
             } else if (t.isNotBlank()) {
                 val quoted = replying?.takeIf { key(it.first) == key(to) }
                 val out = if (focus != null) threadCaption(t) else if (quoted == null) t else "↪ “${quoted.second}”\n$t"
-                Efectos.save(this, key(to), input.text)
                 if (effectsPanel?.parent != null) closePanel?.invoke()
-                if (at == null) send(this, to, out) else {
+                val coded = out + Efectos.pack(input.text)
+                if (at == null) send(this, to, coded) else {
                     if (at <= System.currentTimeMillis()) {
                         Toast.makeText(this, "Elige una hora futura", Toast.LENGTH_SHORT).show(); return@button
                     }
                     laterId?.let { Later.remove(this, it) }
-                    Later.add(this, to, out, at)
+                    Later.add(this, to, coded, at)
                 }
                 val wasReply = quoted != null
                 if (wasReply && focus == null) replying = null
@@ -1748,9 +1751,14 @@ class MainActivity : Activity() {
             getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(input.windowToken, 0)
             canvasPanel = Efectos.panel(this, target, dark).also {
                 effectsPanel = it
+                // El fondo sigue por debajo de la barra de navegación, de borde a borde
+                val round = dp(24).toFloat()
+                (it.background as? GradientDrawable)?.cornerRadii =
+                    floatArrayOf(round, round, round, round, 0f, 0f, 0f, 0f)
+                it.setPadding(dp(14), dp(6), dp(14), dp(14) + nav)
                 slideUp(it)
-                dock.addView(it, LinearLayout.LayoutParams(-1, height).apply {
-                    leftMargin = dp(6); rightMargin = dp(6); bottomMargin = dp(6)
+                dock.addView(it, LinearLayout.LayoutParams(-1, height + dp(6) + nav).apply {
+                    bottomMargin = -nav
                 })
             }
         }
@@ -1894,7 +1902,10 @@ class MainActivity : Activity() {
         scheduler = { item ->
             closePanel?.invoke()
             laterId = item?.id
-            if (item != null) { input.setText(item.text); input.setSelection(input.length()) }
+            if (item != null) {
+                input.setText(Efectos.clean(item.text)); Efectos.restore(input, item.text)
+                input.setSelection(input.length())
+            }
             val at = item?.at ?: java.util.Calendar.getInstance().apply {
                 add(java.util.Calendar.HOUR_OF_DAY, 1)
                 set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
@@ -2197,7 +2208,7 @@ class MainActivity : Activity() {
     private fun retry(m: Msg) {
         try {
             val image = m.image
-            if (image == null) send(this, m.address, m.body) else {
+            if (image == null) send(this, m.address, m.raw) else {
                 val source = Uri.parse(image.substringBefore('#'))
                 val type = contentResolver.query(source, arrayOf("ct"), null, null, null)!!.use { it.moveToFirst(); it.getString(0) }
                 val data = contentResolver.openInputStream(source)!!.use { it.readBytes() }
@@ -3150,7 +3161,7 @@ class MainActivity : Activity() {
                 maxWidth = resources.displayMetrics.widthPixels * 3 / 4
             }
             if (card != null && !onlyLink) bubble.background = skin(mine, false)
-            if (mine && !big) Efectos.show(bubble, key(m.address), text)
+            if (!big) Efectos.show(bubble, m, text)
             card?.setOnLongClickListener { actions(m); true }
             val shown: View = if (onlyLink) card!! else if (m.image != null) photoBubble(m, bubble) else bubble
             shown.setOnLongClickListener { actions(m); true }
@@ -3280,13 +3291,14 @@ class MainActivity : Activity() {
                 })
             }
             val tail = i == items.lastIndex || items[i + 1].at / 60000 != item.at / 60000
-            val emoji = jumbo(item.text)
-            val bubble = label(item.text, if (emoji) 48f else 17f, blue).apply {
+            val emoji = jumbo(Efectos.clean(item.text))
+            val bubble = label(Efectos.clean(item.text), if (emoji) 48f else 17f, blue).apply {
                 if (!emoji) background = Bubble(blue, true, tail, resources.displayMetrics.density, true)
                 setPadding(dp(14), dp(8), dp(20), dp(8))
                 maxWidth = resources.displayMetrics.widthPixels * 3 / 4
                 setOnClickListener { menu() }
             }
+            if (!emoji) Efectos.restyle(bubble, item.text)
             box.addView(bubble, LinearLayout.LayoutParams(-2, -2).apply {
                 gravity = Gravity.END; rightMargin = dp(10); topMargin = dp(2); bottomMargin = dp(if (tail) 6 else 0)
             })
@@ -3779,7 +3791,7 @@ class MainActivity : Activity() {
                 if (big) setPadding(dp(4), 0, dp(4), 0)
                 else setPadding(dp(if (mine) 14 else 20), dp(8), dp(if (mine) 20 else 14), dp(8))
                 maxWidth = resources.displayMetrics.widthPixels * 2 / 3; setOnClickListener { enter() }
-            }.also { if (mine && !big) Efectos.show(it, key(m.address), text) }, x, mine), LinearLayout.LayoutParams(-2, -2).apply {
+            }.also { if (!big) Efectos.show(it, x, text) }, x, mine), LinearLayout.LayoutParams(-2, -2).apply {
                 gravity = if (mine) Gravity.END else Gravity.START; topMargin = dp(2); bottomMargin = dp(if (tail) 5 else 0)
             })
             if (!stacked && link != null) {
@@ -4370,11 +4382,9 @@ class MainActivity : Activity() {
                     background = round(soft).apply { cornerRadius = dp(18).toFloat() }
                     setPadding(dp(14), dp(8), dp(14), dp(8))
                 }.also {
-                    if (m.type != Sms.MESSAGE_TYPE_INBOX) {
-                        val plain = plainBody(m.body)
-                        Efectos.show(it, key(m.address), caption(plain, Links.first(plain), true),
-                            it.text, m.body.length - plain.length - from)
-                    }
+                    val plain = plainBody(m.body)
+                    Efectos.show(it, m, caption(plain, Links.first(plain), true),
+                        it.text, m.body.length - plain.length - from)
                 }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(4) })
                 box.addView(item)
             }
@@ -4580,7 +4590,7 @@ class MainActivity : Activity() {
             else setPadding(dp(if (mine) 14 else 20), dp(9), dp(if (mine) 20 else 14), dp(9))
             isClickable = true
         }
-        if (mine && !big) Efectos.show(words, key(m.address), text)
+        if (!big) Efectos.show(words, m, text)
         val thumb = m.image?.takeUnless { it.endsWith("#audio") }?.let {
             picture(applicationContext, it)
         }
@@ -4955,9 +4965,9 @@ class MainActivity : Activity() {
                 bubble.text = short
                 bubble.setOnClickListener {
                     expanded.add(m.date); bubble.text = text
-                    if (mine && !big) Efectos.show(bubble, key(to), text)
+                    if (!big) Efectos.show(bubble, m, text)
                 }
-            } else if (mine && !big) Efectos.show(bubble, key(to), text)
+            } else if (!big) Efectos.show(bubble, m, text)
             val marks = picked
             val url = if (stacked) null else Links.first(body)
             val card = url?.let { linkCard(it, mine, tail, mine || who(to).name != to) }

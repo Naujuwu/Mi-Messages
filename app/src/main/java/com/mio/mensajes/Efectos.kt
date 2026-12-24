@@ -107,33 +107,79 @@ object Efectos {
         if (!active) put(text, start, end, kind)
     }
 
-    // Guarda el estilo de lo que se va a enviar
-    fun save(c: Context, chat: String, typed: Editable) {
+    // El estilo viaja al final del SMS en caracteres invisibles:
+    // marca y luego, por tramo, tipo (2 cifras), inicio (5) y fin (5) en base 4
+    private const val MARK = "\u2063\u2063"
+    private const val DIGITS = "\u200B\u200C\u200D\u2060"
+    private const val SIZE = 12
+
+    private fun code(value: Int, length: Int) =
+        String(CharArray(length) { DIGITS[(value shr (2 * (length - 1 - it))) and 3] })
+
+    private fun number(t: String) = t.fold(0) { n, c -> n * 4 + DIGITS.indexOf(c) }
+
+    private fun start(raw: String): Int {
+        val at = raw.lastIndexOf(MARK)
+        if (at < 0) return -1
+        val tail = raw.substring(at + MARK.length)
+        return if (tail.isNotEmpty() && tail.length % SIZE == 0 && tail.all { it in DIGITS }) at else -1
+    }
+
+    fun clean(raw: String): String {
+        val at = start(raw)
+        return if (at < 0) raw else raw.substring(0, at)
+    }
+
+    private fun ranges(raw: String): List<IntArray> {
+        val at = start(raw)
+        if (at < 0) return emptyList()
+        return raw.substring(at + MARK.length).chunked(SIZE).map {
+            intArrayOf(number(it.substring(2, 7)), number(it.substring(7)), number(it.substring(0, 2)))
+        }.filter { it[2] < 4 + effects.size }
+    }
+
+    // Lo que se añade al mensaje antes de enviarlo
+    fun pack(typed: Editable): String {
         val all = typed.toString()
         val clean = all.trim()
         val lead = all.length - all.trimStart().length
-        val ranges = ArrayList<IntArray>()
+        val found = ArrayList<IntArray>()
         typed.getSpans(0, typed.length, Fx::class.java)
             .sortedWith(compareBy<Fx>({ it.kind }, { typed.getSpanStart(it) }))
             .forEach {
                 val from = (typed.getSpanStart(it) - lead).coerceIn(0, clean.length)
                 val to = (typed.getSpanEnd(it) - lead).coerceIn(0, clean.length)
-                val last = ranges.lastOrNull()
+                val last = found.lastOrNull()
                 if (last != null && last[2] == it.kind && from <= last[1]) last[1] = maxOf(last[1], to)
-                else if (from < to) ranges.add(intArrayOf(from, to, it.kind))
+                else if (from < to) found.add(intArrayOf(from, to, it.kind))
             }
-        val data = ranges.joinToString(";") { "${it[0]},${it[1]},${it[2]}" }
-        if (data.isEmpty()) prefs(c).edit().remove(entry(chat, clean)).apply()
-        else prefs(c).edit().putString(entry(chat, clean), data).apply()
+        if (found.isEmpty()) return ""
+        return MARK + found.joinToString("") { code(it[2], 2) + code(it[0], 5) + code(it[1], 5) }
     }
 
-    // Pone el estilo guardado en una burbuja enviada y anima si hace falta
+    // Devuelve al campo el estilo de un mensaje programado
+    fun restore(field: android.widget.EditText, raw: String) {
+        val text = field.editableText
+        ranges(raw).forEach { (a, b, kind) -> if (b <= text.length) put(text, a, b, kind) }
+        animate(field)
+    }
+
+    fun restyle(view: TextView, raw: String) = paintText(view, ranges(raw), view.text, 0)
+
     // base: lo que se ve, si es un recorte; shift: dónde queda el mensaje dentro de él
-    fun show(view: TextView, chat: String, text: String, base: CharSequence = text, shift: Int = 0) {
-        val data = prefs(view.context).getString(entry(chat, text.trim()), null) ?: return
+    fun show(view: TextView, m: Msg, text: String, base: CharSequence = text, shift: Int = 0) {
+        var found = ranges(m.raw)
+        // Los enviados antes de este cambio tienen el estilo guardado en el teléfono
+        if (found.isEmpty() && m.type != android.provider.Telephony.Sms.MESSAGE_TYPE_INBOX)
+            found = prefs(view.context).getString(entry(key(m.address), text.trim()), null)?.split(";")
+                ?.map { part -> part.split(",").map { it.toInt() }.toIntArray() } ?: emptyList()
+        paintText(view, found, base, shift)
+    }
+
+    private fun paintText(view: TextView, found: List<IntArray>, base: CharSequence, shift: Int) {
+        if (found.isEmpty()) return
         val styled = SpannableString(base)
-        data.split(";").forEach { part ->
-            val (a, b, kind) = part.split(",").map { it.toInt() }
+        found.forEach { (a, b, kind) ->
             val from = (a + shift).coerceIn(0, base.length)
             val to = (b + shift).coerceIn(0, base.length)
             if (from < to) put(styled, from, to, kind)

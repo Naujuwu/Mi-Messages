@@ -401,7 +401,7 @@ private fun keep(c: Context, all: List<Msg>) {
             fun text(s: String) { val b = s.toByteArray(); out.writeInt(b.size); out.write(b) }
             out.writeInt(all.size)
             all.forEach {
-                out.writeLong(it.thread); text(it.address); text(it.body); out.writeLong(it.date)
+                out.writeLong(it.thread); text(it.address); text(it.raw); out.writeLong(it.date)
                 out.writeInt(it.type); out.writeBoolean(it.read); text(it.image ?: "")
             }
         }
