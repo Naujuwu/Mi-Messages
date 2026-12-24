@@ -224,12 +224,7 @@ new mapboxgl.Marker({element: me}).setLngLat($point).addTo(map);
         handle.addView(View(c).apply {
             background = GradientDrawable().apply { setColor(Color.argb(170, 90, 90, 94)); cornerRadius = px(c, 3).toFloat() }
         }, FrameLayout.LayoutParams(px(c, 44), px(c, 5), Gravity.CENTER))
-        var start = 0f
-        handle.setOnTouchListener { _, e ->
-            if (e.actionMasked == android.view.MotionEvent.ACTION_DOWN) start = e.rawY
-            if (e.actionMasked == android.view.MotionEvent.ACTION_UP && e.rawY - start > px(c, 30)) close()
-            true
-        }
+        stretchable(root, handle, c.resources.displayMetrics.heightPixels * 8 / 10, close)
         root.addView(handle, FrameLayout.LayoutParams(-1, px(c, 28)))
 
         var found: Location? = null

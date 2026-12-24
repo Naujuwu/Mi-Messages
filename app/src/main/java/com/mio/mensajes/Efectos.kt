@@ -194,7 +194,7 @@ object Efectos {
     }
 
     // Panel: B I U S arriba y los efectos en dos columnas
-    fun panel(c: Context, field: android.widget.EditText, dark: Boolean): View {
+    fun panel(c: Context, field: android.widget.EditText, dark: Boolean, close: () -> Unit): View {
         val d = c.resources.displayMetrics.density
         fun px(v: Int) = (v * d).toInt()
         fun round(color: Int, radius: Int) = android.graphics.drawable.GradientDrawable().apply {
@@ -240,6 +240,15 @@ object Efectos {
             }
             root.addView(line, LinearLayout.LayoutParams(-1, 0, 1f))
         }
+        val handle = android.widget.FrameLayout(c)
+        handle.addView(View(c).apply {
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.argb(110, 142, 142, 147)); cornerRadius = 3 * c.resources.displayMetrics.density
+            }
+        }, android.widget.FrameLayout.LayoutParams((40 * c.resources.displayMetrics.density).toInt(),
+            (5 * c.resources.displayMetrics.density).toInt(), Gravity.CENTER))
+        root.addView(handle, 0, LinearLayout.LayoutParams(-1, (20 * c.resources.displayMetrics.density).toInt()))
+        stretchable(root, handle, c.resources.displayMetrics.heightPixels * 8 / 10, close)
         return root
     }
 }

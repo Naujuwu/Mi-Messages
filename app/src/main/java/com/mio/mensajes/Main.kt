@@ -1779,7 +1779,7 @@ class MainActivity : Activity() {
                 dock.rootWindowInsets?.getInsets(WindowInsets.Type.systemBars())?.bottom ?: 0 else 0
             val height = maxOf(dp(300), prefs(this).getInt("keyboard", 0) - nav - dp(6))
             getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(input.windowToken, 0)
-            canvasPanel = Efectos.panel(this, target, dark).also {
+            canvasPanel = Efectos.panel(this, target, dark) { closePanel?.invoke() }.also {
                 effectsPanel = it
                 // El fondo sigue por debajo de la barra de navegación, de borde a borde
                 val round = dp(24).toFloat()
@@ -2073,7 +2073,10 @@ class MainActivity : Activity() {
         name.addView(Icon(this, "chevron", dim), LinearLayout.LayoutParams(dp(24), dp(24)).apply { leftMargin = dp(-7) })
         pill.addView(name, FrameLayout.LayoutParams(-2, -1))
         frame.addView(pill, FrameLayout.LayoutParams(-2, dp(33), Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(61) })
-        frame.addView(avatar(to, 60).apply { elevation = dp(8).toFloat(); setOnClickListener { contact() } },
+        frame.addView(avatar(to, 60).apply {
+            elevation = dp(8).toFloat(); setOnClickListener { contact() }
+            setOnLongClickListener { contactMenu(it, to); true }
+        },
             FrameLayout.LayoutParams(dp(60), dp(60), Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(6) })
 
     }
@@ -2085,6 +2088,67 @@ class MainActivity : Activity() {
     private var composing = false
     private var linked: String? = null
     private var replying: Pair<String, String>? = null
+
+    // Correo guardado en el contacto de ese número, si lo hay
+    private fun mailOf(number: String): String? = try {
+        val lookup = Uri.withAppendedPath(android.provider.ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number))
+        val id = contentResolver.query(lookup, arrayOf("contact_id"), null, null, null)?.use {
+            if (it.moveToFirst()) it.getString(0) else null
+        }
+        id?.let { found ->
+            contentResolver.query(android.provider.ContactsContract.CommonDataKinds.Email.CONTENT_URI,
+                arrayOf("data1"), "contact_id = ?", arrayOf(found), null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+        }
+    } catch (e: Exception) { null }
+
+    // Menú al mantener pulsada la foto del contacto
+    private fun contactMenu(anchor: View, to: String) {
+        anchor.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+        lateinit var window: PopupWindow
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(12), dp(20), dp(8)); isClickable = true
+            background = GradientDrawable().apply { cornerRadius = dp(30).toFloat(); setColor(if (dark) Color.rgb(40, 40, 42) else Color.WHITE) }
+            elevation = dp(12).toFloat()
+        }
+        val actions = LinearLayout(this)
+        fun action(icon: String, name: String, enabled: Boolean, run: () -> Unit) {
+            actions.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(0, dp(6), 0, dp(10))
+                alpha = if (enabled) 1f else 0.3f
+                addView(Icon(this@MainActivity, icon, fg), LinearLayout.LayoutParams(dp(30), dp(30)))
+                addView(label(name, 13f, fg).apply { gravity = Gravity.CENTER })
+                if (enabled) setOnClickListener { window.dismiss(); run() }
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        val dial = Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", to, null))
+        val mail = mailOf(to)
+        action("phone", "Llamar", true) { open(dial) }
+        action("video", "Video", true) { open(Intent(dial).putExtra("android.telecom.extra.START_CALL_WITH_VIDEO_STATE", 3)) }
+        action("mail", "Correo", mail != null) { open(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:$mail"))) }
+        card.addView(actions, LinearLayout.LayoutParams(-1, -2))
+        card.addView(View(this).apply { setBackgroundColor(line) }, LinearLayout.LayoutParams(-1, dp(1)))
+        card.addView(label(to, 15f, dim).apply { setPadding(dp(4), dp(12), 0, dp(4)) })
+        card.addView(LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL; setPadding(dp(4), dp(10), 0, dp(10))
+            addView(Icon(this@MainActivity, "copy", fg), LinearLayout.LayoutParams(dp(28), dp(28)))
+            addView(label("Copiar", 18f, fg).apply { setPadding(dp(16), 0, 0, 0) })
+            setOnClickListener {
+                getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("número", to))
+                window.dismiss()
+            }
+        })
+        val shade = FrameLayout(this).apply { setBackgroundColor(Color.argb(150, 0, 0, 0)); setOnClickListener { window.dismiss() } }
+        val spot = IntArray(2); anchor.getLocationInWindow(spot)
+        shade.addView(card, FrameLayout.LayoutParams(dp(270), -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+            topMargin = spot[1] + anchor.height + dp(40)
+        })
+        window = PopupWindow(shade, -1, -1, true)
+        window.isClippingEnabled = false
+        window.setOnDismissListener { if (popup === window) popup = null }
+        popup = window
+        window.showAtLocation(anchor.rootView, Gravity.NO_GRAVITY, 0, 0)
+        slideUp(card)
+    }
 
     private fun pickImage(code: Int) =
         startActivityForResult(Intent(Intent.ACTION_GET_CONTENT).setType("image/*"), code)
