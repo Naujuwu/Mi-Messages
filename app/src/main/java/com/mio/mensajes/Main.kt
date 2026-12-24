@@ -213,170 +213,18 @@ class Icon(context: Context, private val kind: String, var color: Int) : View(co
         val u = if (kind == "up") height / 37f else width / 44f
         if (kind == "up") c.translate((width - 44 * u) / 2, (height - 44 * u) / 2)
         c.scale(u, u)
-        if (Glifos.draw(context, c, kind, 22f, 22f, 25f, color)) return
+        // La x y la flecha de detalle conservan su peso visual dentro del botón
+        val size = if (kind == "x") 19f else 25f
+        val tint = if (kind == "chevron") Color.argb(190, Color.red(color), Color.green(color), Color.blue(color)) else color
+        if (Glifos.draw(context, c, kind, 22f, 22f, size, tint)) return
+        // Solo quedan a mano los que no tienen XML: enviar y sticker
         p.color = color; p.strokeWidth = if (kind == "up") 3.2f else 2.4f
         when (kind) {
-            "clock" -> {
-                p.style = Paint.Style.FILL; c.drawCircle(22f, 22f, 20f, p)
-                p.style = Paint.Style.STROKE; p.color = Color.WHITE; p.strokeWidth = 4f
-                c.drawLine(22f, 11f, 22f, 22f, p); c.drawLine(22f, 22f, 30f, 25f, p)
-            }
-            "save" -> c.drawPath(Path().apply {
-                moveTo(17f, 17f); lineTo(13f, 17f); lineTo(13f, 32f); lineTo(31f, 32f); lineTo(31f, 17f); lineTo(27f, 17f)
-                moveTo(22f, 9f); lineTo(22f, 25f); moveTo(17f, 21f); lineTo(22f, 26f); lineTo(27f, 21f)
-            }, p)
-            "unknown" -> { c.drawCircle(22f, 22f, 13f, p); c.drawCircle(22f, 18f, 4.5f, p); c.drawArc(14f, 25f, 30f, 39f, 215f, 110f, false, p) }
-            "unread" -> {
-                c.drawArc(11f, 12f, 33f, 31f, 10f, 310f, false, p); c.drawLine(15f, 28f, 12f, 33f, p)
-                p.style = Paint.Style.FILL; c.drawCircle(31f, 14f, 4f, p); p.style = Paint.Style.STROKE
-            }
-            "back" -> c.drawPath(Path().apply { moveTo(25f, 13f); lineTo(16f, 22f); lineTo(25f, 31f) }, p)
             "up" -> c.drawPath(Path().apply { moveTo(22f, 32f); lineTo(22f, 13f); moveTo(14f, 20f); lineTo(22f, 12f); lineTo(30f, 20f) }, p)
-            "filter" -> { c.drawLine(12f, 15f, 32f, 15f, p); c.drawLine(15f, 22f, 29f, 22f, p); c.drawLine(19f, 29f, 25f, 29f, p) }
-            "plus" -> { c.drawLine(13f, 22f, 31f, 22f, p); c.drawLine(22f, 13f, 22f, 31f, p) }
-            "wave" -> floatArrayOf(3f, 8f, 14f, 6f, 3f).forEachIndexed { i, h ->
-                c.drawLine(14f + i * 4, 22f - h / 2, 14f + i * 4, 22f + h / 2, p)
-            }
-            "bubbles" -> {
-                c.drawOval(9f, 12f, 28f, 27f, p); c.drawLine(13f, 25f, 11f, 30f, p)
-                c.drawArc(19f, 18f, 35f, 31f, -70f, 210f, false, p)
-            }
-            "junk" -> {
-                c.drawRect(10f, 11f, 34f, 17f, p); c.drawRect(13f, 17f, 31f, 33f, p)
-                c.drawLine(19f, 22f, 25f, 28f, p); c.drawLine(25f, 22f, 19f, 28f, p)
-            }
-            "trash" -> {
-                c.drawLine(11f, 14f, 33f, 14f, p); c.drawLine(18f, 10f, 26f, 10f, p)
-                c.drawPath(Path().apply { moveTo(14f, 14f); lineTo(16f, 33f); lineTo(28f, 33f); lineTo(30f, 14f) }, p)
-                c.drawLine(19f, 19f, 19.5f, 28f, p); c.drawLine(25f, 19f, 24.5f, 28f, p)
-            }
-            "check" -> c.drawPath(Path().apply { moveTo(13f, 23f); lineTo(19f, 30f); lineTo(31f, 14f) }, p)
-            "pushpin" -> {
-                p.style = Paint.Style.FILL_AND_STROKE; p.strokeWidth = 2f
-                c.drawPath(Path().apply {
-                    moveTo(16f, 10f); lineTo(28f, 10f); lineTo(26f, 14f); lineTo(27f, 20f); lineTo(31f, 25f)
-                    lineTo(13f, 25f); lineTo(17f, 20f); lineTo(18f, 14f); close()
-                }, p)
-                c.drawLine(22f, 25f, 22f, 35f, p)
-                p.style = Paint.Style.STROKE
-            }
-            "pin" -> {
-                c.drawPath(Path().apply { moveTo(16f, 11f); lineTo(28f, 11f); lineTo(26f, 21f); lineTo(30f, 25f); lineTo(14f, 25f); lineTo(18f, 21f); close() }, p)
-                c.drawLine(22f, 25f, 22f, 34f, p)
-            }
-            "unread" -> {
-                c.drawArc(10f, 11f, 34f, 32f, -20f, 300f, false, p); c.drawLine(14f, 28f, 11f, 34f, p)
-                p.style = Paint.Style.FILL; c.drawCircle(32f, 13f, 5f, p); p.style = Paint.Style.STROKE
-            }
-            "belloff" -> {
-                c.drawPath(Path().apply { moveTo(11f, 29f); quadTo(15f, 26f, 15f, 19f); cubicTo(15f, 8f, 29f, 8f, 29f, 19f); quadTo(29f, 26f, 33f, 29f); close() }, p)
-                c.drawLine(19f, 34f, 25f, 34f, p); c.drawLine(10f, 10f, 34f, 34f, p)
-            }
-            "bellfill" -> {
-                val layer = c.saveLayer(0f, 0f, 44f, 44f, null)
-                p.style = Paint.Style.FILL
-                c.drawPath(Path().apply { moveTo(10f, 30f); quadTo(14f, 26f, 14f, 19f); cubicTo(14f, 7f, 30f, 7f, 30f, 19f); quadTo(30f, 26f, 34f, 30f); close() }, p)
-                c.drawArc(18f, 28f, 26f, 36f, 0f, 180f, true, p)
-                p.style = Paint.Style.STROKE; p.strokeWidth = 8f
-                p.xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
-                c.drawLine(10f, 9f, 34f, 34f, p)
-                p.xfermode = null; p.strokeWidth = 3f
-                c.drawLine(10f, 9f, 34f, 34f, p)
-                c.restoreToCount(layer)
-            }
-            "bellon" -> {
-                p.style = Paint.Style.FILL
-                c.drawPath(Path().apply { moveTo(10f, 30f); quadTo(14f, 26f, 14f, 19f); cubicTo(14f, 7f, 30f, 7f, 30f, 19f); quadTo(30f, 26f, 34f, 30f); close() }, p)
-                c.drawArc(18f, 28f, 26f, 36f, 0f, 180f, true, p)
-                p.style = Paint.Style.STROKE
-            }
-            "bubblefill" -> {
-                p.style = Paint.Style.FILL
-                c.drawOval(9f, 11f, 35f, 31f, p)
-                c.drawPath(Path().apply { moveTo(14f, 26f); quadTo(14f, 32f, 10f, 34f); quadTo(17f, 34f, 21f, 30f); close() }, p)
-                p.style = Paint.Style.STROKE
-            }
-            "trashfill" -> {
-                c.drawLine(11f, 13f, 33f, 13f, p); c.drawLine(18f, 9f, 26f, 9f, p)
-                p.style = Paint.Style.FILL
-                c.drawPath(Path().apply { moveTo(13f, 16f); lineTo(31f, 16f); lineTo(29f, 33f); quadTo(29f, 35f, 27f, 35f); lineTo(17f, 35f); quadTo(15f, 35f, 15f, 33f); close() }, p)
-                p.style = Paint.Style.STROKE
-            }
-            "moon" -> {
-                p.style = Paint.Style.FILL
-                val moon = Path().apply { addCircle(21f, 23f, 15f, Path.Direction.CW) }
-                moon.op(Path().apply { addCircle(30f, 16f, 13f, Path.Direction.CW) }, Path.Op.DIFFERENCE)
-                c.drawPath(moon, p)
-                p.style = Paint.Style.STROKE
-            }
-            "lock" -> {
-                p.strokeWidth = 4f
-                c.drawArc(14f, 8f, 30f, 28f, 180f, 180f, false, p)
-                p.style = Paint.Style.FILL; c.drawRoundRect(9f, 19f, 35f, 38f, 4f, 4f, p); p.style = Paint.Style.STROKE
-            }
-            "reply" -> c.drawPath(Path().apply {
-                moveTo(19f, 11f); lineTo(9f, 20f); lineTo(19f, 29f); lineTo(19f, 24f)
-                cubicTo(27f, 24f, 32f, 27f, 35f, 34f); cubicTo(35f, 23f, 29f, 16f, 19f, 16f); close()
-            }, p)
             "sticker" -> {
                 c.drawArc(9f, 9f, 35f, 35f, 135f, 315f, false, p)
                 c.drawPath(Path().apply { moveTo(35f, 22f); quadTo(23f, 21f, 22f, 9f) }, p)
                 c.drawLine(8f, 34f, 18f, 34f, p); c.drawLine(13f, 29f, 13f, 39f, p)
-            }
-            "copy" -> {
-                c.drawRoundRect(10f, 15f, 26f, 34f, 3f, 3f, p)
-                c.drawPath(Path().apply { moveTo(18f, 15f); lineTo(18f, 10f); lineTo(28f, 10f); lineTo(34f, 16f); lineTo(34f, 29f); lineTo(26f, 29f) }, p)
-            }
-            "translate" -> {
-                c.drawRoundRect(8f, 10f, 26f, 26f, 4f, 4f, p); c.drawRoundRect(19f, 19f, 36f, 34f, 4f, 4f, p)
-                c.drawLine(13f, 21f, 17f, 14f, p); c.drawLine(17f, 14f, 21f, 21f, p)
-            }
-            "select" -> {
-                c.drawPath(Path().apply { moveTo(15f, 9f); lineTo(15f, 29f); lineTo(29f, 29f) }, p)
-                c.drawPath(Path().apply { moveTo(15f, 15f); lineTo(29f, 15f); lineTo(29f, 35f) }, p)
-            }
-            "more" -> {
-                c.drawCircle(22f, 22f, 13f, p)
-                listOf(16f, 22f, 28f).forEach { c.drawPoint(it, 22f, p) }
-            }
-            "share" -> {
-                c.drawPath(Path().apply { moveTo(17f, 18f); lineTo(13f, 18f); lineTo(13f, 35f); lineTo(31f, 35f); lineTo(31f, 18f); lineTo(27f, 18f) }, p)
-                c.drawLine(22f, 8f, 22f, 26f, p)
-                c.drawPath(Path().apply { moveTo(16f, 14f); lineTo(22f, 8f); lineTo(28f, 14f) }, p)
-            }
-            "search" -> { p.strokeWidth = 3.2f; c.drawCircle(19f, 19f, 8.5f, p); c.drawLine(25.5f, 25.5f, 32f, 32f, p) }
-            "x" -> { c.drawLine(15f, 15f, 29f, 29f, p); c.drawLine(29f, 15f, 15f, 29f, p) }
-            "grid" -> {
-                p.style = Paint.Style.FILL
-                for (x in 0..1) for (y in 0..1)
-                    c.drawRoundRect(6f + x * 18f, 6f + y * 18f, 20f + x * 18f, 20f + y * 18f, 4f, 4f, p)
-                p.style = Paint.Style.STROKE
-            }
-            "chev" -> { p.strokeWidth = 3.4f; c.drawPath(Path().apply { moveTo(19f, 12f); lineTo(27.5f, 22f); lineTo(19f, 32f) }, p) }
-            "chevron" -> {
-                p.strokeWidth = 3.8f; p.alpha = 190
-                c.drawPath(Path().apply { moveTo(19f, 12f); lineTo(24.5f, 22f); lineTo(19f, 32f) }, p)
-                p.alpha = 255
-            }
-            "phone" -> {
-                p.strokeWidth = 4.5f
-                c.drawPath(Path().apply { moveTo(15f, 13f); cubicTo(13f, 22f, 22f, 31f, 31f, 29f) }, p)
-                c.drawLine(15f, 13f, 18f, 17f, p); c.drawLine(31f, 29f, 27f, 26f, p)
-            }
-            "mail" -> {
-                c.drawRoundRect(10f, 14f, 34f, 30f, 3f, 3f, p)
-                c.drawPath(Path().apply { moveTo(11f, 16f); lineTo(22f, 24f); lineTo(33f, 16f) }, p)
-            }
-            "video" -> {
-                c.drawRoundRect(10f, 15f, 27f, 29f, 4f, 4f, p)
-                c.drawPath(Path().apply { moveTo(27f, 20f); lineTo(34f, 16f); lineTo(34f, 28f); lineTo(27f, 24f) }, p)
-            }
-            "compose" -> {
-                c.drawPath(Path().apply {
-                    moveTo(21f, 12f); lineTo(14f, 12f); quadTo(11f, 12f, 11f, 15f); lineTo(11f, 30f)
-                    quadTo(11f, 33f, 14f, 33f); lineTo(29f, 33f); quadTo(32f, 33f, 32f, 30f); lineTo(32f, 23f)
-                }, p)
-                c.drawLine(20f, 24f, 32f, 12f, p)
             }
         }
     }
@@ -2784,7 +2632,7 @@ class MainActivity : Activity() {
                 c.scale(u, u)
                 p.color = accent; c.drawCircle(22f, 22f, 22f, p)
                 p.color = Color.WHITE
-                Glifos.draw(context, c, "play", 23.5f, 22f, 19f, Color.WHITE)
+                Glifos.draw(context, c, "play", 23.5f, 22f, 23f, Color.WHITE)
             }
         }, LinearLayout.LayoutParams(dp(34), dp(34)))
         card.addView(row, FrameLayout.LayoutParams(width, -2).apply {

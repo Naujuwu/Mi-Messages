@@ -296,7 +296,7 @@ class VoiceBubble(context: Context, private val uri: String, private val mine: B
         c.drawCircle(cx, mid, 17 * d, p)
         p.color = if (mine) color else (color or -0x1000000)
         val playing = VoicePlayer.playing && VoicePlayer.current == uri
-        Glifos.draw(context, c, if (playing) "pause" else "play", if (playing) cx else cx + 1.5f * d, mid, 15 * d, p.color)
+        Glifos.draw(context, c, if (playing) "pause" else "play", if (playing) cx else cx + 1.5f * d, mid, 18 * d, p.color)
 
         val time = "%02d:%02d".format(ms / 60000, ms / 1000 % 60)
         p.textSize = 14 * resources.displayMetrics.scaledDensity
