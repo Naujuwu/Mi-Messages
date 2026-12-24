@@ -787,6 +787,7 @@ class MainActivity : Activity() {
     private var openPanel: ((Int) -> Unit)? = null
     private var openDrawing: (() -> Unit)? = null
     private var openGifs: (() -> Unit)? = null
+    private var openPlace: (() -> Unit)? = null
     private var openTouch: (() -> Unit)? = null
     private var attachSketch: (() -> Unit)? = null
     private var animateDock = false // se acaba de adjuntar algo: el cajón sube con animación
@@ -863,6 +864,10 @@ class MainActivity : Activity() {
             val bubble = VoiceBubble(this, uri, true, false, blue, Color.WHITE)
             bubble.setOnClickListener { VoicePlayer.toggle(this, uri); bubble.invalidate() }
             cell.addView(bubble, FrameLayout.LayoutParams(dp(250), dp(56)).apply { rightMargin = dp(34) })
+        } else if (clipType == "geo") {
+            Lugar.find(String(data))?.let { (lat, lon) ->
+                cell.addView(Lugar.card(this, lat, lon, ""), FrameLayout.LayoutParams(-2, -2))
+            }
         } else if (clipType == "image/gif") {
             val gif = ImageView(this).apply {
                 setImageDrawable(Gifs.drawable(data)); adjustViewBounds = true; maxWidth = dp(220)
@@ -1256,7 +1261,7 @@ class MainActivity : Activity() {
         if (chat != null) fillCount = 0
         holder = null; frozen = false
         closeProfile()
-        scheduler = null; openPanel = null; closePanel = null; openDrawing = null; openGifs = null; openTouch = null; attachSketch = null; openGallery = null; openVoice = null; pauseVoice = null
+        scheduler = null; openPanel = null; closePanel = null; openDrawing = null; openGifs = null; openPlace = null; openTouch = null; attachSketch = null; openGallery = null; openVoice = null; pauseVoice = null
         VoicePlayer.stop()
         seenThread = null; riseStart = 0L; dotsAfter = 0L
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, dp(8)) }
@@ -1506,7 +1511,25 @@ class MainActivity : Activity() {
             val drawn = sketch?.takeIf { sketchChat == to }
             val chosen = if (pickChat == to) picks.toList() else emptyList()
             val ready = clip?.takeIf { clipChat == to }
-            if (ready != null) {
+            if (ready != null && clipType == "geo") {
+                if (at != null) Toast.makeText(this, "La ubicación no se puede programar", Toast.LENGTH_SHORT).show()
+                else {
+                    val note = input.text.toString().trim()
+                    val message = (if (note.isEmpty()) "" else "$note\n") + String(ready)
+                    val words = if (focus == null) message else threadCaption(message)
+                    Lugar.find(message)?.let { (lat, lon) ->
+                        Lugar.snapshot(this, lat, lon) { map ->
+                            if (map == null) Toast.makeText(this, "No se pudo crear el mapa. Revisa internet.", Toast.LENGTH_SHORT).show()
+                            else {
+                                sendMms(this, to, jpeg(map, words), "image/jpeg", words)
+                                fill()
+                            }
+                        }
+                    }
+                    clip = null; attachSketch?.invoke()
+                    clearPreview(); input.setText(""); draft = ""
+                }
+            } else if (ready != null) {
                 if (at != null) Toast.makeText(this, "Los adjuntos no se pueden programar", Toast.LENGTH_SHORT).show()
                 else {
                     val text = input.text.toString().trim()
@@ -1777,6 +1800,25 @@ class MainActivity : Activity() {
             canvasPanel = Gifs.panel(this, nav, { data ->
                 closePanel?.invoke()
                 attachClip(to, data, "image/gif")
+            }, { closePanel?.invoke() }).also {
+                slideUp(it)
+                dock.addView(it, LinearLayout.LayoutParams(-1, resources.displayMetrics.heightPixels * 45 / 100 + nav).apply {
+                    bottomMargin = -nav
+                })
+            }
+        }
+        openPlace = {
+            closePanel?.invoke(); panel.visibility = View.GONE
+            getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(input.windowToken, 0)
+            val nav = if (Build.VERSION.SDK_INT >= 30)
+                dock.rootWindowInsets?.getInsets(WindowInsets.Type.systemBars())?.bottom ?: 0 else 0
+            canvasPanel = Lugar.panel(this, nav, { done -> locate(done) }, {
+                closePanel?.invoke()
+                send(this, to, "¿Me compartes tu ubicación?")
+                fill()
+            }, { lat, lon ->
+                closePanel?.invoke()
+                attachClip(to, Lugar.text(lat, lon).toByteArray(), "geo")
             }, { closePanel?.invoke() }).also {
                 slideUp(it)
                 dock.addView(it, LinearLayout.LayoutParams(-1, resources.displayMetrics.heightPixels * 45 / 100 + nav).apply {
@@ -4231,18 +4273,19 @@ class MainActivity : Activity() {
         if (checkSelfPermission(fine) != 0 && checkSelfPermission(coarse) != 0) {
             requestPermissions(arrayOf(fine, coarse), 41); return
         }
+        openPlace?.invoke()
+    }
+
+    private fun locate(done: (android.location.Location) -> Unit) {
         fun toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_SHORT).show()
         fun put(spot: android.location.Location?) {
-            if (spot == null) { toast("No se pudo obtener la ubicación. Activa el GPS."); return }
-            val link = "https://maps.google.com/?q=${spot.latitude},${spot.longitude}"
-            field?.let { it.append(if (it.text.isEmpty()) link else " $link") }
+            if (spot == null) toast("No se pudo obtener la ubicación. Activa el GPS.") else done(spot)
         }
         try {
             val manager = getSystemService(android.location.LocationManager::class.java)
             val providers = manager.getProviders(true)
             val provider = listOf("fused", "network", "gps").firstOrNull { it in providers }
             if (provider == null) { put(null); return }
-            toast("Buscando ubicación…")
             if (Build.VERSION.SDK_INT >= 30) manager.getCurrentLocation(provider, null, mainExecutor) { put(it) }
             else put(manager.getLastKnownLocation(provider))
         } catch (e: SecurityException) { toast("Activa el permiso de ubicación precisa") }
@@ -4994,7 +5037,9 @@ class MainActivity : Activity() {
             val url = if (stacked) null else Links.first(body)
             val card = url?.let { linkCard(it, mine, tail, mine || who(to).name != to) }
             val onlyLink = card != null && (text.isEmpty() || body.trim() == url)
-            val shown: View = if (stacked) photoStack(group) else if (onlyLink) card!! else if (m.image != null) photoBubble(m, bubble) else bubble
+            val place = if (stacked) null else Lugar.find(body)
+            val shown: View = if (place != null) Lugar.card(this, place.first, place.second, Lugar.note(text.toString()))
+                else if (stacked) photoStack(group) else if (onlyLink) card!! else if (m.image != null) photoBubble(m, bubble) else bubble
             if (card != null && !onlyLink) bubble.background = skin(mine, false)
             if (card != null) {
                 if (marks == null) card.setOnLongClickListener { actions(m); true }

@@ -1,0 +1,191 @@
+package com.mio.mensajes
+
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.drawable.GradientDrawable
+import android.location.Location
+import android.net.Uri
+import android.util.LruCache
+import android.view.Gravity
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.Locale
+import java.util.concurrent.Executors
+import kotlin.math.PI
+import kotlin.math.asinh
+import kotlin.math.floor
+import kotlin.math.tan
+
+// Ubicación: viaja como coordenadas en texto (sin enlace) y aquí se dibuja como mapa
+object Lugar {
+    private val spot = Regex("Mi ubicacion: (-?\\d{1,2}\\.\\d+), (-?\\d{1,3}\\.\\d+)")
+    private val pool = Executors.newFixedThreadPool(2)
+    private val maps = LruCache<String, Bitmap>(12)
+
+    fun text(lat: Double, lon: Double) = String.format(Locale.US, "Mi ubicacion: %.6f, %.6f", lat, lon)
+
+    fun find(body: String): Pair<Double, Double>? = spot.find(body)?.let {
+        it.groupValues[1].toDouble() to it.groupValues[2].toDouble()
+    }
+
+    fun note(body: String) = body.replace(spot, "").trim()
+
+    // Une las piezas de OpenStreetMap alrededor del punto y marca el centro
+    private fun draw(c: Context, lat: Double, lon: Double): Bitmap {
+        val zoom = 16
+        val tiles = (1 shl zoom).toDouble()
+        val x = (lon + 180) / 360 * tiles
+        val y = (1 - asinh(tan(lat * PI / 180)) / PI) / 2 * tiles
+        val width = 768
+        val height = 512
+        val image = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(image)
+        canvas.drawColor(Color.rgb(232, 232, 226))
+        val left = x * 256 - width / 2
+        val top = y * 256 - height / 2
+        for (tx in floor(left / 256).toInt()..floor((left + width) / 256).toInt()) {
+            for (ty in floor(top / 256).toInt()..floor((top + height) / 256).toInt()) {
+                val file = java.io.File(c.cacheDir, "map_${zoom}_${tx}_$ty.png")
+                if (!file.exists()) {
+                    val link = URL("https://tile.openstreetmap.org/$zoom/$tx/$ty.png").openConnection() as HttpURLConnection
+                    link.setRequestProperty("User-Agent", "MiMessages/5.0 (com.mio.mensajes)")
+                    link.connectTimeout = 10000
+                    link.readTimeout = 10000
+                    try {
+                        val data = link.inputStream.use { it.readBytes() }
+                        file.writeBytes(data)
+                    } finally {
+                        link.disconnect()
+                    }
+                }
+                BitmapFactory.decodeFile(file.path)?.let {
+                    canvas.drawBitmap(it, (tx * 256 - left).toFloat(), (ty * 256 - top).toFloat(), null)
+                }
+            }
+        }
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val cx = width / 2f
+        val cy = height / 2f
+        paint.color = Color.argb(60, 10, 132, 255); canvas.drawCircle(cx, cy, 56f, paint)
+        paint.color = Color.WHITE; canvas.drawCircle(cx, cy, 22f, paint)
+        paint.color = Color.rgb(10, 132, 255); canvas.drawCircle(cx, cy, 16f, paint)
+        paint.color = Color.argb(200, 255, 255, 255)
+        canvas.drawRect(width - 260f, height - 30f, width.toFloat(), height.toFloat(), paint)
+        paint.color = Color.DKGRAY; paint.textSize = 20f
+        canvas.drawText("© OpenStreetMap", width - 250f, height - 8f, paint)
+        return image
+    }
+
+    // Imagen del mapa para adjuntar al MMS; llega en el hilo principal
+    fun snapshot(c: Context, lat: Double, lon: Double, done: (Bitmap?) -> Unit) {
+        val app = c.applicationContext
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        pool.execute {
+            val image = maps.get(text(lat, lon)) ?: try { draw(app, lat, lon) } catch (e: Exception) { null }
+            main.post { done(image) }
+        }
+    }
+
+    private fun load(view: ImageView, lat: Double, lon: Double) {
+        val key = text(lat, lon)
+        maps.get(key)?.let { view.setImageBitmap(it); return }
+        val c = view.context.applicationContext
+        pool.execute {
+            try {
+                val image = draw(c, lat, lon)
+                maps.put(key, image)
+                view.post { view.setImageBitmap(image) }
+            } catch (e: Exception) {}
+        }
+    }
+
+    private fun px(c: Context, v: Int) = (v * c.resources.displayMetrics.density).toInt()
+
+    // Tarjeta del chat y del cajón de texto
+    fun card(c: Context, lat: Double, lon: Double, note: String): View {
+        val box = LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply { setColor(Color.rgb(44, 44, 46)); cornerRadius = px(c, 20).toFloat() }
+            clipToOutline = true
+            setOnClickListener {
+                try {
+                    c.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:$lat,$lon?q=$lat,$lon")))
+                } catch (e: Exception) {
+                    Toast.makeText(c, "No hay una app de mapas", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        val map = ImageView(c).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(Color.rgb(60, 60, 62)) }
+        box.addView(map, LinearLayout.LayoutParams(px(c, 240), px(c, 150)))
+        box.addView(TextView(c).apply {
+            text = note.ifEmpty { "Mi ubicación" }; textSize = 15f; setTextColor(Color.WHITE)
+            setPadding(px(c, 14), px(c, 8), px(c, 14), px(c, 8))
+        }, LinearLayout.LayoutParams(px(c, 240), -2))
+        load(map, lat, lon)
+        return box
+    }
+
+    // Panel que ocupa el lugar del teclado
+    fun panel(c: Context, nav: Int, locate: ((Location) -> Unit) -> Unit, ask: () -> Unit,
+              share: (Double, Double) -> Unit, close: () -> Unit): View {
+        val round = px(c, 24).toFloat()
+        val root = FrameLayout(c).apply {
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(44, 44, 46))
+                cornerRadii = floatArrayOf(round, round, round, round, 0f, 0f, 0f, 0f)
+            }
+            clipToOutline = true
+        }
+        val map = ImageView(c).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        root.addView(map, FrameLayout.LayoutParams(-1, -1))
+        val wait = TextView(c).apply { text = "Buscando ubicación…"; textSize = 16f; setTextColor(Color.WHITE) }
+        root.addView(wait, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+
+        val handle = FrameLayout(c)
+        handle.addView(View(c).apply {
+            background = GradientDrawable().apply { setColor(Color.argb(170, 90, 90, 94)); cornerRadius = px(c, 3).toFloat() }
+        }, FrameLayout.LayoutParams(px(c, 44), px(c, 5), Gravity.CENTER))
+        var start = 0f
+        handle.setOnTouchListener { _, e ->
+            if (e.actionMasked == android.view.MotionEvent.ACTION_DOWN) start = e.rawY
+            if (e.actionMasked == android.view.MotionEvent.ACTION_UP && e.rawY - start > px(c, 30)) close()
+            true
+        }
+        root.addView(handle, FrameLayout.LayoutParams(-1, px(c, 28)))
+
+        var found: Location? = null
+        fun button(name: String, color: Int, tap: () -> Unit) = TextView(c).apply {
+            text = name; textSize = 17f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            background = GradientDrawable().apply { setColor(color); cornerRadius = px(c, 26).toFloat() }
+            setOnClickListener { tap() }
+        }
+        val row = LinearLayout(c)
+        row.addView(button("Solicitar", Color.rgb(72, 72, 74)) { ask() }, LinearLayout.LayoutParams(0, -1, 1f))
+        row.addView(button("Compartir", Color.rgb(10, 132, 255)) {
+            val here = found
+            if (here == null) Toast.makeText(c, "Aún no hay ubicación. Revisa que el GPS esté activo.", Toast.LENGTH_SHORT).show()
+            else share(here.latitude, here.longitude)
+        }, LinearLayout.LayoutParams(0, -1, 1f).apply { leftMargin = px(c, 10) })
+        root.addView(row, FrameLayout.LayoutParams(-1, px(c, 52), Gravity.BOTTOM).apply {
+            leftMargin = px(c, 28); rightMargin = px(c, 28); bottomMargin = px(c, 14) + nav
+        })
+
+        locate { here ->
+            found = here
+            wait.visibility = View.GONE
+            load(map, here.latitude, here.longitude)
+        }
+        return root
+    }
+}
