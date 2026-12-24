@@ -3,6 +3,7 @@ package com.mio.mensajes
 import android.content.Context
 import android.graphics.Color
 import android.text.Editable
+import android.text.Spannable
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.SpannedString
@@ -60,12 +61,50 @@ object Efectos {
     private fun prefs(c: Context) = c.getSharedPreferences("efectos", Context.MODE_PRIVATE)
     private fun entry(chat: String, text: String) = "$chat|${text.hashCode()}|${text.length}"
 
+    // Las animaciones llevan un span por letra visible, sin partir los emojis
+    private fun put(text: Spannable, a: Int, b: Int, kind: Int) {
+        if (kind < FIRST_MOVING) {
+            text.setSpan(Fx(kind), a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            return
+        }
+        val letters = java.text.BreakIterator.getCharacterInstance().apply { setText(text.toString()) }
+        var from = a
+        var i = 0
+        while (from < b) {
+            val to = letters.following(from).let { if (it < 0 || it > b) b else it }
+            text.setSpan(Fx(kind, i++), from, to, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            from = to
+        }
+    }
+
+    private val running = java.util.Collections.newSetFromMap(java.util.WeakHashMap<View, Boolean>())
+
+    private fun moving(view: TextView) = (view.text as? Spanned)
+        ?.let { t -> t.getSpans(0, t.length, Fx::class.java).any { it.kind >= FIRST_MOVING } } ?: false
+
+    // Redibuja mientras el texto tenga algún efecto animado
+    private fun animate(view: TextView) {
+        if (!moving(view) || !running.add(view)) return
+        // El campo de escritura guarda el dibujo en caché; por software se repinta siempre
+        if (view is android.widget.EditText) view.setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+        view.post(object : Runnable {
+            override fun run() {
+                if (moving(view) && view.isAttachedToWindow) {
+                    view.invalidate(); view.postDelayed(this, 33)
+                } else {
+                    running.remove(view)
+                    if (view is android.widget.EditText) view.setLayerType(View.LAYER_TYPE_NONE, null)
+                }
+            }
+        })
+    }
+
     private fun toggle(text: Editable, start: Int, end: Int, kind: Int) {
         val inside = text.getSpans(start, end, Fx::class.java)
         val active = inside.any { it.kind == kind }
         // Formatos combinables; efecto animado solo uno, como en iOS
         inside.filter { if (kind < 4) it.kind == kind else it.kind >= 4 }.forEach { text.removeSpan(it) }
-        if (!active) text.setSpan(Fx(kind), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        if (!active) put(text, start, end, kind)
     }
 
     // Guarda el estilo de lo que se va a enviar
@@ -73,47 +112,39 @@ object Efectos {
         val all = typed.toString()
         val clean = all.trim()
         val lead = all.length - all.trimStart().length
-        val data = typed.getSpans(0, typed.length, Fx::class.java).mapNotNull {
-            val a = (typed.getSpanStart(it) - lead).coerceIn(0, clean.length)
-            val b = (typed.getSpanEnd(it) - lead).coerceIn(0, clean.length)
-            if (a < b) "$a,$b,${it.kind}" else null
-        }.joinToString(";")
+        val ranges = ArrayList<IntArray>()
+        typed.getSpans(0, typed.length, Fx::class.java)
+            .sortedWith(compareBy<Fx>({ it.kind }, { typed.getSpanStart(it) }))
+            .forEach {
+                val from = (typed.getSpanStart(it) - lead).coerceIn(0, clean.length)
+                val to = (typed.getSpanEnd(it) - lead).coerceIn(0, clean.length)
+                val last = ranges.lastOrNull()
+                if (last != null && last[2] == it.kind && from <= last[1]) last[1] = maxOf(last[1], to)
+                else if (from < to) ranges.add(intArrayOf(from, to, it.kind))
+            }
+        val data = ranges.joinToString(";") { "${it[0]},${it[1]},${it[2]}" }
         if (data.isEmpty()) prefs(c).edit().remove(entry(chat, clean)).apply()
         else prefs(c).edit().putString(entry(chat, clean), data).apply()
     }
 
     // Pone el estilo guardado en una burbuja enviada y anima si hace falta
-    fun show(view: TextView, chat: String, text: String) {
+    // base: lo que se ve, si es un recorte; shift: dónde queda el mensaje dentro de él
+    fun show(view: TextView, chat: String, text: String, base: CharSequence = text, shift: Int = 0) {
         val data = prefs(view.context).getString(entry(chat, text.trim()), null) ?: return
-        val styled = SpannableString(text)
-        var moving = false
+        val styled = SpannableString(base)
         data.split(";").forEach { part ->
             val (a, b, kind) = part.split(",").map { it.toInt() }
-            if (b > text.length) return@forEach
-            if (kind < FIRST_MOVING) styled.setSpan(Fx(kind), a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            else {
-                moving = true
-                // Un span por letra visible, sin partir los emojis
-                val letters = java.text.BreakIterator.getCharacterInstance().apply { setText(text) }
-                var from = a
-                var i = 0
-                while (from < b) {
-                    val to = letters.following(from).let { if (it < 0 || it > b) b else it }
-                    styled.setSpan(Fx(kind, i++), from, to, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    from = to
-                }
-            }
+            val from = (a + shift).coerceIn(0, base.length)
+            val to = (b + shift).coerceIn(0, base.length)
+            if (from < to) put(styled, from, to, kind)
         }
         view.text = SpannedString(styled)
-        if (!moving) return
-        val tick = object : Runnable {
-            override fun run() { view.invalidate(); view.postDelayed(this, 33) }
-        }
+        if (!moving(view)) return
         view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
-            override fun onViewAttachedToWindow(v: View) { v.post(tick) }
-            override fun onViewDetachedFromWindow(v: View) { v.removeCallbacks(tick) }
+            override fun onViewAttachedToWindow(v: View) { animate(view) }
+            override fun onViewDetachedFromWindow(v: View) {}
         })
-        if (view.isAttachedToWindow) view.post(tick)
+        animate(view)
     }
 
     // Panel: B I U S arriba y los efectos en dos columnas
@@ -128,7 +159,10 @@ object Efectos {
         fun apply(kind: Int) {
             val a = minOf(field.selectionStart, field.selectionEnd)
             val b = maxOf(field.selectionStart, field.selectionEnd)
-            if (a >= 0 && a < b) toggle(field.editableText, a, b, kind)
+            if (a >= 0 && a < b) {
+                toggle(field.editableText, a, b, kind)
+                animate(field)
+            }
         }
         val root = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL; setPadding(px(8), px(6), px(8), px(8))
@@ -145,13 +179,20 @@ object Efectos {
             val line = LinearLayout(c)
             pair.forEachIndexed { column, name ->
                 line.addView(TextView(c).apply {
-                    text = name; setTextColor(fg); gravity = Gravity.CENTER
+                    val kind = 4 + row * 2 + column
+                    text = if (kind < FIRST_MOVING) name
+                        else SpannableString(name).also { put(it, 0, name.length, kind) }
+                    setTextColor(fg); gravity = Gravity.CENTER
+                    addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                        override fun onViewAttachedToWindow(v: View) { animate(v as TextView) }
+                        override fun onViewDetachedFromWindow(v: View) {}
+                    })
                     textSize = when (name) { "Big" -> 26f; "Small" -> 13f; else -> 17f }
                     background = round(card, 18)
                     setOnClickListener { apply(4 + row * 2 + column) }
-                }, LinearLayout.LayoutParams(0, px(44), 1f).apply { setMargins(px(4), px(3), px(4), px(3)) })
+                }, LinearLayout.LayoutParams(0, -1, 1f).apply { setMargins(px(4), px(3), px(4), px(3)) })
             }
-            root.addView(line)
+            root.addView(line, LinearLayout.LayoutParams(-1, 0, 1f))
         }
         return root
     }

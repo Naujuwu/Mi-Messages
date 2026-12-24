@@ -1530,6 +1530,7 @@ class MainActivity : Activity() {
                 val quoted = replying?.takeIf { key(it.first) == key(to) }
                 val out = if (focus != null) threadCaption(t) else if (quoted == null) t else "↪ “${quoted.second}”\n$t"
                 Efectos.save(this, key(to), input.text)
+                if (effectsPanel?.parent != null) closePanel?.invoke()
                 if (at == null) send(this, to, out) else {
                     if (at <= System.currentTimeMillis()) {
                         Toast.makeText(this, "Elige una hora futura", Toast.LENGTH_SHORT).show(); return@button
@@ -1737,6 +1738,21 @@ class MainActivity : Activity() {
             stickers.visibility = View.GONE
             canvasPanel?.let { dock.removeView(it) }; canvasPanel = null
             open
+        }
+        openEffects = { target ->
+            closePanel?.invoke(); panel.visibility = View.GONE
+            // Misma altura que el teclado, sin contar la barra de navegación
+            val nav = if (Build.VERSION.SDK_INT >= 30)
+                dock.rootWindowInsets?.getInsets(WindowInsets.Type.systemBars())?.bottom ?: 0 else 0
+            val height = maxOf(dp(300), prefs(this).getInt("keyboard", 0) - nav - dp(6))
+            getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(input.windowToken, 0)
+            canvasPanel = Efectos.panel(this, target, dark).also {
+                effectsPanel = it
+                slideUp(it)
+                dock.addView(it, LinearLayout.LayoutParams(-1, height).apply {
+                    leftMargin = dp(6); rightMargin = dp(6); bottomMargin = dp(6)
+                })
+            }
         }
         openDrawing = {
             closePanel?.invoke(); panel.visibility = View.GONE
@@ -3763,7 +3779,7 @@ class MainActivity : Activity() {
                 if (big) setPadding(dp(4), 0, dp(4), 0)
                 else setPadding(dp(if (mine) 14 else 20), dp(8), dp(if (mine) 20 else 14), dp(8))
                 maxWidth = resources.displayMetrics.widthPixels * 2 / 3; setOnClickListener { enter() }
-            }, x, mine), LinearLayout.LayoutParams(-2, -2).apply {
+            }.also { if (mine && !big) Efectos.show(it, key(m.address), text) }, x, mine), LinearLayout.LayoutParams(-2, -2).apply {
                 gravity = if (mine) Gravity.END else Gravity.START; topMargin = dp(2); bottomMargin = dp(if (tail) 5 else 0)
             })
             if (!stacked && link != null) {
@@ -4080,6 +4096,9 @@ class MainActivity : Activity() {
         }
     }
 
+    private var openEffects: ((EditText) -> Unit)? = null
+    private var effectsPanel: View? = null
+
     // Barra de edición estilo iOS en lugar de la de Android
     private fun iosEdit(field: EditText) {
         var bar: PopupWindow? = null
@@ -4097,7 +4116,8 @@ class MainActivity : Activity() {
         field.setOnFocusChangeListener { _, has -> if (!has) end() }
         fun draw() {
             hide()
-            if (!shown || !field.isAttachedToWindow) return
+            // Con el panel de efectos abierto no vuelve el menú de edición
+            if (!shown || !field.isAttachedToWindow || effectsPanel?.parent != null) return
             val selected = field.selectionStart != field.selectionEnd
             val all = selected && Math.abs(field.selectionEnd - field.selectionStart) == field.length()
             val paste = getSystemService(android.content.ClipboardManager::class.java).hasPrimaryClip()
@@ -4111,18 +4131,7 @@ class MainActivity : Activity() {
                 startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, t), "Compartir"))
             })
             if (selected && field === this.field) items.add(0, "Efectos de texto" to {
-                hide()
-                val panel = Efectos.panel(this, field, dark)
-                val width = resources.displayMetrics.widthPixels - dp(16)
-                panel.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), 0)
-                val spot = IntArray(2)
-                field.getLocationInWindow(spot)
-                bar = PopupWindow(panel, width, panel.measuredHeight, false).apply {
-                    inputMethodMode = PopupWindow.INPUT_METHOD_NOT_NEEDED
-                    isClippingEnabled = false
-                    isOutsideTouchable = true
-                    showAtLocation(field, Gravity.NO_GRAVITY, dp(8), (spot[1] - panel.measuredHeight - dp(8)).coerceAtLeast(dp(30)))
-                }
+                hide(); openEffects?.invoke(field)
             })
             if (items.isEmpty()) return
             val pages = items.chunked(3)
@@ -4360,6 +4369,12 @@ class MainActivity : Activity() {
                     ellipsize = android.text.TextUtils.TruncateAt.END
                     background = round(soft).apply { cornerRadius = dp(18).toFloat() }
                     setPadding(dp(14), dp(8), dp(14), dp(8))
+                }.also {
+                    if (m.type != Sms.MESSAGE_TYPE_INBOX) {
+                        val plain = plainBody(m.body)
+                        Efectos.show(it, key(m.address), caption(plain, Links.first(plain), true),
+                            it.text, m.body.length - plain.length - from)
+                    }
                 }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(4) })
                 box.addView(item)
             }
@@ -4565,6 +4580,7 @@ class MainActivity : Activity() {
             else setPadding(dp(if (mine) 14 else 20), dp(9), dp(if (mine) 20 else 14), dp(9))
             isClickable = true
         }
+        if (mine && !big) Efectos.show(words, key(m.address), text)
         val thumb = m.image?.takeUnless { it.endsWith("#audio") }?.let {
             picture(applicationContext, it)
         }
@@ -4937,8 +4953,11 @@ class MainActivity : Activity() {
                 short.setSpan(UnderlineSpan(), start, short.length, 0)
                 short.setSpan(StyleSpan(Typeface.BOLD), start, short.length, 0)
                 bubble.text = short
-                bubble.setOnClickListener { expanded.add(m.date); bubble.text = text }
-            }
+                bubble.setOnClickListener {
+                    expanded.add(m.date); bubble.text = text
+                    if (mine && !big) Efectos.show(bubble, key(to), text)
+                }
+            } else if (mine && !big) Efectos.show(bubble, key(to), text)
             val marks = picked
             val url = if (stacked) null else Links.first(body)
             val card = url?.let { linkCard(it, mine, tail, mine || who(to).name != to) }
