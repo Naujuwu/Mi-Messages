@@ -51,10 +51,13 @@ object Lugar {
         val height = 512
         val image = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(image)
+        // Con clave de Mapbox se usa su mapa; si falla o no hay clave, OpenStreetMap
+        val mapbox = prefs(c).getString("mapbox", null)?.takeIf { it.isNotEmpty() }?.let { mapbox(it, lat, lon) }
         canvas.drawColor(Color.rgb(232, 232, 226))
         val left = x * 256 - width / 2
         val top = y * 256 - height / 2
-        for (tx in floor(left / 256).toInt()..floor((left + width) / 256).toInt()) {
+        if (mapbox != null) canvas.drawBitmap(mapbox, null, android.graphics.Rect(0, 0, width, height), Paint(Paint.FILTER_BITMAP_FLAG))
+        else for (tx in floor(left / 256).toInt()..floor((left + width) / 256).toInt()) {
             for (ty in floor(top / 256).toInt()..floor((top + height) / 256).toInt()) {
                 val file = java.io.File(c.cacheDir, "map_${zoom}_${tx}_$ty.png")
                 if (!file.exists()) {
@@ -80,6 +83,8 @@ object Lugar {
         paint.color = Color.argb(60, 10, 132, 255); canvas.drawCircle(cx, cy, 56f, paint)
         paint.color = Color.WHITE; canvas.drawCircle(cx, cy, 22f, paint)
         paint.color = Color.rgb(10, 132, 255); canvas.drawCircle(cx, cy, 16f, paint)
+        // La imagen de Mapbox ya trae su atribución
+        if (mapbox != null) return image
         paint.color = Color.argb(200, 255, 255, 255)
         canvas.drawRect(width - 260f, height - 30f, width.toFloat(), height.toFloat(), paint)
         paint.color = Color.DKGRAY; paint.textSize = 20f
@@ -95,6 +100,33 @@ object Lugar {
             val image = maps.get(text(lat, lon)) ?: try { draw(app, lat, lon) } catch (e: Exception) { null }
             main.post { done(image) }
         }
+    }
+
+    private fun mapbox(token: String, lat: Double, lon: Double): Bitmap? = try {
+        val url = "https://api.mapbox.com/styles/v1/mapbox/dark-v11/static/" +
+            String.format(Locale.US, "%.6f,%.6f,15/384x256@2x", lon, lat) + "?access_token=" + Uri.encode(token)
+        val link = URL(url).openConnection() as HttpURLConnection
+        link.connectTimeout = 10000
+        link.readTimeout = 10000
+        try { link.inputStream.use { BitmapFactory.decodeStream(it) } } finally { link.disconnect() }
+    } catch (e: Exception) { null }
+
+    private fun askToken(c: Context, saved: () -> Unit) {
+        val input = android.widget.EditText(c).apply { hint = "pk.…"; isSingleLine = true }
+        android.app.AlertDialog.Builder(c).setTitle("Clave de Mapbox")
+            .setMessage("Pega tu token público (empieza por pk.). Déjalo vacío para usar OpenStreetMap.")
+            .setView(input)
+            .setPositiveButton("Guardar") { _, _ ->
+                val token = input.text.toString().trim()
+                if (token.isNotEmpty() && !token.startsWith("pk."))
+                    Toast.makeText(c, "Usa el token público, el que empieza por pk.", Toast.LENGTH_LONG).show()
+                else {
+                    prefs(c).edit().putString("mapbox", token).apply()
+                    maps.evictAll()
+                    saved()
+                }
+            }
+            .setNegativeButton("Cancelar", null).show()
     }
 
     private fun load(view: ImageView, lat: Double, lon: Double) {
@@ -180,6 +212,13 @@ object Lugar {
         root.addView(row, FrameLayout.LayoutParams(-1, px(c, 52), Gravity.BOTTOM).apply {
             leftMargin = px(c, 28); rightMargin = px(c, 28); bottomMargin = px(c, 14) + nav
         })
+
+        root.addView(TextView(c).apply {
+            text = "Mapbox"; textSize = 13f; setTextColor(Color.WHITE)
+            background = GradientDrawable().apply { setColor(Color.argb(170, 40, 40, 42)); cornerRadius = px(c, 14).toFloat() }
+            setPadding(px(c, 12), px(c, 6), px(c, 12), px(c, 6))
+            setOnClickListener { askToken(c) { found?.let { load(map, it.latitude, it.longitude) } } }
+        }, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { topMargin = px(c, 30); rightMargin = px(c, 14) })
 
         locate { here ->
             found = here
