@@ -1529,6 +1529,7 @@ class MainActivity : Activity() {
             } else if (t.isNotBlank()) {
                 val quoted = replying?.takeIf { key(it.first) == key(to) }
                 val out = if (focus != null) threadCaption(t) else if (quoted == null) t else "↪ “${quoted.second}”\n$t"
+                Efectos.save(this, key(to), input.text)
                 if (at == null) send(this, to, out) else {
                     if (at <= System.currentTimeMillis()) {
                         Toast.makeText(this, "Elige una hora futura", Toast.LENGTH_SHORT).show(); return@button
@@ -1669,7 +1670,7 @@ class MainActivity : Activity() {
             bar.removeAllViews()
             fun tool(kind: String, run: (View) -> Unit) = glass().apply {
                 setOnClickListener { if (marks.isNotEmpty()) run(this) }
-                addView(Icon(this@MainActivity, kind, fg), FrameLayout.LayoutParams(dp(48), dp(48)))
+                addView(Icon(this@MainActivity, kind, fg), FrameLayout.LayoutParams(dp(34), dp(34), Gravity.CENTER))
             }
             val thread = android.provider.Telephony.Threads.getOrCreateThreadId(this, to).toString()
             bar.addView(tool("trash") {
@@ -3133,6 +3134,7 @@ class MainActivity : Activity() {
                 maxWidth = resources.displayMetrics.widthPixels * 3 / 4
             }
             if (card != null && !onlyLink) bubble.background = skin(mine, false)
+            if (mine && !big) Efectos.show(bubble, key(m.address), text)
             card?.setOnLongClickListener { actions(m); true }
             val shown: View = if (onlyLink) card!! else if (m.image != null) photoBubble(m, bubble) else bubble
             shown.setOnLongClickListener { actions(m); true }
@@ -3568,7 +3570,8 @@ class MainActivity : Activity() {
         else toggle(this, "pins", k)
     }
 
-    private class Item(val icon: String?, val text: String, val color: Int?, val checked: Boolean = false, val run: (() -> Unit)? = null)
+    private class Item(val icon: String?, val text: String, val color: Int?, val checked: Boolean = false,
+        val section: Boolean = false, val run: (() -> Unit)? = null)
 
     private fun menu(anchor: View, items: List<Item?>) {
         val screen = stage ?: return
@@ -3587,10 +3590,16 @@ class MainActivity : Activity() {
                 gravity = Gravity.CENTER_VERTICAL; setPadding(dp(14), 0, dp(14), 0)
                 item.run?.let { run -> setOnClickListener { screen.removeView(shade); run() } }
             }
-            if (item.run != null) row.addView(Icon(this, "check", fg).apply { visibility = if (item.checked) View.VISIBLE else View.INVISIBLE },
-                LinearLayout.LayoutParams(dp(30), dp(30)).apply { leftMargin = -dp(4); rightMargin = -dp(4) })
-            if (item.icon != null) row.addView(Icon(this, item.icon, item.color ?: fg), LinearLayout.LayoutParams(dp(34), dp(34)))
-            row.addView(label(item.text, if (item.run == null) 14f else 17f, item.color ?: fg).apply { setPadding(dp(if (item.run == null) 28 else 8), 0, 0, 0); isSingleLine = true })
+            val section = item.section || item.run == null
+            fun check() = Icon(this, "check", fg).apply { visibility = if (item.checked) View.VISIBLE else View.INVISIBLE }
+            fun checkSize() = LinearLayout.LayoutParams(dp(30), dp(30)).apply { leftMargin = -dp(4); rightMargin = -dp(4) }
+            if (!section) row.addView(check(), checkSize())
+            if (item.icon != null) row.addView(Icon(this, item.icon, item.color ?: fg),
+                LinearLayout.LayoutParams(dp(34), dp(34)).apply { if (section) leftMargin = -dp(1) })
+            row.addView(label(item.text, if (item.run == null) 14f else 17f, item.color ?: fg).apply {
+                setPadding(dp(if (section && item.icon == null) 4 else 8), 0, 0, 0); isSingleLine = true
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            if (section && item.checked) row.addView(check(), checkSize())
             col.addView(row, LinearLayout.LayoutParams(-1, dp(46)))
         }
         card.addView(col, FrameLayout.LayoutParams(-1, -2))
@@ -3622,8 +3631,8 @@ class MainActivity : Activity() {
             choose(3, "unknown", if (strangers > 0) "Desconocidos ($strangers)" else "Desconocidos"),
             choose(1, "junk", "No deseados"), choose(2, "trash", "Eliminados"), null,
             Item(null, "Filtrar por", dim),
-            Item("unread", "No leídos", null, onlyUnread) { onlyUnread = !onlyUnread; show() }, null,
-            Item(null, "Administrar filtros", null) { manageFilters() }))
+            Item("unread", "No leídos", null, onlyUnread, true) { onlyUnread = !onlyUnread; show() }, null,
+            Item(null, "Administrar filtros", null, section = true) { manageFilters() }))
     }
 
     private fun manageFilters() {
@@ -3823,7 +3832,7 @@ class MainActivity : Activity() {
                 if (unread) markRead("${m.thread}", m.address) else markUnread(incoming!!, incoming.date)
                 show()
             }
-            item(if (muted) "bellon" else "belloff", if (muted) "Mostrar alertas" else "Ocultar alertas", fg) {
+            item(if (muted) "bell" else "belloff", if (muted) "Mostrar alertas" else "Ocultar alertas", fg) {
                 prefs(this).edit().putBoolean("mute_$k", !muted).apply(); fill()
             }
             if (k in marked(this, "junk")) item("junk", "Quitar de No deseados", fg) { toggle(this, "junk", k); show() }
@@ -4100,6 +4109,20 @@ class MainActivity : Activity() {
             if (selected) items.add("Compartir" to {
                 val t = field.text.substring(minOf(field.selectionStart, field.selectionEnd), maxOf(field.selectionStart, field.selectionEnd))
                 startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, t), "Compartir"))
+            })
+            if (selected && field === this.field) items.add(0, "Efectos de texto" to {
+                hide()
+                val panel = Efectos.panel(this, field, dark)
+                val width = resources.displayMetrics.widthPixels - dp(16)
+                panel.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), 0)
+                val spot = IntArray(2)
+                field.getLocationInWindow(spot)
+                bar = PopupWindow(panel, width, panel.measuredHeight, false).apply {
+                    inputMethodMode = PopupWindow.INPUT_METHOD_NOT_NEEDED
+                    isClippingEnabled = false
+                    isOutsideTouchable = true
+                    showAtLocation(field, Gravity.NO_GRAVITY, dp(8), (spot[1] - panel.measuredHeight - dp(8)).coerceAtLeast(dp(30)))
+                }
             })
             if (items.isEmpty()) return
             val pages = items.chunked(3)
