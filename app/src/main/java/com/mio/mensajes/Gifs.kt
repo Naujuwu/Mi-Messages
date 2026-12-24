@@ -1,0 +1,202 @@
+package com.mio.mensajes
+
+import android.app.AlertDialog
+import android.content.Context
+import android.graphics.Color
+import android.graphics.ImageDecoder
+import android.graphics.drawable.AnimatedImageDrawable
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.view.Gravity
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.nio.ByteBuffer
+import java.util.concurrent.Executors
+
+// Sección #imágenes: GIF de GIPHY. La clave gratuita se pega una vez en el teléfono
+object Gifs {
+    private val pool = Executors.newFixedThreadPool(4)
+
+    private fun fetch(url: String): ByteArray {
+        val link = URL(url).openConnection() as HttpURLConnection
+        link.connectTimeout = 10000
+        link.readTimeout = 15000
+        try {
+            if (link.responseCode != 200) throw java.io.IOException("HTTP ${link.responseCode}")
+            return link.inputStream.use { it.readBytes() }
+        } finally {
+            link.disconnect()
+        }
+    }
+
+    fun drawable(data: ByteArray): Drawable {
+        val image = ImageDecoder.decodeDrawable(ImageDecoder.createSource(ByteBuffer.wrap(data)))
+        (image as? AnimatedImageDrawable)?.start()
+        return image
+    }
+
+    fun panel(c: Context, nav: Int, picked: (ByteArray) -> Unit, close: () -> Unit): View {
+        fun px(v: Int) = (v * c.resources.displayMetrics.density).toInt()
+        fun box(color: Int, radius: Int) = GradientDrawable().apply { setColor(color); cornerRadius = px(radius).toFloat() }
+        fun say(text: String) = Toast.makeText(c, text, Toast.LENGTH_SHORT).show()
+
+        val root = FrameLayout(c).apply {
+            val r = px(24).toFloat()
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(28, 28, 30))
+                cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+            }
+            clipToOutline = true
+        }
+        val grid = LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 0, 0, px(72) + nav)
+        }
+        val scroll = ScrollView(c).apply { addView(grid); isVerticalScrollBarEnabled = false; clipToPadding = false }
+        root.addView(scroll, FrameLayout.LayoutParams(-1, -1).apply { topMargin = px(28) })
+
+        // La rayita de arriba cierra el panel al deslizarla hacia abajo
+        val handle = FrameLayout(c)
+        handle.addView(View(c).apply { background = box(Color.rgb(99, 99, 102), 3) },
+            FrameLayout.LayoutParams(px(44), px(5), Gravity.CENTER))
+        var start = 0f
+        handle.setOnTouchListener { _, e ->
+            if (e.actionMasked == android.view.MotionEvent.ACTION_DOWN) start = e.rawY
+            if (e.actionMasked == android.view.MotionEvent.ACTION_UP && e.rawY - start > px(30)) close()
+            true
+        }
+        root.addView(handle, FrameLayout.LayoutParams(-1, px(28)))
+        root.addView(TextView(c).apply { text = "Powered by GIPHY"; textSize = 10f; setTextColor(Color.GRAY) },
+            FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { topMargin = px(7); rightMargin = px(20) })
+
+        val search = TextView(c).apply {
+            text = "🔍  Buscar imágenes"; textSize = 18f; setTextColor(Color.rgb(190, 190, 195))
+            gravity = Gravity.CENTER_VERTICAL; setPadding(px(18), 0, px(18), 0)
+            background = box(Color.argb(225, 58, 58, 60), 26)
+        }
+        root.addView(search, FrameLayout.LayoutParams(-1, px(50), Gravity.BOTTOM).apply {
+            leftMargin = px(28); rightMargin = px(28); bottomMargin = px(12) + nav
+        })
+
+        var round = 0
+        var busy = false
+
+        fun message(text: String, tap: (() -> Unit)? = null) {
+            grid.removeAllViews()
+            grid.addView(TextView(c).apply {
+                this.text = text; textSize = 16f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+                setPadding(px(24), px(40), px(24), px(40))
+                if (tap != null) setOnClickListener { tap() }
+            })
+        }
+
+        fun choose(url: String, smaller: String) {
+            if (busy) return
+            busy = true
+            say("Descargando…")
+            pool.execute {
+                val data = try {
+                    // Los MMS admiten archivos pequeños
+                    fetch(url).let { if (it.size > 600_000) fetch(smaller) else it }
+                } catch (e: Exception) { null }
+                root.post {
+                    busy = false
+                    if (data == null) say("No se pudo descargar el GIF") else picked(data)
+                }
+            }
+        }
+
+        fun fill(items: List<Triple<String, String, String>>, mine: Int) {
+            grid.removeAllViews()
+            val side = (c.resources.displayMetrics.widthPixels - px(12)) / 3
+            items.chunked(3).forEach { group ->
+                val row = LinearLayout(c)
+                group.forEachIndexed { i, (preview, full, smaller) ->
+                    val cell = ImageView(c).apply {
+                        scaleType = ImageView.ScaleType.CENTER_CROP
+                        setBackgroundColor(Color.rgb(44, 44, 46))
+                        setOnClickListener { choose(full, smaller) }
+                    }
+                    row.addView(cell, LinearLayout.LayoutParams(side, side).apply { if (i > 0) leftMargin = px(6) })
+                    pool.execute {
+                        if (mine != round) return@execute
+                        try {
+                            val image = drawable(fetch(preview))
+                            cell.post { if (mine == round) cell.setImageDrawable(image) }
+                        } catch (e: Exception) {}
+                    }
+                }
+                grid.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(6) })
+            }
+        }
+
+        var load: (String) -> Unit = {}
+
+        fun askKey() {
+            val input = EditText(c).apply { hint = "API Key"; isSingleLine = true }
+            AlertDialog.Builder(c).setTitle("Clave de GIPHY")
+                .setMessage("Créala gratis en developers.giphy.com (tipo API) y pégala aquí.")
+                .setView(input)
+                .setPositiveButton("Guardar") { _, _ ->
+                    prefs(c).edit().putString("giphy", input.text.toString().trim()).apply()
+                    load("")
+                }
+                .setNegativeButton("Cancelar", null).show()
+        }
+
+        load = load@{ query ->
+            val mine = ++round
+            val key = prefs(c).getString("giphy", null)
+            if (key.isNullOrEmpty()) {
+                message("Toca aquí para poner tu clave de GIPHY") { askKey() }
+                return@load
+            }
+            message("Cargando…")
+            pool.execute {
+                val items = try {
+                    val base = "https://api.giphy.com/v1/gifs/"
+                    val end = "api_key=${Uri.encode(key)}&limit=24&rating=pg-13"
+                    val url = if (query.isEmpty()) "${base}trending?$end"
+                        else "${base}search?$end&lang=es&q=${Uri.encode(query)}"
+                    val data = JSONObject(String(fetch(url))).getJSONArray("data")
+                    (0 until data.length()).map {
+                        val images = data.getJSONObject(it).getJSONObject("images")
+                        val small = images.getJSONObject("fixed_width_downsampled").getString("url")
+                        Triple(small, images.getJSONObject("fixed_width").getString("url"), small)
+                    }
+                } catch (e: Exception) { null }
+                root.post {
+                    if (mine != round) return@post
+                    if (items == null) message("No se pudo cargar. Revisa internet o toca para cambiar la clave.") { askKey() }
+                    else if (items.isEmpty()) message("Sin resultados")
+                    else fill(items, mine)
+                }
+            }
+        }
+
+        search.setOnClickListener {
+            val input = EditText(c).apply { hint = "Buscar imágenes"; isSingleLine = true; imeOptions = EditorInfo.IME_ACTION_SEARCH }
+            val dialog = AlertDialog.Builder(c).setView(input)
+                .setPositiveButton("Buscar") { _, _ -> load(input.text.toString().trim()) }
+                .setNegativeButton("Cancelar", null).create()
+            input.setOnEditorActionListener { _, _, _ -> load(input.text.toString().trim()); dialog.dismiss(); true }
+            dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
+            dialog.show()
+            input.requestFocus()
+        }
+
+        load("")
+        return root
+    }
+}

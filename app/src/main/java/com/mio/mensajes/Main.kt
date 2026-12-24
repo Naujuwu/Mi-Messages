@@ -786,6 +786,7 @@ class MainActivity : Activity() {
     private var field: EditText? = null
     private var openPanel: ((Int) -> Unit)? = null
     private var openDrawing: (() -> Unit)? = null
+    private var openGifs: (() -> Unit)? = null
     private var openTouch: (() -> Unit)? = null
     private var attachSketch: (() -> Unit)? = null
     private var animateDock = false // se acaba de adjuntar algo: el cajón sube con animación
@@ -862,6 +863,12 @@ class MainActivity : Activity() {
             val bubble = VoiceBubble(this, uri, true, false, blue, Color.WHITE)
             bubble.setOnClickListener { VoicePlayer.toggle(this, uri); bubble.invalidate() }
             cell.addView(bubble, FrameLayout.LayoutParams(dp(250), dp(56)).apply { rightMargin = dp(34) })
+        } else if (clipType == "image/gif") {
+            val gif = ImageView(this).apply {
+                setImageDrawable(Gifs.drawable(data)); adjustViewBounds = true; maxWidth = dp(220)
+                background = round(Color.BLACK).apply { cornerRadius = dp(20).toFloat() }; clipToOutline = true
+            }
+            cell.addView(gif, FrameLayout.LayoutParams(-2, dp(170)))
         } else {
             val image = ImageView(this).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
@@ -1249,7 +1256,7 @@ class MainActivity : Activity() {
         if (chat != null) fillCount = 0
         holder = null; frozen = false
         closeProfile()
-        scheduler = null; openPanel = null; closePanel = null; openDrawing = null; openTouch = null; attachSketch = null; openGallery = null; openVoice = null; pauseVoice = null
+        scheduler = null; openPanel = null; closePanel = null; openDrawing = null; openGifs = null; openTouch = null; attachSketch = null; openGallery = null; openVoice = null; pauseVoice = null
         VoicePlayer.stop()
         seenThread = null; riseStart = 0L; dotsAfter = 0L
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, dp(8)) }
@@ -1758,6 +1765,21 @@ class MainActivity : Activity() {
                 it.setPadding(dp(14), dp(6), dp(14), dp(14) + nav)
                 slideUp(it)
                 dock.addView(it, LinearLayout.LayoutParams(-1, height + dp(6) + nav).apply {
+                    bottomMargin = -nav
+                })
+            }
+        }
+        openGifs = {
+            closePanel?.invoke(); panel.visibility = View.GONE
+            getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(input.windowToken, 0)
+            val nav = if (Build.VERSION.SDK_INT >= 30)
+                dock.rootWindowInsets?.getInsets(WindowInsets.Type.systemBars())?.bottom ?: 0 else 0
+            canvasPanel = Gifs.panel(this, nav, { data ->
+                closePanel?.invoke()
+                attachClip(to, data, "image/gif")
+            }, { closePanel?.invoke() }).also {
+                slideUp(it)
+                dock.addView(it, LinearLayout.LayoutParams(-1, resources.displayMetrics.heightPixels * 45 / 100 + nav).apply {
                     bottomMargin = -nav
                 })
             }
@@ -4005,7 +4027,7 @@ class MainActivity : Activity() {
         option("photos", "Fotos", mms, if (behind == null && chat != null) ({ showGallery() }) else null)
         option("audio", "Audio", mms, if (behind == null && chat != null) ({ openVoice?.invoke() }) else null)
         option("store", "Store", soon) { openStore() }
-        option("images", "#imágenes", mms)
+        option("images", "#imágenes", mms, openGifs?.takeIf { behind == null })
         option("checkin", "Check In", soon)
         option("touch", "Digital Touch", mms, openTouch?.takeIf { behind == null })
         option("drawing", "Dibujo", soon, openDrawing?.takeIf { behind == null })
