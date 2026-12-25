@@ -42,6 +42,10 @@ fun send(c: Context, to: String, text: String) {
     // La burbuja aparece ya, sin esperar a releer todos los mensajes
     addNow(Msg(android.provider.Telephony.Threads.getOrCreateThreadId(c, to), to, text,
         v.getAsLong(Sms.DATE), Sms.MESSAGE_TYPE_OUTBOX, true))
+    Red.deliver(c, to, text, uri) { sendSms(c, to, text, uri) }
+}
+
+private fun sendSms(c: Context, to: String, text: String, uri: Uri) {
     try {
         val sm = smsManager()
         val parts = sm.divideMessage(text)
@@ -1001,8 +1005,8 @@ class MainActivity : Activity() {
             try { contentResolver.registerContentObserver(Uri.parse(it), true, observer) } catch (_: Exception) {}
         }
     }
-    override fun onResume() { super.onResume(); watch(); refreshMessages(this) { fill() }; fill() }
-    override fun onPause() { super.onPause(); pauseVoice?.invoke(); VoicePlayer.stop(); contentResolver.unregisterContentObserver(observer) }
+    override fun onResume() { super.onResume(); Red.visible = true; Red.listen(this); watch(); refreshMessages(this) { fill() }; fill() }
+    override fun onPause() { super.onPause(); Red.visible = false; pauseVoice?.invoke(); VoicePlayer.stop(); contentResolver.unregisterContentObserver(observer) }
     override fun onSaveInstanceState(b: Bundle) { super.onSaveInstanceState(b); b.putString("chat", chat) }
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); read(i); show() }
     private fun read(i: Intent) {

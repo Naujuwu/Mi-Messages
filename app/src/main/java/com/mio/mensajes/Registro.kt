@@ -1,6 +1,7 @@
 package com.mio.mensajes
 
 import android.app.Activity
+import android.content.Context
 import android.graphics.Color
 import android.text.InputType
 import android.widget.EditText
@@ -21,7 +22,7 @@ object Registro {
     private val blue = Color.rgb(10, 132, 255)
     private var busy = false
 
-    private fun auth(a: Activity): FirebaseAuth? {
+    fun auth(a: Context): FirebaseAuth? {
         if (FirebaseApp.getApps(a).isEmpty()) {
             val key = a.getString(R.string.mio_firebase_api_key)
             val app = a.getString(R.string.mio_firebase_app_id)
@@ -34,12 +35,13 @@ object Registro {
     }
 
     fun open(a: Activity, dark: Boolean) {
+        Red.start(a)
         val auth = auth(a) ?: return notice(a, dark, "Falta configurar Firebase en res/values/firebase.xml")
         val number = auth.currentUser?.phoneNumber
         if (number == null) askNumber(a, dark, auth, "")
         else iosAlert(a, dark, "Número registrado: $number", null, listOf(
             Choice("Listo", blue),
-            Choice("Cerrar sesión", Color.rgb(255, 69, 58)) { auth.signOut() }))
+            Choice("Cerrar sesión", Color.rgb(255, 69, 58)) { Red.leave { auth.signOut() } }))
     }
 
     private fun notice(a: Activity, dark: Boolean, text: String) {

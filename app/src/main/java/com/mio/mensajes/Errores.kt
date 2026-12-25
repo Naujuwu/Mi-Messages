@@ -9,6 +9,7 @@ import android.provider.MediaStore
 class App : Application() {
     override fun onCreate() {
         super.onCreate()
+        try { Red.start(this) } catch (_: Exception) {}
         val system = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             try {
