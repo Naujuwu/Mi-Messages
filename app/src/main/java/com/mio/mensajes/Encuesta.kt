@@ -197,6 +197,7 @@ object Encuesta {
             isFillViewport = true
             addView(col)
         })
+        dialog.window?.setWindowAnimations(R.style.Suave)
         dialog.show()
     }
 

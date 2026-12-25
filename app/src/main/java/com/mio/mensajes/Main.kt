@@ -914,6 +914,7 @@ class MainActivity : Activity() {
                 val frame = FrameLayout(this)
                 frame.addView(video, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
                 frame.setOnClickListener { dialog.dismiss() }
+                dialog.window?.setWindowAnimations(R.style.Suave)
                 dialog.setContentView(frame); dialog.show(); video.start()
             }
             cell.addView(image, FrameLayout.LayoutParams(dp(134), dp(170)))
@@ -1855,6 +1856,7 @@ class MainActivity : Activity() {
         var canvasPanel: View? = null
         closePanel = {
             val open = stickers.visibility == View.VISIBLE || canvasPanel != null
+            if (open) (dock.parent as? ViewGroup)?.let { android.transition.TransitionManager.beginDelayedTransition(it, android.transition.AutoTransition().setDuration(200)) }
             stickers.visibility = View.GONE
             canvasPanel?.let { dock.removeView(it) }; canvasPanel = null
             open
@@ -1974,6 +1976,7 @@ class MainActivity : Activity() {
                 closePanel = before
                 gallery = null
                 val shown = view.parent != null
+                if (shown) (dock.parent as? ViewGroup)?.let { android.transition.TransitionManager.beginDelayedTransition(it, android.transition.AutoTransition().setDuration(200)) }
                 dock.removeView(view)
                 before?.invoke() == true || shown
             }
@@ -1986,6 +1989,7 @@ class MainActivity : Activity() {
                 attachClip(to, file.readBytes(), "audio/amr")
             }, {
                 voiceNote = null
+                (dock.parent as? ViewGroup)?.let { android.transition.TransitionManager.beginDelayedTransition(it, android.transition.AutoTransition().setDuration(200)) }
                 dock.removeView(voice); bar.visibility = View.VISIBLE
             })
             bar.visibility = View.GONE
@@ -2043,7 +2047,9 @@ class MainActivity : Activity() {
             panel.layoutParams = panel.layoutParams.apply { height = keyboardHeight() - nav - dp(8) }
             panel.visibility = View.VISIBLE
         }
-        closeLater = { laterAt = null; laterId = null; chip.visibility = View.GONE; panel.visibility = View.GONE }
+        closeLater = { laterAt = null; laterId = null
+            if (panel.visibility == View.VISIBLE) (dock.parent as? ViewGroup)?.let { android.transition.TransitionManager.beginDelayedTransition(it, android.transition.AutoTransition().setDuration(200)) }
+            chip.visibility = View.GONE; panel.visibility = View.GONE }
         chip.setOnClickListener { openWheels() }
         chipClose.setOnClickListener {
             if (laterId != null) { input.setText(""); draft = "" }
@@ -2231,6 +2237,7 @@ class MainActivity : Activity() {
         })
         window = PopupWindow(shade, -1, -1, true)
         window.isClippingEnabled = false
+        window.animationStyle = R.style.Suave
         window.setOnDismissListener { if (popup === window) popup = null }
         popup = window
         window.showAtLocation(anchor.rootView, Gravity.NO_GRAVITY, 0, 0)
@@ -2337,6 +2344,7 @@ class MainActivity : Activity() {
                     setOnClickListener { dialog.dismiss() }
                     animateGif(this, uri)
                 })
+                dialog.window?.setWindowAnimations(R.style.Suave)
                 dialog.show()
             }
         } catch (e: Exception) { Toast.makeText(this, "No se pudo abrir", Toast.LENGTH_SHORT).show() }
@@ -3580,6 +3588,7 @@ class MainActivity : Activity() {
             column.addView(row)
         }
         dialog.setContentView(ScrollView(this).apply { setBackgroundColor(bg); fitsSystemWindows = true; addView(column) })
+        dialog.window?.setWindowAnimations(R.style.Suave)
         dialog.show()
     }
 
@@ -3939,7 +3948,8 @@ class MainActivity : Activity() {
         val screen = stage ?: return
         val source = list ?: return
         val shade = FrameLayout(this)
-        shade.setOnClickListener { screen.removeView(shade) }
+        val hide = { shade.animate().alpha(0f).setDuration(160).withEndAction { screen.removeView(shade) }.start() }
+        shade.setOnClickListener { hide() }
         val card = Glass(this, source, dark, 0)
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(8), 0, dp(8)) }
         items.forEach { item ->
@@ -3950,7 +3960,7 @@ class MainActivity : Activity() {
             }
             val row = LinearLayout(this).apply {
                 gravity = Gravity.CENTER_VERTICAL; setPadding(dp(14), 0, dp(14), 0)
-                item.run?.let { run -> setOnClickListener { screen.removeView(shade); run() } }
+                item.run?.let { run -> setOnClickListener { hide(); run() } }
             }
             val section = item.section || item.run == null
             fun check() = Icon(this, "check", fg).apply { visibility = if (item.checked) View.VISIBLE else View.INVISIBLE }
@@ -4362,6 +4372,7 @@ class MainActivity : Activity() {
         shade.addView(panel, FrameLayout.LayoutParams(minOf(dp(285), root.width - dp(32)), height,
             Gravity.BOTTOM or Gravity.START).apply { leftMargin = anchorLeft; bottomMargin = root.height - anchorTop + dp(8) })
         shade.setOnClickListener { close() }
+        window.animationStyle = R.style.SoloSalida
         window.setOnDismissListener { if (popup === window) popup = null; turn(0f) }
         popup = window
         window.showAtLocation(root, Gravity.NO_GRAVITY, 0, 0)
@@ -4510,6 +4521,7 @@ class MainActivity : Activity() {
             bar = PopupWindow(wrap, wrap.measuredWidth, wrap.measuredHeight, false).apply {
                 inputMethodMode = PopupWindow.INPUT_METHOD_NOT_NEEDED
                 isClippingEnabled = false
+                animationStyle = R.style.Suave
                 // Un toque en cualquier otra parte la cierra
                 isOutsideTouchable = true
                 val x = ((field.rootView.width - wrap.measuredWidth) / 2).coerceAtLeast(0)

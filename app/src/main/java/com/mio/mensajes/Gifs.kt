@@ -152,6 +152,7 @@ object Gifs {
             navigationBarColor = Color.rgb(28, 28, 30)
             statusBarColor = Color.argb(150, 0, 0, 0)
         }
+        dialog.window?.setWindowAnimations(R.style.Suave)
         dialog.show()
     }
 

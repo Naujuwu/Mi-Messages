@@ -373,6 +373,7 @@ fun iosAlert(c: Context, dark: Boolean, title: String, body: View?, choices: Lis
     }
     dialog.setContentView(card)
     dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+    dialog.window?.setWindowAnimations(R.style.Suave)
     dialog.show()
     dialog.window?.setLayout(minOf(px(300), c.resources.displayMetrics.widthPixels - px(48)), -2)
 }
