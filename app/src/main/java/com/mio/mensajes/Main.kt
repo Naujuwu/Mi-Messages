@@ -813,6 +813,10 @@ class MainActivity : Activity() {
     private var openPlace: (() -> Unit)? = null
     private var openTouch: (() -> Unit)? = null
     private var attachSketch: (() -> Unit)? = null
+    // Encuesta a medio armar en la barra de texto
+    private var openPoll: (() -> Unit)? = null
+    private var pollChat: String? = null
+    private val pollOptions = mutableListOf<String>()
     private var animateDock = false // se acaba de adjuntar algo: el cajón sube con animación
     private var sketch: Bitmap? = null
     private var sketchChat: String? = null
@@ -1288,7 +1292,7 @@ class MainActivity : Activity() {
         if (chat != null) fillCount = 0
         holder = null; frozen = false
         closeProfile()
-        scheduler = null; openPanel = null; closePanel = null; openDrawing = null; openGifs = null; openPlace = null; openTouch = null; attachSketch = null; openGallery = null; openVoice = null; pauseVoice = null
+        scheduler = null; openPanel = null; closePanel = null; openDrawing = null; openGifs = null; openPlace = null; openTouch = null; attachSketch = null; openPoll = null; openGallery = null; openVoice = null; pauseVoice = null
         VoicePlayer.stop()
         seenThread = null; riseStart = 0L; dotsAfter = 0L
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, dp(8)) }
@@ -1538,7 +1542,16 @@ class MainActivity : Activity() {
             val drawn = sketch?.takeIf { sketchChat == to }
             val chosen = if (pickChat == to) picks.toList() else emptyList()
             val ready = clip?.takeIf { clipChat == to }
-            if (ready != null && clipType == "geo") {
+            if (pollChat == to) {
+                val options = pollOptions.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+                if (at != null) Toast.makeText(this, "La encuesta no se puede programar", Toast.LENGTH_SHORT).show()
+                else if (options.size < 2) Toast.makeText(this, "Escribe al menos dos opciones", Toast.LENGTH_SHORT).show()
+                else {
+                    send(this, to, Encuesta.encode(input.text.toString().trim(), options))
+                    pollChat = null; pollOptions.clear()
+                    clearPreview(); input.setText(""); draft = ""; fill()
+                }
+            } else if (ready != null && clipType == "geo") {
                 if (at != null) Toast.makeText(this, "La ubicación no se puede programar", Toast.LENGTH_SHORT).show()
                 else {
                     val note = input.text.toString().trim()
@@ -1604,7 +1617,7 @@ class MainActivity : Activity() {
             }
         }
         fun toggle() {
-            val empty = input.text.isBlank() && linked == null && (sketch == null || sketchChat != to) && (picks.isEmpty() || pickChat != to) && (clip == null || clipChat != to)
+            val empty = input.text.isBlank() && linked == null && (sketch == null || sketchChat != to) && (picks.isEmpty() || pickChat != to) && (clip == null || clipChat != to) && pollChat != to
             if (!empty && up.visibility != View.VISIBLE) pop(up)
             if (empty && wave.visibility != View.VISIBLE) pop(wave)
             wave.visibility = if (empty) View.VISIBLE else View.GONE
@@ -1655,6 +1668,8 @@ class MainActivity : Activity() {
         line.addView(up, FrameLayout.LayoutParams(dp(42), dp(32), Gravity.END or Gravity.BOTTOM).apply {
             rightMargin = dp(6); bottomMargin = dp(6)
         })
+        val pollSlot = FrameLayout(this)
+        stack.addView(pollSlot)
         stack.addView(line)
         val shots = LinearLayout(this)
         val cards = LinearLayout(this)
@@ -1673,7 +1688,7 @@ class MainActivity : Activity() {
         fun showSketch() {
             shots.removeAllViews()
             val chosen = if (pickChat == to) picks.toList() else emptyList()
-            input.hint = if (chosen.isEmpty()) hint else "Añade un comentario o envía"
+            input.hint = if (pollChat == to) "Comentario" else if (chosen.isEmpty()) hint else "Añade un comentario o envía"
             val image = sketch?.takeIf { sketchChat == to }
             if (image != null) {
                 val cell = FrameLayout(this)
@@ -1720,12 +1735,26 @@ class MainActivity : Activity() {
             }
             count = total
             val wasHidden = up.visibility != View.VISIBLE
-            val empty = input.text.isBlank() && linked == null && image == null && chosen.isEmpty() && attached == null
+            val empty = input.text.isBlank() && linked == null && image == null && chosen.isEmpty() && attached == null && pollChat != to
             wave.visibility = if (empty) View.VISIBLE else View.GONE
             up.visibility = if (empty) View.GONE else View.VISIBLE
             if (wasHidden && !empty) pop(up)
         }
         attachSketch = { showSketch() }
+        fun showPoll() {
+            pollSlot.removeAllViews()
+            if (pollChat == to) pollSlot.addView(Encuesta.form(this, dark, pollOptions) {
+                pollChat = null; pollOptions.clear()
+                input.requestFocus(); showPoll(); showSketch()
+            })
+        }
+        openPoll = {
+            closePanel?.invoke()
+            if (pollChat != to) pollOptions.clear()
+            pollChat = to; animateDock = true
+            showPoll(); showSketch()
+        }
+        showPoll()
         showSketch()
         pill.addView(stack, FrameLayout.LayoutParams(-1, -2))
         bar.addView(pill, LinearLayout.LayoutParams(0, -2, 1f))
@@ -4193,9 +4222,7 @@ class MainActivity : Activity() {
         option("touch", "Digital Touch", mms, openTouch?.takeIf { behind == null })
         option("drawing", "Dibujo", soon, openDrawing?.takeIf { behind == null })
         option("location", "Ubicación", soon) { shareLocation() }
-        option("poll", "Encuestas", mms, chat?.takeIf { behind == null }?.let { to -> ({
-            Encuesta.compose(this, dark) { text -> send(this, to, text); fill() }
-        }) })
+        option("poll", "Encuestas", mms, openPoll?.takeIf { behind == null })
         option("memoji", "Memoji", soon, openPanel?.takeIf { behind == null }?.let { o -> { o(3) } })
         option("sticker", "Stickers", soon, openPanel?.takeIf { behind == null }?.let { o -> { o(1) } })
         val open = scheduler?.takeIf { behind == null }

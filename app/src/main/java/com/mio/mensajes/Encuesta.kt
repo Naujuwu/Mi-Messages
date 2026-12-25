@@ -181,68 +181,54 @@ object Encuesta {
         dialog.show()
     }
 
-    // Tarjeta para armar la encuesta, sobre el teclado
-    fun compose(c: Context, dark: Boolean, send: (String) -> Unit) {
+    // Campos de la encuesta, dentro de la barra de texto. "values" conserva lo escrito si la pantalla se redibuja
+    fun form(c: Context, dark: Boolean, values: MutableList<String>, close: () -> Unit): View {
         val ink = if (dark) Color.WHITE else Color.BLACK
-        val dialog = Dialog(c)
-        val fields = ArrayList<EditText>()
+        val line = if (dark) Color.argb(45, 255, 255, 255) else Color.argb(35, 0, 0, 0)
         val rows = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
-        fun field(hintText: String) = EditText(c).apply {
-            hint = hintText; textSize = 17f; isSingleLine = true
-            setTextColor(ink); setHintTextColor(Color.GRAY)
-            setPadding(px(c, 6), px(c, 14), px(c, 6), px(c, 14))
-        }
+        var count = 0
         // Al escribir en la última opción aparece otra (máximo 12)
         fun more() {
-            val input = field("Opción ${fields.size + 1}")
-            fields.add(input)
+            val index = count++
+            if (values.size <= index) values.add("")
+            val input = EditText(c).apply {
+                hint = "Opción ${index + 1}"; setText(values[index]); textSize = 17f; isSingleLine = true
+                inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+                imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_NEXT
+                setTextColor(ink); setHintTextColor(Color.GRAY); background = null
+                setPadding(0, px(c, 12), 0, px(c, 12))
+            }
             rows.addView(input, LinearLayout.LayoutParams(-1, -2))
+            rows.addView(View(c).apply { setBackgroundColor(line) }, LinearLayout.LayoutParams(-1, maxOf(1, px(c, 1) / 2)))
             input.addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, d: Int) {}
                 override fun onTextChanged(s: CharSequence?, a: Int, b: Int, d: Int) {}
                 override fun afterTextChanged(s: Editable?) {
-                    if (input == fields.last() && !s.isNullOrEmpty() && fields.size < 12) more()
+                    values[index] = s.toString()
+                    if (index == count - 1 && !s.isNullOrEmpty() && count < 12) more()
                 }
             })
+            if (index == 0) input.post {
+                input.requestFocus()
+                (c.getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+                    .showSoftInput(input, 0)
+            }
         }
-        more(); more()
-        val box = LinearLayout(c).apply {
-            orientation = LinearLayout.VERTICAL
-            background = shape(c, if (dark) Color.rgb(36, 36, 38) else Color.WHITE, 26)
-            setPadding(px(c, 16), px(c, 8), px(c, 12), px(c, 10))
-        }
-        box.addView(words(c, "✕", 18f, Color.GRAY).apply {
-            setPadding(px(c, 10), px(c, 4), px(c, 4), px(c, 4))
-            setOnClickListener { dialog.dismiss() }
-        }, LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.END })
+        val saved = values.size
+        repeat(maxOf(2, saved)) { more() }
         val scroll = object : ScrollView(c) {
             override fun onMeasure(w: Int, h: Int) =
-                super.onMeasure(w, View.MeasureSpec.makeMeasureSpec(px(c, 230), View.MeasureSpec.AT_MOST))
+                super.onMeasure(w, View.MeasureSpec.makeMeasureSpec(px(c, 200), View.MeasureSpec.AT_MOST))
         }
         scroll.addView(rows)
-        box.addView(scroll, LinearLayout.LayoutParams(-1, -2))
-        val bottom = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL }
-        val title = field("Comentario").apply { background = null }
-        bottom.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
-        bottom.addView(words(c, "↑", 20f, Color.WHITE, true).apply {
-            gravity = Gravity.CENTER
-            background = shape(c, Color.rgb(10, 132, 255), 18)
-            setOnClickListener {
-                val options = fields.map { it.text.toString().trim() }.filter { it.isNotEmpty() }.distinct()
-                if (options.size < 2) Toast.makeText(c, "Escribe al menos dos opciones", Toast.LENGTH_SHORT).show()
-                else { send(encode(title.text.toString().trim(), options)); dialog.dismiss() }
-            }
-        }, LinearLayout.LayoutParams(px(c, 44), px(c, 34)))
-        box.addView(bottom)
-        dialog.setContentView(box)
-        dialog.window?.apply {
-            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            setGravity(Gravity.BOTTOM)
-            setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
-                WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
+        val box = LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(px(c, 18), px(c, 4), px(c, 8), 0)
         }
-        dialog.show()
-        dialog.window?.setLayout(c.resources.displayMetrics.widthPixels - px(c, 24), -2)
-        fields[0].requestFocus()
+        box.addView(words(c, "✕", 16f, Color.GRAY).apply {
+            setPadding(px(c, 10), px(c, 6), px(c, 6), px(c, 2))
+            setOnClickListener { close() }
+        }, LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.END })
+        box.addView(scroll, LinearLayout.LayoutParams(-1, -2).apply { rightMargin = px(c, 10) })
+        return box
     }
 }

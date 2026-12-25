@@ -106,8 +106,9 @@ object Lugar {
         val y = (1 - asinh(tan(lat * PI / 180)) / PI) / 2 * tiles
         val image = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(image)
-        // Con clave de Mapbox se usa su mapa; si falla o no hay clave, OpenStreetMap
-        val mapbox = prefs(c).getString("mapbox", null)?.takeIf { it.isNotEmpty() }?.let { mapbox(it, lat, lon, width, height) }
+        // Primero la captura 3D; si no hay, imagen plana de Mapbox y, sin clave, OpenStreetMap
+        val solid = if (width == 768 && height == 512) BitmapFactory.decodeFile(file3d(c, lat, lon).path) else null
+        val mapbox = solid ?: prefs(c).getString("mapbox", null)?.takeIf { it.isNotEmpty() }?.let { mapbox(it, lat, lon, width, height) }
         canvas.drawColor(Color.rgb(232, 232, 226))
         val left = x * 256 - width / 2
         val top = y * 256 - height / 2
@@ -141,7 +142,18 @@ object Lugar {
             paint.color = Color.rgb(10, 132, 255); canvas.drawCircle(cx, cy, 16f, paint)
         } else if (mark == 2) pin(canvas, cx, cy, 1.6f)
         // La imagen de Mapbox ya trae su atribución
-        if (mapbox != null) return image
+        if (mapbox != null) {
+            if (solid != null) {
+                paint.color = Color.argb(200, 255, 255, 255); paint.textSize = 18f
+                val credit = "© Mapbox © OpenStreetMap"
+                val wide = paint.measureText(credit) + 16
+                paint.color = Color.argb(150, 0, 0, 0)
+                canvas.drawRect(width - wide, height - 28f, width.toFloat(), height.toFloat(), paint)
+                paint.color = Color.WHITE
+                canvas.drawText(credit, width - wide + 8, height - 8f, paint)
+            }
+            return image
+        }
         paint.color = Color.argb(200, 255, 255, 255)
         canvas.drawRect(width - 260f, height - 30f, width.toFloat(), height.toFloat(), paint)
         paint.color = Color.DKGRAY; paint.textSize = 20f
@@ -159,13 +171,94 @@ object Lugar {
         paint.color = Color.WHITE; canvas.drawCircle(x, y - 46 * k, 8 * k, paint)
     }
 
+    private const val PITCH = 50
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    private val waiting = LinkedHashMap<String, MutableList<(Boolean) -> Unit>>()
+    private var rendering = false
+
+    private fun file3d(c: Context, lat: Double, lon: Double) =
+        java.io.File(c.filesDir, String.format(Locale.US, "map3d_%.6f_%.6f.jpg", lat, lon))
+
+    private fun activity(c: Context): android.app.Activity? =
+        c as? android.app.Activity ?: (c as? android.content.ContextWrapper)?.let { activity(it.baseContext) }
+
+    // Dibuja el mapa 3D en un WebView oculto y guarda la captura (uno a la vez, hilo principal)
+    private fun render3d(c: Context, lat: Double, lon: Double, done: (Boolean) -> Unit) {
+        if (file3d(c, lat, lon).exists()) { done(true); return }
+        val screen = activity(c)
+        if (screen == null || prefs(c).getString("mapbox", null).isNullOrEmpty()) { done(false); return }
+        val key = "$lat,$lon"
+        waiting[key]?.let { it.add(done); return }
+        waiting[key] = mutableListOf(done)
+        next(screen)
+    }
+
+    private fun next(screen: android.app.Activity) {
+        if (rendering) return
+        val key = waiting.keys.firstOrNull() ?: return
+        rendering = true
+        val (lat, lon) = key.split(',').map { it.toDouble() }
+        var view: android.webkit.WebView? = null
+        fun finish(ok: Boolean) {
+            view?.let { (it.parent as? android.view.ViewGroup)?.removeView(it); it.destroy() }
+            view = null
+            rendering = false
+            waiting.remove(key)?.forEach { it(ok) }
+            if (!screen.isDestroyed) next(screen)
+        }
+        try {
+            val token = prefs(screen).getString("mapbox", null).orEmpty()
+            val base = "https://api.mapbox.com/mapbox-gl-js/v3.35.3/mapbox-gl"
+            val point = String.format(Locale.US, "[%.6f,%.6f]", lon, lat)
+            val html = """<!doctype html><html><head>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="$base.css" rel="stylesheet">
+<style>html,body{margin:0}#map{width:360px;height:240px}</style></head><body><div id="map"></div>
+<script src="$base.js"></script>
+<script>
+var shot = '';
+mapboxgl.accessToken = ${org.json.JSONObject.quote(token)};
+var map = new mapboxgl.Map({container: 'map', style: 'mapbox://styles/mapbox/standard',
+  config: {basemap: {lightPreset: 'night'}}, center: $point, zoom: 15.6, pitch: $PITCH,
+  interactive: false, preserveDrawingBuffer: true, fadeDuration: 0});
+map.once('idle', function () { shot = map.getCanvas().toDataURL('image/jpeg', 0.92); });
+</script></body></html>"""
+            val web = android.webkit.WebView(screen)
+            view = web
+            web.settings.javaScriptEnabled = true
+            web.settings.domStorageEnabled = true
+            web.alpha = 0.01f
+            screen.findViewById<android.view.ViewGroup>(android.R.id.content)
+                .addView(web, 0, FrameLayout.LayoutParams(px(screen, 360), px(screen, 240)))
+            web.loadDataWithBaseURL("https://localhost/", html, "text/html", "utf-8", null)
+            var tries = 0
+            fun poll() {
+                if (screen.isDestroyed || tries++ > 40) { finish(false); return }
+                web.evaluateJavascript("typeof shot === 'string' ? shot : ''") { result ->
+                    val data = try { org.json.JSONTokener(result).nextValue() as? String } catch (e: Exception) { null }
+                    if (data == null || !data.startsWith("data:image")) main.postDelayed({ poll() }, 500)
+                    else finish(try {
+                        val bytes = android.util.Base64.decode(data.substringAfter(','), android.util.Base64.DEFAULT)
+                        val shot = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)!!
+                        file3d(screen, lat, lon).outputStream().use {
+                            Bitmap.createScaledBitmap(shot, 768, 512, true).compress(Bitmap.CompressFormat.JPEG, 92, it)
+                        }
+                        true
+                    } catch (e: Exception) { false })
+                }
+            }
+            main.postDelayed({ poll() }, 500)
+        } catch (e: Exception) { finish(false) }
+    }
+
     // Imagen del mapa para adjuntar al MMS; llega en el hilo principal
     fun snapshot(c: Context, lat: Double, lon: Double, marked: Boolean, done: (Bitmap?) -> Unit) {
         val app = c.applicationContext
-        val main = android.os.Handler(android.os.Looper.getMainLooper())
-        pool.execute {
-            val image = try { draw(app, lat, lon, mark = if (marked) 2 else 1) } catch (e: Exception) { null }
-            main.post { done(image) }
+        render3d(c, lat, lon) {
+            pool.execute {
+                val image = try { draw(app, lat, lon, mark = if (marked) 2 else 1) } catch (e: Exception) { null }
+                main.post { done(image) }
+            }
         }
     }
 
@@ -199,15 +292,19 @@ object Lugar {
     private fun load(view: ImageView, lat: Double, lon: Double, width: Int = 768, height: Int = 512, mark: Int = 1) {
         val key = text(lat, lon) + " ${width}x$height $mark"
         view.tag = key
-        maps.get(key)?.let { view.setImageBitmap(it); return }
         val c = view.context.applicationContext
-        pool.execute {
+        fun paint() = pool.execute {
             try {
                 val image = draw(c, lat, lon, width, height, mark)
                 maps.put(key, image)
                 view.post { if (view.tag == key) view.setImageBitmap(image) }
             } catch (e: Exception) {}
         }
+        val cached = maps.get(key)
+        if (cached != null) view.setImageBitmap(cached) else paint()
+        // Las tarjetas pasan a 3D apenas esté lista la captura
+        if (width == 768 && height == 512 && (cached == null || !file3d(c, lat, lon).exists()))
+            render3d(view.context, lat, lon) { ok -> if (ok && view.tag == key) { maps.remove(key); paint() } }
     }
 
     private fun px(c: Context, v: Int) = (v * c.resources.displayMetrics.density).toInt()
@@ -270,7 +367,7 @@ html,body,#map{margin:0;height:100%}
 <script>
 mapboxgl.accessToken = ${org.json.JSONObject.quote(token)};
 var map = new mapboxgl.Map({container: 'map', style: 'mapbox://styles/mapbox/standard',
-  config: {basemap: {lightPreset: 'night'}}, center: $point, zoom: 15.16});
+  config: {basemap: {lightPreset: 'night'}}, center: $point, zoom: 15.16, pitch: $PITCH});
 var me = document.createElement('div');
 me.className = 'me';
 new mapboxgl.Marker({element: me}).setLngLat($point).addTo(map);
