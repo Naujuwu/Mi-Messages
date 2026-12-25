@@ -493,6 +493,26 @@ fun showPicture(view: ImageView, uri: String, ready: (Bitmap) -> Unit) {
     }
 }
 
+// Si es un GIF, cambia la imagen fija por la animada
+fun animateGif(view: ImageView, uri: String, ready: (android.graphics.drawable.Drawable) -> Unit = {}) {
+    if (uri.contains('#')) return
+    val app = view.context.applicationContext
+    painter.execute {
+        val image = try {
+            val source = Uri.parse(uri)
+            val head = ByteArray(3)
+            app.contentResolver.openInputStream(source)!!.use { it.read(head) }
+            if (String(head) != "GIF") null
+            else ImageDecoder.decodeDrawable(ImageDecoder.createSource(app.contentResolver, source))
+        } catch (e: Exception) { null } ?: return@execute
+        Handler(Looper.getMainLooper()).post {
+            view.setImageDrawable(image)
+            (image as? android.graphics.drawable.AnimatedImageDrawable)?.start()
+            ready(image)
+        }
+    }
+}
+
 // Borra el mensaje de ese momento, sea SMS o MMS
 fun deleteAt(c: Context, thread: String, date: Long) {
     c.contentResolver.delete(Telephony.Sms.CONTENT_URI, "thread_id=? AND date=?", arrayOf(thread, "$date"))

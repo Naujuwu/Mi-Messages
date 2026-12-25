@@ -40,3 +40,54 @@ class ThreadBox(context: Context, color: Int) : LinearLayout(context) {
         }, paint)
     }
 }
+
+// Deslizar un mensaje hacia la derecha para responderlo, como en iMessage
+class SwipeReply(context: Context, color: Int, private val reply: () -> Unit) : android.widget.FrameLayout(context) {
+    private val d = resources.displayMetrics.density
+    private val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        this.color = color; textSize = 22 * d; textAlign = Paint.Align.CENTER
+    }
+    private var x0 = 0f
+    private var y0 = 0f
+    private var pull = 0f
+
+    init { clipChildren = false; setWillNotDraw(false) }
+
+    override fun onInterceptTouchEvent(e: android.view.MotionEvent): Boolean {
+        if (e.actionMasked == android.view.MotionEvent.ACTION_DOWN) { x0 = e.rawX; y0 = e.rawY }
+        if (e.actionMasked != android.view.MotionEvent.ACTION_MOVE) return false
+        val dx = e.rawX - x0
+        val drag = dx > slop && dx > 2 * Math.abs(e.rawY - y0)
+        if (drag) parent.requestDisallowInterceptTouchEvent(true)
+        return drag
+    }
+
+    override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
+        when (e.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> { x0 = e.rawX; y0 = e.rawY }
+            android.view.MotionEvent.ACTION_MOVE -> {
+                val next = (e.rawX - x0).coerceIn(0f, 64 * d)
+                if (pull < 48 * d && next >= 48 * d) performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                pull = next
+                if (pull > slop) parent.requestDisallowInterceptTouchEvent(true)
+                getChildAt(0).translationX = pull
+                invalidate()
+            }
+            android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                val go = e.actionMasked == android.view.MotionEvent.ACTION_UP && pull >= 48 * d
+                pull = 0f
+                getChildAt(0).animate().translationX(0f).setDuration(200).start()
+                invalidate()
+                if (go) reply()
+            }
+        }
+        return true
+    }
+
+    override fun onDraw(c: Canvas) {
+        if (pull <= 0) return
+        paint.alpha = (255 * minOf(1f, pull / (48 * d))).toInt()
+        c.drawText("↩", pull / 2, height / 2f + 8 * d, paint)
+    }
+}

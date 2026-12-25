@@ -183,7 +183,8 @@ class PhotoView(context: Context, private val mine: Boolean, private val tail: B
     private val d = resources.displayMetrics.density
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     override fun onDraw(c: Canvas) {
-        if (sticker) { super.onDraw(c); return }
+        val moving = drawable as? android.graphics.drawable.AnimatedImageDrawable
+        if (sticker && moving == null) { super.onDraw(c); return }
         val w = width.toFloat(); val h = height.toFloat(); val t = 6 * d; val r = 19 * d
         val path = Path().apply { addRoundRect(0f, 0f, w - t, h, r, r, Path.Direction.CW) }
         if (tail) path.op(Path().apply {
@@ -193,6 +194,18 @@ class PhotoView(context: Context, private val mine: Boolean, private val tail: B
             close()
         }, Path.Op.UNION)
         if (!mine) path.transform(Matrix().apply { setScale(-1f, 1f, w / 2, h / 2) })
+        if (moving != null) {
+            val iw = maxOf(1, moving.intrinsicWidth); val ih = maxOf(1, moving.intrinsicHeight)
+            val k = maxOf(w / iw, h / ih)
+            c.save()
+            c.clipPath(path)
+            c.translate((w - iw * k) / 2, (h - ih * k) / 2)
+            c.scale(k, k)
+            moving.setBounds(0, 0, iw, ih)
+            moving.draw(c)
+            c.restore()
+            return
+        }
         val bitmap = (drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
         paint.color = if (bitmap == null) empty else Color.BLACK
         paint.shader = bitmap?.let {
@@ -828,6 +841,10 @@ class MainActivity : Activity() {
                         val size = contentResolver.openFileDescriptor(source, "r")!!.use { it.statSize }
                         if (size > carrierLimit()) { failed++; return@forEach }
                         data = contentResolver.openInputStream(source)!!.use { it.readBytes() }
+                    } else if (contentResolver.getType(source) == "image/gif") {
+                        type = "image/gif"
+                        data = contentResolver.openInputStream(source)!!.use { it.readBytes() }
+                        if (data.size > maxOf(carrierLimit(), 900_000)) { failed++; return@forEach }
                     } else {
                         type = "image/jpeg"
                         data = jpeg(decode(ImageDecoder.createSource(contentResolver, source), 2048), text)
@@ -842,7 +859,7 @@ class MainActivity : Activity() {
                 if (left.isNotBlank()) { send(this, to, left); fill() }
                 // El enlace va en su propio mensaje para que llegue con su vista previa
                 if (link != null) { send(this, to, link); fill() }
-                if (failed > 0) Toast.makeText(this, "$failed sin enviar: el video es muy grande para MMS o no se pudo leer", Toast.LENGTH_LONG).show()
+                if (failed > 0) Toast.makeText(this, "$failed sin enviar: el archivo es muy grande o no se pudo leer", Toast.LENGTH_LONG).show()
             }
         }.start()
     }
@@ -2174,6 +2191,11 @@ class MainActivity : Activity() {
 
     private fun received(code: Int, data: Intent?) {
         val uri = if (code == 51) pduUri("camera.jpg") else data?.data ?: return
+        val to = chat
+        if (code != 52 && to != null && contentResolver.getType(uri) == "image/gif") {
+            contentResolver.openInputStream(uri)?.use { attachClip(to, it.readBytes(), "image/gif") }
+            return
+        }
         val image = try {
             decode(ImageDecoder.createSource(contentResolver, uri), if (code == 52) 320 else 2560)
         } catch (e: Exception) { Toast.makeText(this, "No se pudo abrir la imagen", Toast.LENGTH_SHORT).show(); return }
@@ -2227,6 +2249,12 @@ class MainActivity : Activity() {
             val h = (w.toFloat() * bitmap.height / bitmap.width).toInt().coerceIn(dp(100), dp(380))
             image.layoutParams = image.layoutParams.apply { width = w; height = h }
             if (atEnd && jump == 0L) scroll?.post { scroll?.fullScroll(View.FOCUS_DOWN) }
+            // Un GIF no es un sticker aunque mida lo mismo
+            animateGif(image, uri) { gif ->
+                image.sticker = false
+                val tall = (wide.toFloat() * gif.intrinsicHeight / maxOf(1, gif.intrinsicWidth)).toInt().coerceIn(dp(100), dp(380))
+                image.layoutParams = image.layoutParams.apply { width = wide; height = tall }
+            }
         }
         if (caption) addView(words, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(3) })
     }
@@ -2244,6 +2272,7 @@ class MainActivity : Activity() {
                 dialog.setContentView(ImageView(this).apply {
                     setImageBitmap(decode(ImageDecoder.createSource(contentResolver, source), 2560))
                     setOnClickListener { dialog.dismiss() }
+                    animateGif(this, uri)
                 })
                 dialog.show()
             }
@@ -2387,6 +2416,9 @@ class MainActivity : Activity() {
         val parts = to.split(',', ';').map { it.trim() }.filter { p -> p.any { it.isDigit() } || '@' in p }
         return if (parts.size > 1) parts.distinctBy { key(it) } else listOf(to)
     }
+
+    // Fotos junto a las burbujas solo si hay más de tres personas contándome a mí
+    private fun showFaces() = chat?.let { members(it).size + 1 > 3 } == true
 
     private fun chatTitle(to: String): String {
         val people = members(to)
@@ -3202,6 +3234,13 @@ class MainActivity : Activity() {
         return listOf(root) + all.filter { it.date != root.date && rootOf(it).date == root.date }
     }
 
+    // Foto de la otra persona a la izquierda, alineada abajo
+    private fun withFace(view: View, address: String) = LinearLayout(this).apply {
+        gravity = Gravity.BOTTOM
+        addView(avatar(address, 28), LinearLayout.LayoutParams(dp(28), dp(28)).apply { rightMargin = dp(8) })
+        addView(view, LinearLayout.LayoutParams(-2, -2))
+    }
+
     private var focus: Msg? = null // mensaje original del hilo abierto
     private var focusChat: String? = null
     private var focusShot: Bitmap? = null
@@ -3300,8 +3339,9 @@ class MainActivity : Activity() {
             card?.setOnLongClickListener { actions(m); true }
             val shown: View = if (onlyLink) card!! else if (m.image != null) photoBubble(m, bubble) else bubble
             shown.setOnLongClickListener { actions(m); true }
-            box.addView(withReaction(shown, m, mine), LinearLayout.LayoutParams(-2, -2).apply {
-                gravity = side; leftMargin = dp(10); rightMargin = dp(10); topMargin = dp(8)
+            val placed = withReaction(shown, m, mine)
+            box.addView(if (mine || !showFaces()) placed else withFace(placed, m.address), LinearLayout.LayoutParams(-2, -2).apply {
+                gravity = side; leftMargin = dp(if (mine || !showFaces()) 10 else 4); rightMargin = dp(10); topMargin = dp(8)
             })
             if (card != null && !onlyLink) box.addView(card, LinearLayout.LayoutParams(-2, -2).apply {
                 gravity = side; leftMargin = dp(10); rightMargin = dp(10); topMargin = dp(2)
@@ -3326,7 +3366,7 @@ class MainActivity : Activity() {
             try {
                 val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 contentResolver.openInputStream(Uri.parse(uri))!!.use { BitmapFactory.decodeStream(it, null, o) }
-                o.outWidth == 320
+                o.outWidth == 320 || o.outMimeType == "image/gif" // los GIF van sueltos
             } catch (e: Exception) { false }
         }
     }
@@ -3911,6 +3951,7 @@ class MainActivity : Activity() {
                     val w = if (image.sticker) dp(120) else dp(200)
                     val h = (w.toFloat() * bitmap.height / bitmap.width).toInt().coerceIn(dp(90), dp(260))
                     image.layoutParams = image.layoutParams.apply { width = w; height = h }
+                    animateGif(image, x.image) { image.sticker = false }
                 }
             }
             val audio = !stacked && x.image?.endsWith("#audio") == true
@@ -4905,8 +4946,21 @@ class MainActivity : Activity() {
     }
 
     // Globo de reacción sobre la esquina superior: derecha en los recibidos, izquierda en los míos
+    // Sticker sobre un círculo del color de su dueño; los ajenos llevan además su foto
+    private fun stickerMark(value: String, m: Msg, theirs: Boolean, turn: Float) = FrameLayout(this).apply {
+        val halo = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(if (theirs) soft else blue) }
+        addView(label(value, 26f).apply {
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 26f)
+            rotation = turn; includeFontPadding = false; gravity = Gravity.CENTER; background = halo
+        }, FrameLayout.LayoutParams(dp(40), dp(40), Gravity.CENTER))
+        if (theirs && showFaces()) addView(avatar(m.address, 18), FrameLayout.LayoutParams(dp(18), dp(18), Gravity.BOTTOM or Gravity.END))
+        setOnClickListener { reactionCard(m) }
+    }
+
     private fun withSticker(view: View, m: Msg, mine: Boolean): View {
-        val sticker = prefs(this).getString("sticker_${m.date}", null) ?: return view
+        val own = prefs(this).getString("sticker_${m.date}", null)
+        val other = prefs(this).getString("sticker_in_${m.date}", null)
+        if (own == null && other == null) return view
         // Recibidos: esquina inferior derecha. Míos: esquina inferior izquierda
         val side = if (mine) Gravity.END else Gravity.START
         val corner = if (mine) Gravity.START else Gravity.END
@@ -4915,11 +4969,15 @@ class MainActivity : Activity() {
             bottomMargin = dp(20)
             if (mine) leftMargin = dp(14) else rightMargin = dp(14)
         })
-        val art = label(sticker, 34f).apply {
-            setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 34f)
-            rotation = if (mine) -12f else 12f; includeFontPadding = false; gravity = Gravity.CENTER
+        var shift = 0
+        listOf(own to false, other to true).forEach { (value, theirs) ->
+            if (value == null) return@forEach
+            wrap.addView(stickerMark(value, m, theirs, if (mine) -12f else 12f),
+                FrameLayout.LayoutParams(dp(46), dp(46), Gravity.BOTTOM or corner).apply {
+                    if (mine) leftMargin = shift else rightMargin = shift
+                })
+            shift += dp(36)
         }
-        wrap.addView(art, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.BOTTOM or corner))
         return wrap
     }
 
@@ -4948,16 +5006,69 @@ class MainActivity : Activity() {
         dismiss = { closeProfile() }
     }
 
+    // Azul = mía. Gris con foto = de la otra persona
     private fun withReaction(source: View, m: Msg, mine: Boolean): View {
         val view = withSticker(source, m, mine)
-        val reaction = prefs(this).getString("react_${m.date}", null) ?: return view
+        val own = prefs(this).getString("react_${m.date}", null)
+        val other = prefs(this).getString("react_in_${m.date}", null)
+        if (own == null && other == null) return view
         val wrap = FrameLayout(this)
         wrap.addView(view, FrameLayout.LayoutParams(-2, -2, if (mine) Gravity.END else Gravity.START).apply {
             topMargin = dp(18); if (mine) leftMargin = dp(14) else rightMargin = dp(14)
         })
-        wrap.addView(Tapback(this, reaction, blue, !mine),
-            FrameLayout.LayoutParams(dp(40), dp(44), Gravity.TOP or (if (mine) Gravity.START else Gravity.END)))
+        val corner = Gravity.TOP or (if (mine) Gravity.START else Gravity.END)
+        var shift = 0
+        listOf(own to false, other to true).forEach { (value, theirs) ->
+            if (value == null) return@forEach
+            val mark = FrameLayout(this)
+            mark.addView(Tapback(this, value, if (theirs) soft else blue, !mine, if (theirs) fg else Color.WHITE),
+                FrameLayout.LayoutParams(dp(40), dp(44)))
+            if (theirs && showFaces()) mark.addView(avatar(m.address, 18),
+                FrameLayout.LayoutParams(dp(18), dp(18), Gravity.BOTTOM or (if (mine) Gravity.START else Gravity.END)))
+            mark.setOnClickListener { reactionCard(m) }
+            wrap.addView(mark, FrameLayout.LayoutParams(dp(40), dp(46), corner).apply {
+                if (mine) leftMargin = shift else rightMargin = shift
+            })
+            shift += dp(34)
+        }
         return wrap
+    }
+
+    // Tarjeta superior de iMessage: cada reacción con la foto de quien la puso
+    private fun reactionCard(m: Msg) {
+        closeProfile()
+        val root = findViewById<FrameLayout>(android.R.id.content)
+        val shade = FrameLayout(this).apply {
+            setBackgroundColor(Color.argb(90, 0, 0, 0)); setOnClickListener { closeProfile() }
+        }
+        val card = LinearLayout(this).apply {
+            gravity = Gravity.CENTER; isClickable = true; elevation = dp(8).toFloat()
+            background = round(if (dark) Color.rgb(44, 44, 46) else Color.WHITE).apply { cornerRadius = dp(32).toFloat() }
+            setPadding(dp(16), dp(14), dp(16), dp(12))
+        }
+        listOf("react_" to false, "react_in_" to true, "sticker_" to false, "sticker_in_" to true).forEach { (kind, theirs) ->
+            val value = prefs(this).getString("$kind${m.date}", null) ?: return@forEach
+            val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+            val mark: View = if (kind.startsWith("react")) Tapback(this, value, if (theirs) soft else blue, false,
+                if (theirs) fg else Color.WHITE) else label(value, 30f).apply { gravity = Gravity.CENTER }
+            column.addView(mark, LinearLayout.LayoutParams(dp(44), dp(48)))
+            val face: View = if (theirs) avatar(m.address, 44) else label("Yo", 15f, Color.WHITE).apply {
+                gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD
+                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(blue) }
+            }
+            column.addView(face, LinearLayout.LayoutParams(dp(44), dp(44)).apply { topMargin = dp(4) })
+            column.addView(label(if (theirs) who(m.address).name else "Tú", 11f, dim).apply {
+                gravity = Gravity.CENTER; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+            }, LinearLayout.LayoutParams(dp(68), -2))
+            card.addView(column, LinearLayout.LayoutParams(dp(72), -2))
+        }
+        shade.addView(card, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(70) })
+        root.addView(shade)
+        sheet = shade
+        dismiss = { closeProfile() }
+        card.scaleX = 0.6f; card.scaleY = 0.6f
+        card.animate().scaleX(1f).scaleY(1f).setDuration(260)
+            .setInterpolator(android.view.animation.OvershootInterpolator(1.4f)).start()
     }
 
     // ¿El chat abierto tiene un fondo distinto al predeterminado?
@@ -5134,7 +5245,7 @@ class MainActivity : Activity() {
             }, 300)
             group.forEach { places[it.date] = shown }
             val side = if (mine) Gravity.END else Gravity.START
-            val reacted = group.firstOrNull { prefs(this).contains("react_${it.date}") || prefs(this).contains("sticker_${it.date}") } ?: m
+            val reacted = group.firstOrNull { x -> listOf("react_", "react_in_", "sticker_", "sticker_in_").any { prefs(this).contains("$it${x.date}") } } ?: m
             val placed = withReaction(shown, reacted, mine)
             val spacing = if (tail) 6 else 0
             // Respuesta: cita del original, línea del hilo y luego el mensaje
@@ -5143,33 +5254,35 @@ class MainActivity : Activity() {
             val target: LinearLayout = if (!threaded) box else ThreadBox(this, Color.argb(110, 142, 142, 147)).also {
                 box.addView(it, LinearLayout.LayoutParams(-1, -2))
             }
-            if (threaded && (original == null || original.date != prev?.date)) {
+            // Las respuestas seguidas al mismo mensaje comparten una sola cita
+            if (threaded && (original == null || (original.date != prev?.date && prev?.let { parents[it.date]?.date } != original.date))) {
                 val theirs = original?.let { it.type == Sms.MESSAGE_TYPE_INBOX } ?: !mine
                 val quoted = original?.let { Links.first(plainBody(it.body)) }
                 val ghost: View = if (quoted != null) linkCard(quoted, !theirs, false,
                     !theirs || who(to).name != to, dp(240)).apply {
-                    alpha = 0.6f; setOnClickListener { goTo(original!!.date) }
-                } else label(answer!!.first, 13f, dim).apply {
+                    alpha = 0.6f; setOnClickListener { showThread(talkOf(original!!)) }
+                } else label(answer!!.first, 13f, if (theirs) dim else blue).apply {
                     maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
                     maxWidth = resources.displayMetrics.widthPixels * 2 / 3
                     setPadding(dp(13), dp(6), dp(13), dp(6))
-                    background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setStroke(dp(1), dim) }
-                    if (original != null) setOnClickListener { goTo(original.date) }
+                    background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setStroke(dp(1), if (theirs) dim else blue) }
+                    if (original != null) setOnClickListener { showThread(talkOf(original)) }
                 }
-                target.addView(ghost, LinearLayout.LayoutParams(-2, -2).apply {
+                val quote: View = if (!theirs || !showFaces()) ghost else withFace(ghost, original?.address ?: m.address).apply { getChildAt(0).alpha = 0.6f }
+                target.addView(quote, LinearLayout.LayoutParams(-2, -2).apply {
                     gravity = if (theirs) Gravity.START else Gravity.END
-                    leftMargin = dp(40); rightMargin = dp(16); topMargin = dp(8)
+                    leftMargin = dp(if (theirs && showFaces()) 4 else 40); rightMargin = dp(16); topMargin = dp(8)
                 })
                 if (original != null) target.addView(counter(original, replies[original.date]?.size ?: 1),
                     LinearLayout.LayoutParams(-2, -2).apply {
                         gravity = if (theirs) Gravity.START else Gravity.END; leftMargin = dp(40); rightMargin = dp(16)
                     })
-                (target as ThreadBox).from = ghost
+                (target as ThreadBox).from = quote
             }
             val indent = dp(if (threaded && !mine) 40 else 10)
             if (marks == null) {
                 if (!stacked) shown.setOnLongClickListener { actions(m); true }
-                val item = if (m.type != Sms.MESSAGE_TYPE_FAILED) placed else LinearLayout(this).apply {
+                val content = if (m.type != Sms.MESSAGE_TYPE_FAILED) placed else LinearLayout(this).apply {
                     gravity = Gravity.BOTTOM
                     addView(placed, LinearLayout.LayoutParams(-2, -2))
                     addView(label("!", 16f, Color.RED).apply {
@@ -5178,8 +5291,11 @@ class MainActivity : Activity() {
                         setOnClickListener { retryCard(this, m) }
                     }, LinearLayout.LayoutParams(dp(24), dp(24)).apply { leftMargin = dp(8); bottomMargin = dp(6) })
                 }
+                val face = threaded && !mine && showFaces()
+                val item = SwipeReply(this, blue) { startReply(m) }
+                item.addView(if (!face) content else withFace(content, m.address))
                 target.addView(item, LinearLayout.LayoutParams(-2, -2).apply {
-                    gravity = side; leftMargin = indent; rightMargin = dp(10); topMargin = dp(2); bottomMargin = dp(spacing)
+                    gravity = side; leftMargin = if (face) dp(4) else indent; rightMargin = dp(10); topMargin = dp(2); bottomMargin = dp(spacing)
                 })
                 (target as? ThreadBox)?.to = item
             } else {
@@ -5371,7 +5487,8 @@ class Wheel(context: Context, private val items: List<String>, private val loop:
 }
 
 // Reacción: círculo con dos puntitos apuntando a la burbuja
-class Tapback(context: Context, private val value: String, private val color: Int, private val right: Boolean) : View(context) {
+class Tapback(context: Context, private val value: String, private val color: Int, private val right: Boolean,
+    private val ink: Int = Color.WHITE) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD }
     override fun onDraw(c: Canvas) {
         val u = width / 40f
@@ -5383,7 +5500,7 @@ class Tapback(context: Context, private val value: String, private val color: In
         c.drawCircle(5f, 40f, 2.5f, paint)
         if (right) c.scale(-1f, 1f, 20f, 0f)
         val x = 20f
-        paint.color = Color.WHITE
+        paint.color = ink
         if (value == "HAHA") {
             paint.textSize = 10f
             c.drawText("HA", x, 17f, paint); c.drawText("HA", x, 27f, paint)

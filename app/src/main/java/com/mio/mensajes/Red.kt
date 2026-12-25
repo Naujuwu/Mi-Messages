@@ -100,7 +100,9 @@ object Red {
         if (kind == "react" || kind == "sticker") {
             val date = find(c, from, doc.getString("quote").orEmpty(), doc.getBoolean("mine") == true, doc.getLong("ref") ?: return true)
             val value = doc.getString("value").orEmpty()
-            prefs(c).edit().apply { if (value.isEmpty()) remove("${kind}_$date") else putString("${kind}_$date", value) }.apply()
+            // Lo que llega es de la otra persona: se guarda aparte para no pisar lo mío
+            val name = "${kind}_in_$date"
+            prefs(c).edit().apply { if (value.isEmpty()) remove(name) else putString(name, value) }.apply()
             changed?.invoke()
             return true
         }
