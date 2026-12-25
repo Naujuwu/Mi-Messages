@@ -984,7 +984,7 @@ class MainActivity : Activity() {
             if (c != RESULT_OK || uri == null) return
             if (!Fondos.savePhoto(this, key(to), uri))
                 Toast.makeText(this, "No se pudo usar la foto", Toast.LENGTH_SHORT).show()
-            else { show(); profile(to, 1, 0) }
+            else { showBehind(); profile(to, 1, 0) }
             return
         }
         if (r != 3) { ask(); return }
@@ -2446,6 +2446,19 @@ class MainActivity : Activity() {
         } catch (e: Exception) { Toast.makeText(this, "No se pudo reintentar", Toast.LENGTH_SHORT).show() }
     }
 
+    private fun showBehind() {
+        val holder = sheet?.takeIf { it.tag is ScrollView } ?: return show()
+        val root = findViewById<FrameLayout>(android.R.id.content)
+        sheet = null
+        root.removeView(holder)
+        show()
+        root.addView(holder)
+        sheet = holder
+        dismiss = null
+        if (Build.VERSION.SDK_INT >= 31)
+            root.getChildAt(0)?.setRenderEffect(RenderEffect.createBlurEffect(dp(30).toFloat(), dp(30).toFloat(), Shader.TileMode.CLAMP))
+    }
+
     private fun closeProfile() {
         val root = findViewById<FrameLayout>(android.R.id.content)
         lifted?.alpha = 1f; lifted = null; dismiss = null
@@ -2456,6 +2469,15 @@ class MainActivity : Activity() {
         val back = root.getChildAt(0)
         if (frozen && gone != null) root.post { thaw() }
         if (gone == null) { if (Build.VERSION.SDK_INT >= 31) back?.setRenderEffect(null); return }
+        if (gone.tag is ScrollView && Build.VERSION.SDK_INT >= 31) ValueAnimator.ofFloat(dp(30).toFloat(), 0f).apply {
+            duration = 200
+            addUpdateListener {
+                val radius = it.animatedValue as Float
+                if (sheet == null) back?.setRenderEffect(if (radius < 1f) null
+                    else RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP))
+            }
+            start()
+        }
         gone.animate().setStartDelay(0).alpha(0f).translationY(dp(40).toFloat()).setDuration(200)
             .withEndAction {
                 root.removeView(gone)
@@ -2490,10 +2512,12 @@ class MainActivity : Activity() {
     }
 
     private fun profile(to: String, tab: Int = 0, at: Int = -1, palette: Boolean = false) {
-        closeProfile()
+        // Si el perfil ya está abierto se reutiliza la misma pantalla
+        val reuse = if (at < 0) null else (sheet as? FrameLayout)?.takeIf { it.tag is ScrollView && it.isAttachedToWindow }
+        if (reuse == null) closeProfile()
         val root = findViewById<FrameLayout>(android.R.id.content)
         getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(root.windowToken, 0)
-        if (Build.VERSION.SDK_INT >= 31)
+        if (reuse == null && Build.VERSION.SDK_INT >= 31)
             root.getChildAt(0)?.setRenderEffect(RenderEffect.createBlurEffect(dp(30).toFloat(), dp(30).toFloat(), Shader.TileMode.CLAMP))
         val people = members(to)
         val group = people.size > 1
@@ -2626,7 +2650,8 @@ class MainActivity : Activity() {
             fun choose(value: Int) {
                 val y = scrolled()
                 Fondos.set(this, k, value)
-                show(); profile(to, 1, y, palette && value in 1..Fondos.colors.size)
+                showBehind()
+                profile(to, 1, y, palette && value in 1..Fondos.colors.size)
             }
             // Círculo con su nombre; el elegido lleva aro azul y palomita
             fun circle(name: String, fill: Drawable, icon: String?, chosen: Boolean, run: () -> Unit): View {
@@ -2802,6 +2827,12 @@ class MainActivity : Activity() {
             })
         }
 
+        if (reuse != null) {
+            val scroller = reuse.tag as ScrollView
+            scroller.removeAllViews()
+            scroller.addView(box)
+            return
+        }
         val view = ScrollView(this).apply {
             addView(box); isClickable = true; isVerticalScrollBarEnabled = false; clipToPadding = false
             setBackgroundColor(if (dark) Color.argb(160, 0, 0, 0) else Color.argb(185, 255, 255, 255))
@@ -2824,6 +2855,7 @@ class MainActivity : Activity() {
         }
         root.addView(holder)
         insets(holder) { t, b -> fit(t, b) }
+        holder.tag = view
         if (at < 0) slideUp(holder) else view.post { view.scrollTo(0, at) }
         sheet = holder
     }
@@ -5206,21 +5238,38 @@ class MainActivity : Activity() {
             background = round(if (dark) Color.rgb(44, 44, 46) else Color.WHITE).apply { cornerRadius = dp(32).toFloat() }
             setPadding(dp(16), dp(14), dp(16), dp(12))
         }
+        val panel = if (dark) Color.rgb(44, 44, 46) else Color.WHITE
+        val groups = LinkedHashMap<Pair<Boolean, String>, MutableList<Boolean>>()
         listOf("react_" to false, "react_in_" to true, "sticker_" to false, "sticker_in_" to true).forEach { (kind, theirs) ->
             val value = prefs(this).getString("$kind${m.date}", null) ?: return@forEach
+            groups.getOrPut(kind.startsWith("react") to value) { mutableListOf() }.add(theirs)
+        }
+        groups.forEach { (reaction, people) ->
+            val (tapback, value) = reaction
             val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
-            val mark: View = if (kind.startsWith("react")) Tapback(this, value, if (theirs) soft else blue, false,
-                if (theirs) fg else Color.WHITE) else label(value, 30f).apply { gravity = Gravity.CENTER }
+            val mine = false in people
+            val mark: View = if (tapback) Tapback(this, value, if (mine) blue else soft, false,
+                if (mine) Color.WHITE else fg) else label(value, 30f).apply { gravity = Gravity.CENTER }
             column.addView(mark, LinearLayout.LayoutParams(dp(44), dp(48)))
-            val face: View = if (theirs) avatar(m.address, 44) else label("Tú", 15f, Color.WHITE).apply {
-                gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD
-                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(blue) }
+            val faces = LinearLayout(this).apply { gravity = Gravity.CENTER }
+            // La otra persona primero y la mía encima, como en las encuestas
+            people.sortedDescending().forEachIndexed { i, theirs ->
+                val face: View = if (theirs) avatar(m.address, 44) else label("Tú", 15f, Color.WHITE).apply {
+                    gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD
+                    background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(blue) }
+                }
+                val ring = FrameLayout(this).apply { background = round(panel); setPadding(dp(2), dp(2), dp(2), dp(2)) }
+                ring.addView(face, FrameLayout.LayoutParams(-1, -1))
+                faces.addView(ring, LinearLayout.LayoutParams(dp(48), dp(48)).apply { if (i > 0) leftMargin = -dp(14) })
             }
-            column.addView(face, LinearLayout.LayoutParams(dp(44), dp(44)).apply { topMargin = dp(4) })
-            column.addView(label(if (theirs) who(m.address).name else "Tú", 11f, dim).apply {
-                gravity = Gravity.CENTER; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
-            }, LinearLayout.LayoutParams(dp(68), -2))
-            card.addView(column, LinearLayout.LayoutParams(dp(72), -2))
+            column.addView(faces, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(2) })
+            val names = people.sortedDescending().joinToString(" y ") { if (it) who(m.address).name else "Tú" }
+            val width = if (people.size > 1) 116 else 72
+            column.addView(label(names, 11f, dim).apply {
+                gravity = Gravity.CENTER; maxLines = if (people.size > 1) 2 else 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            }, LinearLayout.LayoutParams(dp(width - 4), -2))
+            card.addView(column, LinearLayout.LayoutParams(dp(width), -2))
         }
         shade.addView(card, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(70) })
         root.addView(shade)
