@@ -6,11 +6,14 @@ import android.content.Context
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.BlockedNumberContract
 import android.provider.Telephony
 import android.telephony.PhoneNumberUtils
 import android.telephony.TelephonyManager
 import android.widget.Toast
+import com.google.firebase.firestore.Blob
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.DocumentChange
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
@@ -20,6 +23,16 @@ import java.util.Locale
 // Mio Network: texto por internet entre números registrados. Lo demás sigue por SMS
 object Red {
     @Volatile var visible = false
+    var changed: (() -> Unit)? = null
+    private var typingFrom = ""
+    private var typingUntil = 0L
+    private var typingNew = false
+    private var lastTyping = 0L
+    private var typingTo = ""
+
+    fun isTyping(number: String) = typingFrom == key(number) && SystemClock.uptimeMillis() < typingUntil
+    // La burbuja solo salta al aparecer, no en cada redibujado
+    fun typingAppears() = typingNew.also { typingNew = false }
     private var me: String? = null
     private var inbox: ListenerRegistration? = null
     private var started = false
@@ -52,30 +65,114 @@ object Red {
         inbox = db().collection("inbox").document(phone).collection("messages").orderBy("time")
             .addSnapshotListener { snapshot, error ->
                 if (error != null) { inbox = null; say(c, "Internet, error al recibir: ${error.code}"); return@addSnapshotListener }
-                say(c, "Internet activo en $phone, pendientes: ${snapshot?.size() ?: 0}")
                 snapshot?.documentChanges?.forEach { change ->
                     if (change.type != DocumentChange.Type.ADDED) return@forEach
-                    val doc = change.document
-                    val from = doc.getString("from") ?: return@forEach
-                    val text = doc.getString("text") ?: return@forEach
-                    val blocked = try { BlockedNumberContract.isBlocked(c.applicationContext, from) } catch (e: Exception) { false }
-                    if (!blocked) {
-                        val saved = try {
-                            c.contentResolver.insert(Telephony.Sms.Inbox.CONTENT_URI, ContentValues().apply {
-                                put(Telephony.Sms.ADDRESS, from); put(Telephony.Sms.BODY, text)
-                                put(Telephony.Sms.DATE, System.currentTimeMillis())
-                            })
-                        } catch (e: Exception) { null }
-                        if (saved == null) { say(c, "Internet: no se pudo guardar el mensaje"); return@forEach }
-                        notify(c, from, text)
-                    }
-                    // Ya está en el teléfono: se borra del servidor
-                    doc.reference.delete()
+                    // Si no se pudo guardar, se queda en el servidor para otro intento
+                    val done = try { receive(c.applicationContext, change.document) }
+                        catch (e: Exception) { say(c, "Internet: no se pudo guardar el mensaje"); false }
+                    if (done) change.document.reference.delete()
                 }
             }
     }
 
-    // Aviso temporal para saber dónde falla la recepción
+    private fun receive(c: Context, doc: DocumentSnapshot): Boolean {
+        val from = doc.getString("from") ?: return false
+        if (try { BlockedNumberContract.isBlocked(c, from) } catch (e: Exception) { false }) return true
+        val time = doc.getLong("time") ?: System.currentTimeMillis()
+        val kind = doc.getString("kind")
+        if (kind == "typing") {
+            // Los avisos atrasados se descartan
+            val on = doc.getString("value") == "on" && Math.abs(System.currentTimeMillis() - time) < 60_000
+            if (on) {
+                if (!isTyping(from)) typingNew = true
+                typingFrom = key(from); typingUntil = SystemClock.uptimeMillis() + 6000
+                Handler(Looper.getMainLooper()).postDelayed({ changed?.invoke() }, 6100)
+            } else if (typingFrom == key(from)) typingUntil = 0L
+            changed?.invoke()
+            return true
+        }
+        if (kind == "delivered" || kind == "read") {
+            val ref = doc.getLong("ref") ?: return true
+            prefs(c).edit().apply { if (kind == "read") putLong("read_$ref", time) else putBoolean("delivered_$ref", true) }.apply()
+            changed?.invoke()
+            return true
+        }
+        if (kind == "react" || kind == "sticker") {
+            val date = find(c, from, doc.getString("quote").orEmpty(), doc.getBoolean("mine") == true, doc.getLong("ref") ?: return true)
+            val value = doc.getString("value").orEmpty()
+            prefs(c).edit().apply { if (value.isEmpty()) remove("${kind}_$date") else putString("${kind}_$date", value) }.apply()
+            changed?.invoke()
+            return true
+        }
+        val data = doc.getBlob("data")
+        if (data != null) {
+            val type = doc.getString("type") ?: return true
+            val caption = doc.getString("caption").orEmpty()
+            if (!keepIncoming(c, from, type, data.toBytes(), caption, time)) return false
+            arrived(c, from, time)
+            notify(c, from, caption.ifEmpty { if (type.startsWith("audio/")) AUDIO_TEXT else PHOTO_TEXT })
+            return true
+        }
+        val text = doc.getString("text") ?: return false
+        // Misma fecha que en el teléfono que envía, para que las reacciones encuentren el mensaje
+        c.contentResolver.insert(Telephony.Sms.Inbox.CONTENT_URI, ContentValues().apply {
+            put(Telephony.Sms.ADDRESS, from); put(Telephony.Sms.BODY, text); put(Telephony.Sms.DATE, time)
+        }) ?: return false
+        arrived(c, from, time)
+        notify(c, from, text)
+        return true
+    }
+
+    // Avisa que llegó y lo deja pendiente de marcar como leído
+    private fun arrived(c: Context, from: String, time: Long) {
+        if (typingFrom == key(from)) typingUntil = 0L
+        prefs(c).edit().putLong("net_pending_${key(from)}", time).apply()
+        signal(c, from, mapOf("kind" to "delivered", "ref" to time))
+    }
+
+    private fun signal(c: Context, to: String, data: Map<String, Any>) =
+        route(c, to, data + ("time" to System.currentTimeMillis()), {}, {}, true)
+
+    // Se llama con el chat abierto
+    fun read(c: Context, number: String) {
+        if (!visible || me == null) return
+        val name = "net_pending_${key(number)}"
+        val ref = prefs(c).getLong(name, 0L)
+        if (ref == 0L) return
+        prefs(c).edit().remove(name).apply()
+        signal(c, number, mapOf("kind" to "read", "ref" to ref))
+    }
+
+    // Mientras se escribe, como mucho un aviso cada 4 segundos
+    fun typing(c: Context, to: String, on: Boolean) {
+        val now = SystemClock.uptimeMillis()
+        if (on) {
+            if (typingTo == to && now - lastTyping < 4000) return
+            typingTo = to; lastTyping = now
+        } else {
+            if (typingTo != to) return
+            typingTo = ""
+        }
+        signal(c, to, mapOf("kind" to "typing", "value" to if (on) "on" else "off"))
+    }
+
+    // Fecha local del mensaje al que se reaccionó; los antiguos o por SMS se buscan por su texto
+    private fun find(c: Context, from: String, quote: String, theirs: Boolean, ref: Long): Long {
+        var best = ref
+        var distance = Long.MAX_VALUE
+        val type = if (theirs) "type=1" else "type!=1"
+        c.contentResolver.query(Telephony.Sms.CONTENT_URI, arrayOf("address", "date"), "body=? AND $type",
+            arrayOf(quote), null)?.use {
+            while (it.moveToNext()) {
+                if (key(it.getString(0) ?: "") != key(from)) continue
+                val gap = Math.abs(it.getLong(1) - ref)
+                if (gap < distance) { distance = gap; best = it.getLong(1) }
+            }
+        }
+        return best
+    }
+
+    // Aviso cuando falla la recepción
     private fun say(c: Context, text: String) {
         if (visible) Toast.makeText(c.applicationContext, text, Toast.LENGTH_LONG).show()
     }
@@ -97,28 +194,45 @@ object Red {
         return plain.takeIf { Regex("\\+[1-9]\\d{7,14}").matches(it) }
     }
 
-    // Intenta por internet; si no se puede, llama a sms()
-    fun deliver(c: Context, to: String, text: String, uri: Uri, sms: () -> Unit) {
+    // Si el destinatario usa Mio, deja el paquete en su buzón; si no, llama a other()
+    private fun route(c: Context, to: String, payload: Map<String, Any>, sent: () -> Unit, other: () -> Unit,
+        background: Boolean = false) {
         val from = me
-        val number = if (from != null && visible && text.length < 5000) international(c, to) else null
-        if (from == null || number == null) return sms()
+        val number = if (from != null && (visible || background)) international(c, to) else null
+        if (from == null || number == null) return other()
         val main = Handler(Looper.getMainLooper())
         var decided = false
-        fun useSms() { if (!decided) { decided = true; sms() } }
-        val late = Runnable { useSms() }
+        fun useOther() { if (!decided) { decided = true; other() } }
+        val late = Runnable { useOther() }
         main.postDelayed(late, 5000)
         db().collection("users").document(number).get(Source.SERVER).addOnCompleteListener { found ->
             if (decided) return@addOnCompleteListener
             main.removeCallbacks(late)
-            if (!found.isSuccessful || found.result?.exists() != true) return@addOnCompleteListener useSms()
+            if (!found.isSuccessful || found.result?.exists() != true) return@addOnCompleteListener useOther()
             decided = true
-            db().collection("inbox").document(number).collection("messages")
-                .add(mapOf("from" to from, "text" to text, "time" to System.currentTimeMillis()))
-                .addOnSuccessListener {
-                    setType(c, uri, Telephony.Sms.MESSAGE_TYPE_SENT)
-                    Toast.makeText(c, "Enviado por internet", Toast.LENGTH_SHORT).show()
-                }
-                .addOnFailureListener { sms() }
+            db().collection("inbox").document(number).collection("messages").add(payload + ("from" to from))
+                .addOnSuccessListener { sent() }
+                .addOnFailureListener { other() }
         }
+    }
+
+    fun deliver(c: Context, to: String, text: String, date: Long, uri: Uri, sms: () -> Unit) {
+        if (text.length >= 5000) return sms()
+        route(c, to, mapOf("text" to text, "time" to date),
+            { prefs(c).edit().putBoolean("net_$date", true).apply(); setType(c, uri, Telephony.Sms.MESSAGE_TYPE_SENT) }, sms)
+    }
+
+    // Fotos, videos, audios, stickers y memoji. Un documento admite algo menos de 1 MB
+    fun media(c: Context, to: String, data: ByteArray, type: String, caption: String, date: Long,
+        sent: () -> Unit, mms: () -> Unit) {
+        if (data.size > 900_000 || caption.length >= 5000) return mms()
+        route(c, to, mapOf("data" to Blob.fromBytes(data), "type" to type, "caption" to caption, "time" to date),
+            { prefs(c).edit().putBoolean("net_$date", true).apply(); sent() }, mms)
+    }
+
+    // Tapback o sticker pegado a un mensaje. Por SMS no se envían
+    fun mark(c: Context, m: Msg, kind: String, value: String?) {
+        route(c, m.address, mapOf("kind" to kind, "value" to (value ?: ""), "ref" to m.date,
+            "quote" to m.raw.take(2000), "mine" to (m.type != 1), "time" to System.currentTimeMillis()), {}, {})
     }
 }

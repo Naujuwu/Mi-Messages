@@ -118,10 +118,10 @@ fun emojiImage(value: String, circle: Int?): Bitmap {
 
 private class Part(val type: String, val data: ByteArray)
 
-private fun store(c: Context, address: String, parts: List<Part>, box: Int): Uri? {
+private fun store(c: Context, address: String, parts: List<Part>, box: Int,
+    date: Long = System.currentTimeMillis() / 1000): Uri? {
     val r = c.contentResolver
     val thread = Telephony.Threads.getOrCreateThreadId(c, address)
-    val date = System.currentTimeMillis() / 1000
     var image: String? = null
     var words = ""
     val uri = r.insert(Uri.parse("content://mms"), ContentValues().apply {
@@ -250,12 +250,24 @@ fun sendMms(c: Context, to: String, image: ByteArray, type: String, caption: Str
         val parts = ArrayList<Part>()
         parts.add(Part(type, image))
         if (caption.isNotBlank()) parts.add(Part("text/plain", caption.toByteArray()))
-        val message = store(c, to, parts, 4)
-        try { transmit(c, "send${System.currentTimeMillis()}", sendRequest(to, parts), message) }
-        catch (e: Exception) { message?.let { setBox(c, it, 5) } }
+        val date = System.currentTimeMillis() / 1000
+        val message = store(c, to, parts, 4, date)
+        fun byMms() {
+            try { transmit(c, "send${System.currentTimeMillis()}", sendRequest(to, parts), message) }
+            catch (e: Exception) { message?.let { setBox(c, it, 5) } }
+        }
+        Red.media(c, to, image, type, caption, date * 1000, { message?.let { setBox(c, it, 2) } }) { byMms() }
     } catch (e: Exception) {
         Toast.makeText(c, "No se pudo enviar el MMS", Toast.LENGTH_SHORT).show()
     }
+}
+
+// Guarda una foto, audio o video que llegó por internet
+fun keepIncoming(c: Context, from: String, type: String, data: ByteArray, caption: String, date: Long): Boolean {
+    val parts = ArrayList<Part>()
+    parts.add(Part(type, data))
+    if (caption.isNotBlank()) parts.add(Part("text/plain", caption.toByteArray()))
+    return store(c, from, parts, 1, date / 1000) != null
 }
 
 private fun setBox(c: Context, uri: Uri, box: Int) {

@@ -42,7 +42,7 @@ fun send(c: Context, to: String, text: String) {
     // La burbuja aparece ya, sin esperar a releer todos los mensajes
     addNow(Msg(android.provider.Telephony.Threads.getOrCreateThreadId(c, to), to, text,
         v.getAsLong(Sms.DATE), Sms.MESSAGE_TYPE_OUTBOX, true))
-    Red.deliver(c, to, text, uri) { sendSms(c, to, text, uri) }
+    Red.deliver(c, to, text, v.getAsLong(Sms.DATE), uri) { sendSms(c, to, text, uri) }
 }
 
 private fun sendSms(c: Context, to: String, text: String, uri: Uri) {
@@ -1005,8 +1005,8 @@ class MainActivity : Activity() {
             try { contentResolver.registerContentObserver(Uri.parse(it), true, observer) } catch (_: Exception) {}
         }
     }
-    override fun onResume() { super.onResume(); Red.visible = true; Red.listen(this); watch(); refreshMessages(this) { fill() }; fill() }
-    override fun onPause() { super.onPause(); Red.visible = false; pauseVoice?.invoke(); VoicePlayer.stop(); contentResolver.unregisterContentObserver(observer) }
+    override fun onResume() { super.onResume(); Red.visible = true; Red.changed = { fill() }; Red.listen(this); watch(); refreshMessages(this) { fill() }; fill() }
+    override fun onPause() { super.onPause(); Red.visible = false; Red.changed = null; pauseVoice?.invoke(); VoicePlayer.stop(); contentResolver.unregisterContentObserver(observer) }
     override fun onSaveInstanceState(b: Bundle) { super.onSaveInstanceState(b); b.putString("chat", chat) }
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); read(i); show() }
     private fun read(i: Intent) {
@@ -1590,7 +1590,10 @@ class MainActivity : Activity() {
         input.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun afterTextChanged(s: Editable?) { draft = s.toString(); toggle() }
+            override fun afterTextChanged(s: Editable?) {
+                draft = s.toString(); toggle()
+                chat?.let { if (input.hasFocus()) Red.typing(this@MainActivity, it, draft.isNotBlank()) }
+            }
         })
         toggle()
         field = input
@@ -4568,6 +4571,7 @@ class MainActivity : Activity() {
         val e = prefs(this).edit()
         if (value == null) e.remove("react_${m.date}") else e.putString("react_${m.date}", value)
         e.apply()
+        Red.mark(this, m, "react", value)
     }
 
     private fun refreshChat() {
@@ -4931,6 +4935,7 @@ class MainActivity : Activity() {
         fun set(value: String?) {
             prefs(this).edit().apply { if (value == null) remove(key) else putString(key, value) }.apply()
             removeButton.visibility = if (value == null) View.GONE else View.VISIBLE
+            Red.mark(this, m, "sticker", value)
             refreshChat()
         }
         removeButton.setOnClickListener { set(null) }
@@ -5002,6 +5007,17 @@ class MainActivity : Activity() {
                 }
             })
             start()
+        }
+    }
+
+    // Estado del último mensaje propio, si salió por internet
+    private fun receipt(date: Long): String {
+        val saved = prefs(this)
+        val read = saved.getLong("read_$date", 0L)
+        return when {
+            read > 0L -> "Leído " + android.text.format.DateFormat.getTimeFormat(this).format(java.util.Date(read))
+            saved.getBoolean("delivered_$date", false) -> "Entregado"
+            else -> "Enviado"
         }
     }
 
@@ -5197,7 +5213,7 @@ class MainActivity : Activity() {
             val status = when {
                 m.type == Sms.MESSAGE_TYPE_FAILED -> "No enviado"
                 m.type == Sms.MESSAGE_TYPE_OUTBOX -> "Enviando…"
-                mine && next == null -> "Enviado"
+                mine && next == null -> receipt(m.date)
                 else -> null
             }
             if (status != null) box.addView(label(status, 11f, if (status == "No enviado") Color.RED else dim).apply {
@@ -5205,9 +5221,10 @@ class MainActivity : Activity() {
                 if (status == "No enviado") typeface = Typeface.DEFAULT_BOLD
             })
         }
-        if (typing) box.addView(TypingDots(this, if (dark) Color.rgb(38, 38, 41) else soft, dim).apply {
+        val remote = Red.isTyping(to)
+        if (typing || remote) box.addView(TypingDots(this, if (dark) Color.rgb(38, 38, 41) else soft, dim).apply {
             if (wallOn()) background = skin(false, true)
-            if (dotsUntil - now > 1500) {
+            if ((remote && Red.typingAppears()) || (typing && dotsUntil - now > 1500)) {
                 alpha = 0f; scaleX = 0.5f; scaleY = 0.5f; pivotX = 0f; pivotY = dp(40).toFloat()
                 animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(250).start()
             }
@@ -5218,6 +5235,7 @@ class MainActivity : Activity() {
         if (prefs(this).getBoolean("mute_" + key(to), false)) box.addView(mutedNote(to))
         fillLater(box, to)
         markRead(thread, to)
+        Red.read(this, to)
         updateBadge(thread)
         if (rising && first >= 0) { holder = null; rise(box, first, end, before) }
         else if (jump == 0L) hold(restore ?: 0)
