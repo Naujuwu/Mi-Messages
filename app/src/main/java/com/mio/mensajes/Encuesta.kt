@@ -1,6 +1,5 @@
 package com.mio.mensajes
 
-import android.app.AlertDialog
 import android.app.Dialog
 import android.content.Context
 import android.graphics.Color
@@ -59,7 +58,7 @@ object Encuesta {
     // Burbuja de la encuesta. face(true) es la foto de la otra persona y face(false) la mía
     fun card(c: Context, date: Long, poll: Poll, mine: Boolean, dark: Boolean, name: String,
              face: (Boolean) -> View, mark: (String, String) -> Unit, redraw: () -> Unit,
-             menu: () -> Unit): View {
+             menu: () -> Unit, add: (List<String>) -> Unit): View {
         val box = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
             gravity = if (mine) Gravity.END else Gravity.START
@@ -101,14 +100,7 @@ object Encuesta {
             setOnClickListener { tap() }
         })
         link("Detalles") { details(c, date, poll, dark, name, face) }
-        link("Agregar opción") {
-            add(c, options(c, date, poll)) { option ->
-                val value = (list(c, "choice_$date") + option).joinToString("\n")
-                prefs(c).edit().putString("choice_$date", value).apply()
-                mark("choice", value)
-                redraw()
-            }
-        }
+        link("Agregar opción") { add(options(c, date, poll)) }
         box.addView(links, LinearLayout.LayoutParams(-2, -2))
         if (poll.title.isNotEmpty()) box.addView(words(c, poll.title, 17f,
             if (mine) Color.WHITE else if (dark) Color.WHITE else Color.BLACK).apply {
@@ -119,14 +111,11 @@ object Encuesta {
         return box
     }
 
-    private fun add(c: Context, current: List<String>, done: (String) -> Unit) {
-        val input = EditText(c).apply { hint = "Opción ${current.size + 1}"; isSingleLine = true }
-        AlertDialog.Builder(c).setTitle("Agregar opción").setView(input)
-            .setPositiveButton("Agregar") { _, _ ->
-                val value = input.text.toString().replace('\n', ' ').trim()
-                if (value.isNotEmpty() && value !in current) done(value)
-            }
-            .setNegativeButton("Cancelar", null).show()
+    // Guarda opciones nuevas y devuelve la lista completa que se envía a la otra persona
+    fun addChoices(c: Context, date: Long, added: List<String>): String {
+        val value = (list(c, "choice_$date") + added).distinct().joinToString("\n")
+        prefs(c).edit().putString("choice_$date", value).apply()
+        return value
     }
 
     // Pantalla "Detalles de la encuesta"
@@ -182,7 +171,7 @@ object Encuesta {
     }
 
     // Campos de la encuesta, dentro de la barra de texto. "values" conserva lo escrito si la pantalla se redibuja
-    fun form(c: Context, dark: Boolean, values: MutableList<String>, close: () -> Unit): View {
+    fun form(c: Context, dark: Boolean, values: MutableList<String>, locked: Int, close: () -> Unit): View {
         val ink = if (dark) Color.WHITE else Color.BLACK
         val line = if (dark) Color.argb(45, 255, 255, 255) else Color.argb(35, 0, 0, 0)
         val rows = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
@@ -198,6 +187,8 @@ object Encuesta {
                 setTextColor(ink); setHintTextColor(Color.GRAY); background = null
                 setPadding(0, px(c, 12), 0, px(c, 12))
             }
+            // Las opciones que ya existen se ven, pero no se editan
+            if (index < locked) { input.isEnabled = false; input.setTextColor(Color.GRAY) }
             rows.addView(input, LinearLayout.LayoutParams(-1, -2))
             rows.addView(View(c).apply { setBackgroundColor(line) }, LinearLayout.LayoutParams(-1, maxOf(1, px(c, 1) / 2)))
             input.addTextChangedListener(object : TextWatcher {
@@ -208,7 +199,7 @@ object Encuesta {
                     if (index == count - 1 && !s.isNullOrEmpty() && count < 12) more()
                 }
             })
-            if (index == 0) input.post {
+            if (index == locked) input.post {
                 input.requestFocus()
                 (c.getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
                     .showSoftInput(input, 0)

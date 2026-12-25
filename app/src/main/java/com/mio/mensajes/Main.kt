@@ -91,7 +91,7 @@ fun toggle(c: Context, name: String, k: String) {
 }
 
 fun notify(c: Context, from: String, raw: String) {
-    val body = Efectos.clean(raw)
+    val body = shortText(Efectos.clean(raw))
     if (prefs(c).getBoolean("mute_" + key(from), false) || key(from) in marked(c, "junk")) return
     val nm = c.getSystemService(NotificationManager::class.java)
     nm.createNotificationChannel(NotificationChannel("sms", "Mensajes", NotificationManager.IMPORTANCE_HIGH))
@@ -817,6 +817,10 @@ class MainActivity : Activity() {
     private var openPoll: (() -> Unit)? = null
     private var pollChat: String? = null
     private val pollOptions = mutableListOf<String>()
+    private var pollTarget: Msg? = null // encuesta a la que se le agregan opciones
+    private var pollLocked = 0
+    private var pollClosed: (() -> Unit)? = null
+    private var openChoice: ((Msg, List<String>) -> Unit)? = null
     private var animateDock = false // se acaba de adjuntar algo: el cajón sube con animación
     private var sketch: Bitmap? = null
     private var sketchChat: String? = null
@@ -1292,7 +1296,7 @@ class MainActivity : Activity() {
         if (chat != null) fillCount = 0
         holder = null; frozen = false
         closeProfile()
-        scheduler = null; openPanel = null; closePanel = null; openDrawing = null; openGifs = null; openPlace = null; openTouch = null; attachSketch = null; openPoll = null; openGallery = null; openVoice = null; pauseVoice = null
+        scheduler = null; openPanel = null; closePanel = null; openDrawing = null; openGifs = null; openPlace = null; openTouch = null; attachSketch = null; openPoll = null; openChoice = null; openGallery = null; openVoice = null; pauseVoice = null
         VoicePlayer.stop()
         seenThread = null; riseStart = 0L; dotsAfter = 0L
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, dp(8)) }
@@ -1542,7 +1546,20 @@ class MainActivity : Activity() {
             val drawn = sketch?.takeIf { sketchChat == to }
             val chosen = if (pickChat == to) picks.toList() else emptyList()
             val ready = clip?.takeIf { clipChat == to }
-            if (pollChat == to) {
+            val target = pollTarget
+            if (pollChat == to && target != null) {
+                val old = pollOptions.take(pollLocked)
+                val added = pollOptions.drop(pollLocked).map { it.trim() }.filter { it.isNotEmpty() && it !in old }.distinct()
+                if (added.isEmpty()) Toast.makeText(this, "Escribe la nueva opción", Toast.LENGTH_SHORT).show()
+                else {
+                    Red.mark(this, target, "choice", Encuesta.addChoices(this, target.date, added))
+                    val comment = input.text.toString().trim()
+                    if (comment.isNotEmpty()) send(this, to, comment)
+                    pollChat = null; pollTarget = null; pollLocked = 0; pollOptions.clear()
+                    pollClosed?.invoke()
+                    input.setText(""); draft = ""; fill()
+                }
+            } else if (pollChat == to) {
                 val options = pollOptions.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
                 if (at != null) Toast.makeText(this, "La encuesta no se puede programar", Toast.LENGTH_SHORT).show()
                 else if (options.size < 2) Toast.makeText(this, "Escribe al menos dos opciones", Toast.LENGTH_SHORT).show()
@@ -1651,7 +1668,7 @@ class MainActivity : Activity() {
         replying?.takeIf { focus == null && key(it.first) == key(to) }?.let { quoted ->
             val answer = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(14), 0, dp(4), 0) }
             answer.addView(Icon(this, "reply", blue), LinearLayout.LayoutParams(dp(20), dp(20)).apply { rightMargin = dp(8) })
-            answer.addView(label(quoted.second, 14f, dim).apply {
+            answer.addView(label(shortText(quoted.second), 14f, dim).apply {
                 isSingleLine = true; ellipsize = android.text.TextUtils.TruncateAt.END
             }, LinearLayout.LayoutParams(0, -2, 1f))
             answer.addView(Icon(this, "x", dim).apply {
@@ -1743,17 +1760,29 @@ class MainActivity : Activity() {
         attachSketch = { showSketch() }
         fun showPoll() {
             pollSlot.removeAllViews()
-            if (pollChat == to) pollSlot.addView(Encuesta.form(this, dark, pollOptions) {
-                pollChat = null; pollOptions.clear()
+            if (pollChat == to) pollSlot.addView(Encuesta.form(this, dark, pollOptions, pollLocked) {
+                pollChat = null; pollTarget = null; pollLocked = 0; pollOptions.clear()
                 input.requestFocus(); showPoll(); showSketch()
             })
         }
         openPoll = {
             closePanel?.invoke()
-            if (pollChat != to) pollOptions.clear()
+            if (pollChat != to || pollTarget != null) pollOptions.clear()
+            pollTarget = null; pollLocked = 0
             pollChat = to; animateDock = true
             showPoll(); showSketch()
         }
+        openChoice = { message, current ->
+            if (current.size >= 12) Toast.makeText(this, "Máximo 12 opciones", Toast.LENGTH_SHORT).show()
+            else {
+                closePanel?.invoke()
+                pollOptions.clear(); pollOptions.addAll(current); pollOptions.add("")
+                pollTarget = message; pollLocked = current.size
+                pollChat = to; animateDock = true
+                showPoll(); showSketch()
+            }
+        }
+        pollClosed = { animateDock = true; showPoll(); showSketch() }
         showPoll()
         showSketch()
         pill.addView(stack, FrameLayout.LayoutParams(-1, -2))
@@ -2064,7 +2093,7 @@ class MainActivity : Activity() {
                         return true
                     }
                 })
-                scroll?.post { input.requestFocus() }
+                scroll?.post { if (dock.findFocus() == null) input.requestFocus() }
             }
         }
         scroll!!.setOnScrollChangeListener { _, _, y, _, oldY ->
@@ -3372,7 +3401,8 @@ class MainActivity : Activity() {
             if (card != null && !onlyLink) bubble.background = skin(mine, false)
             Efectos.show(bubble, m, text)
             card?.setOnLongClickListener { actions(m); true }
-            val shown: View = if (onlyLink) card!! else if (m.image != null) photoBubble(m, bubble) else bubble
+            val special = rich(m, chat ?: m.address, said, text)
+            val shown: View = special ?: if (onlyLink) card!! else if (m.image != null) photoBubble(m, bubble) else bubble
             shown.setOnLongClickListener { actions(m); true }
             val placed = withReaction(shown, m, mine)
             box.addView(if (mine || !showFaces()) placed else withFace(placed, m.address), LinearLayout.LayoutParams(-2, -2).apply {
@@ -3395,7 +3425,7 @@ class MainActivity : Activity() {
     // Solo las fotos y videos normales entran en el carrusel
     private fun stackable(m: Msg): Boolean {
         val uri = m.image ?: return false
-        if (uri.endsWith("#audio") || answerParts(m.body) != null) return false
+        if (uri.endsWith("#audio") || answerParts(m.body) != null || Lugar.find(m.body) != null) return false
         if (m.type != Sms.MESSAGE_TYPE_INBOX && m.type != Sms.MESSAGE_TYPE_SENT) return false
         return uri.endsWith("#video") || !stickerSizes.getOrPut(uri) {
             try {
@@ -3586,7 +3616,7 @@ class MainActivity : Activity() {
             val fresh = all.firstOrNull { it.thread == m.thread && !it.read && it.type == Sms.MESSAGE_TYPE_INBOX }
             if (fresh != null && !editing) {
                 val reaction = tapback(fresh.body)
-                val preview = reaction ?: fresh.body
+                val preview = reaction ?: shortText(fresh.body)
                 val emoji = reaction != null || (preview.length <= 8 && preview.none { it.isLetterOrDigit() })
                 face.addView(label(preview, if (emoji) 20f else 12f).apply {
                     maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END; gravity = Gravity.CENTER
@@ -3636,7 +3666,7 @@ class MainActivity : Activity() {
             col.addView(head)
             // Sin leer: el texto va claro y en negrita
             val new = m.thread in unread
-            val text = label(plainBody(m.body), 15f, if (new) fg else dim).apply {
+            val text = label(shortText(m.body), 15f, if (new) fg else dim).apply {
                 setLines(2); ellipsize = android.text.TextUtils.TruncateAt.END
                 if (new) typeface = Typeface.DEFAULT_BOLD
             }
@@ -3962,6 +3992,10 @@ class MainActivity : Activity() {
             val link = Links.first(said)
             val text = caption(said, link, mine || who(m.address).name != m.address)
             val onlyLink = link != null && (text.isEmpty() || said.trim() == link)
+            val special = if (stacked) null else rich(x, m.address, said, text)
+            if (special != null) chatBox.addView(withReaction(still(special) { enter() }, x, mine), LinearLayout.LayoutParams(-2, -2).apply {
+                gravity = if (mine) Gravity.END else Gravity.START; topMargin = dp(2); bottomMargin = dp(if (tail) 5 else 0)
+            })
             if (stacked) {
                 val side = if (mine) Gravity.END else Gravity.START
                 chatBox.addView(bold("${group.size} fotos", 13f).apply { setTextColor(blue); setPadding(dp(8), dp(4), dp(8), dp(2)) },
@@ -3975,7 +4009,7 @@ class MainActivity : Activity() {
                         maxWidth = resources.displayMetrics.widthPixels * 2 / 3
                     }, LinearLayout.LayoutParams(-2, -2).apply { gravity = side; topMargin = dp(2) })
                 }
-            } else if (x.image != null && !x.image.endsWith("#audio")) {
+            } else if (special == null && x.image != null && !x.image.endsWith("#audio")) {
                 val video = x.image.endsWith("#video")
                 val image = PhotoView(this, mine, tail, video, soft).apply { setOnClickListener { enter() } }
                 chatBox.addView(image, LinearLayout.LayoutParams(dp(200), dp(160)).apply {
@@ -3996,7 +4030,7 @@ class MainActivity : Activity() {
             }), LinearLayout.LayoutParams(-2, -2).apply {
                 gravity = if (mine) Gravity.END else Gravity.START; topMargin = dp(2); bottomMargin = dp(if (tail) 5 else 0)
             })
-            val words = !audio && (x.image == null || (x.body != PHOTO_TEXT && x.body != VIDEO_TEXT))
+            val words = special == null && !audio && (x.image == null || (x.body != PHOTO_TEXT && x.body != VIDEO_TEXT))
             val big = x.image == null && jumbo(text)
             if (!stacked && !onlyLink && words) chatBox.addView(withReaction(label(text, if (big) 46f else 16f, if (mine) Color.WHITE else fg).apply {
                 if (!big) background = Bubble(if (mine) blue else incomingColor, mine, tail, resources.displayMetrics.density)
@@ -4006,7 +4040,7 @@ class MainActivity : Activity() {
             }.also { Efectos.show(it, x, text) }, x, mine), LinearLayout.LayoutParams(-2, -2).apply {
                 gravity = if (mine) Gravity.END else Gravity.START; topMargin = dp(2); bottomMargin = dp(if (tail) 5 else 0)
             })
-            if (!stacked && link != null) {
+            if (special == null && !stacked && link != null) {
                 val auto = mine || who(m.address).name != m.address
                 val card = linkCard(link, mine, tail, auto)
                 if (auto) card.setOnClickListener { enter() }
@@ -4591,13 +4625,14 @@ class MainActivity : Activity() {
                 item.addView(head)
                 val from = maxOf(0, m.body.indexOf(q, 0, true) - 40)
                 item.addView(label("", 16f, dim).apply {
-                    text = highlight(m.body.substring(from)); maxLines = 2
+                    val short = shortText(m.body)
+                    text = highlight(if (short != plainBody(m.body)) short else m.body.substring(from)); maxLines = 2
                     ellipsize = android.text.TextUtils.TruncateAt.END
                     background = round(soft).apply { cornerRadius = dp(18).toFloat() }
                     setPadding(dp(14), dp(8), dp(14), dp(8))
                 }.also {
                     val plain = plainBody(m.body)
-                    Efectos.show(it, m, caption(plain, Links.first(plain), true),
+                    if (shortText(m.body) == plain) Efectos.show(it, m, caption(plain, Links.first(plain), true),
                         it.text, m.body.length - plain.length - from)
                 }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(4) })
                 box.addView(item)
@@ -4749,6 +4784,31 @@ class MainActivity : Activity() {
         return tile
     }
 
+    // Encuesta, ubicación o solicitud: se ven igual en el chat, el hilo, el menú y la vista previa
+    private fun rich(m: Msg, to: String, body: String, words: String): View? {
+        val mine = m.type != Sms.MESSAGE_TYPE_INBOX
+        val poll = Encuesta.parse(body)
+        if (poll != null) return Encuesta.card(this, m.date, poll, mine, dark, who(to).name,
+            { theirs -> if (theirs) avatar(m.address, 32) else label("Yo", 12f, Color.WHITE).apply {
+                gravity = Gravity.CENTER
+                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(blue) }
+            } },
+            { kind, value -> Red.mark(this, m, kind, value) }, { fill() }, { actions(m) },
+            { current -> openChoice?.invoke(m, current) })
+        val place = Lugar.find(body)
+        if (place != null) return Lugar.card(this, place.first, place.second, Lugar.note(words), Lugar.isPin(body), dark)
+        if (body.trim() == Lugar.ASK) return Lugar.request(this, mine, who(to).name, dark) { shareLocation() }
+        return null
+    }
+
+    // Copia solo para mirar: los toques no llegan a la tarjeta
+    private fun still(view: View, tap: () -> Unit): View = object : FrameLayout(this) {
+        override fun onInterceptTouchEvent(e: android.view.MotionEvent) = true
+    }.apply {
+        addView(view, FrameLayout.LayoutParams(-2, -2))
+        setOnClickListener { tap() }
+    }
+
     private fun actions(m: Msg) {
         closeProfile()
         val root = findViewById<FrameLayout>(android.R.id.content)
@@ -4809,7 +4869,8 @@ class MainActivity : Activity() {
         val thumb = m.image?.takeUnless { it.endsWith("#audio") }?.let {
             picture(applicationContext, it)
         }
-        val content: View = if (m.image?.endsWith("#audio") == true) photoBubble(m, words) else if (thumb != null) LinearLayout(this).apply {
+        val special = rich(m, m.address, body, text)
+        val content: View = if (special != null) still(special) {} else if (m.image?.endsWith("#audio") == true) photoBubble(m, words) else if (thumb != null) LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = side
             val fit = minOf(dp(220).toFloat() / thumb.width, dp(240).toFloat() / thumb.height)
             addView(ImageView(this@MainActivity).apply {
@@ -5269,16 +5330,8 @@ class MainActivity : Activity() {
             val url = if (stacked) null else Links.first(body)
             val card = url?.let { linkCard(it, mine, tail, mine || who(to).name != to) }
             val onlyLink = card != null && (text.isEmpty() || body.trim() == url)
-            val place = if (stacked) null else Lugar.find(body)
-            val poll = if (stacked) null else Encuesta.parse(body)
-            val shown: View = if (poll != null) Encuesta.card(this, m.date, poll, mine, dark, who(to).name,
-                    { theirs -> if (theirs) avatar(m.address, 32) else label("Yo", 12f, Color.WHITE).apply {
-                        gravity = Gravity.CENTER
-                        background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(blue) }
-                    } },
-                    { kind, value -> Red.mark(this, m, kind, value) }, { fill() }, { actions(m) })
-                else if (place != null) Lugar.card(this, place.first, place.second, Lugar.note(text.toString()), Lugar.isPin(body), dark)
-                else if (!stacked && body.trim() == Lugar.ASK) Lugar.request(this, mine, who(to).name, dark) { shareLocation() }
+            val special = if (stacked) null else rich(m, to, body, text)
+            val shown: View = if (special != null) special
                 else if (stacked) photoStack(group) else if (onlyLink) card!! else if (m.image != null) photoBubble(m, bubble) else bubble
             if (card != null && !onlyLink) bubble.background = skin(mine, false)
             if (card != null) {
@@ -5305,7 +5358,7 @@ class MainActivity : Activity() {
                 val ghost: View = if (quoted != null) linkCard(quoted, !theirs, false,
                     !theirs || who(to).name != to, dp(240)).apply {
                     alpha = 0.6f; setOnClickListener { showThread(talkOf(original!!)) }
-                } else label(answer!!.first, 13f, if (theirs) dim else blue).apply {
+                } else label(shortText(answer!!.first), 13f, if (theirs) dim else blue).apply {
                     maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
                     maxWidth = resources.displayMetrics.widthPixels * 2 / 3
                     setPadding(dp(13), dp(6), dp(13), dp(6))

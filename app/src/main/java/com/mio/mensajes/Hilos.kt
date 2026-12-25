@@ -91,3 +91,11 @@ class SwipeReply(context: Context, color: Int, private val reply: () -> Unit) : 
         c.drawText("↩", pull / 2, height / 2f + 8 * d, paint)
     }
 }
+
+// Texto corto para listas, avisos y citas: sin opciones sueltas ni coordenadas
+fun shortText(body: String): String {
+    val text = plainBody(body)
+    if (text.startsWith("Encuesta:")) return "📊 " + text.substringBefore('\n').substringBefore(" ○ ")
+    if (Lugar.find(text) == null) return text
+    return "📍 " + Lugar.note(text).ifEmpty { if (Lugar.isPin(text)) "Marcador" else "Ubicación" }
+}
