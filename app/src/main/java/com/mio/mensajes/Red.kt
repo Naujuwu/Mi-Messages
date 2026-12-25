@@ -1,5 +1,6 @@
 package com.mio.mensajes
 
+import android.app.role.RoleManager
 import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
@@ -45,7 +46,7 @@ object Red {
     // También se llama al abrir la app, por si aún no era la app de SMS predeterminada
     fun listen(c: Context) {
         val phone = me ?: return
-        if (Telephony.Sms.getDefaultSmsPackage(c) != c.packageName)
+        if (!c.getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_SMS))
             return say(c, "Internet: Mensajes no es la app de SMS predeterminada")
         if (inbox != null) return
         inbox = db().collection("inbox").document(phone).collection("messages").orderBy("time")
