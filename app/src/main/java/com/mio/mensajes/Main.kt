@@ -359,7 +359,7 @@ class AppIcon(context: Context, private val kind: String) : View(context) {
         c.scale(width / 44f, width / 44f)
         fill(Color.parseColor(when (kind) {
             "camera" -> "#8E8E93"; "photos" -> "#30B0C7"; "audio" -> "#FF5E3A"; "images" -> "#FF2D55"
-            "checkin" -> "#FFD60A"; "drawing" -> "#FFFFFF"; "location" -> "#34C759"; "touch" -> "#111113"; "memoji" -> "#5E5CE6"; "sticker" -> "#34C759"
+            "checkin" -> "#FFD60A"; "poll" -> "#FF9F0A"; "drawing" -> "#FFFFFF"; "location" -> "#34C759"; "touch" -> "#111113"; "memoji" -> "#5E5CE6"; "sticker" -> "#34C759"
             else -> "#0A84FF"
         }))
         c.drawCircle(22f, 22f, 22f, p)
@@ -389,6 +389,12 @@ class AppIcon(context: Context, private val kind: String) : View(context) {
                 stroke(Color.rgb(200, 200, 205), 1f); c.drawCircle(22f, 22f, 21.5f, p)
                 stroke(Color.BLACK, 3.6f)
                 c.drawPath(Path().apply { moveTo(11f, 27f); cubicTo(20f, 6f, 25f, 14f, 21f, 23f); cubicTo(17f, 34f, 26f, 32f, 29f, 24f); quadTo(31f, 21f, 33f, 28f) }, p)
+            }
+            "poll" -> {
+                fill(white)
+                c.drawRoundRect(12f, 13f, 32f, 18f, 2.5f, 2.5f, p)
+                c.drawRoundRect(12f, 20f, 26f, 25f, 2.5f, 2.5f, p)
+                c.drawRoundRect(12f, 27f, 29f, 32f, 2.5f, 2.5f, p)
             }
             "location" -> {
                 fill(white); c.drawCircle(22f, 22f, 12f, p); fill(Color.rgb(10, 132, 255)); c.drawCircle(22f, 22f, 8.5f, p)
@@ -887,7 +893,7 @@ class MainActivity : Activity() {
             cell.addView(bubble, FrameLayout.LayoutParams(dp(250), dp(56)).apply { rightMargin = dp(34) })
         } else if (clipType == "geo") {
             Lugar.find(String(data))?.let { (lat, lon) ->
-                cell.addView(Lugar.card(this, lat, lon, ""), FrameLayout.LayoutParams(-2, -2))
+                cell.addView(Lugar.card(this, lat, lon, "", Lugar.isPin(String(data)), dark), FrameLayout.LayoutParams(-2, -2))
             }
         } else if (clipType == "image/gif") {
             val gif = ImageView(this).apply {
@@ -1539,7 +1545,7 @@ class MainActivity : Activity() {
                     val message = (if (note.isEmpty()) "" else "$note\n") + String(ready)
                     val words = if (focus == null) message else threadCaption(message)
                     Lugar.find(message)?.let { (lat, lon) ->
-                        Lugar.snapshot(this, lat, lon) { map ->
+                        Lugar.snapshot(this, lat, lon, Lugar.isPin(message)) { map ->
                             if (map == null) Toast.makeText(this, "No se pudo crear el mapa. Revisa internet.", Toast.LENGTH_SHORT).show()
                             else {
                                 sendMms(this, to, jpeg(map, words), "image/jpeg", words)
@@ -1838,11 +1844,11 @@ class MainActivity : Activity() {
                 dock.rootWindowInsets?.getInsets(WindowInsets.Type.systemBars())?.bottom ?: 0 else 0
             canvasPanel = Lugar.panel(this, nav, { done -> locate(done) }, {
                 closePanel?.invoke()
-                send(this, to, "¿Me compartes tu ubicación?")
+                send(this, to, Lugar.ASK)
                 fill()
-            }, { lat, lon ->
+            }, { lat, lon, pinned ->
                 closePanel?.invoke()
-                attachClip(to, Lugar.text(lat, lon).toByteArray(), "geo")
+                attachClip(to, (if (pinned) Lugar.marker(lat, lon) else Lugar.text(lat, lon)).toByteArray(), "geo")
             }, { closePanel?.invoke() }).also {
                 slideUp(it)
                 dock.addView(it, LinearLayout.LayoutParams(-1, resources.displayMetrics.heightPixels * 45 / 100 + nav).apply {
@@ -4187,6 +4193,9 @@ class MainActivity : Activity() {
         option("touch", "Digital Touch", mms, openTouch?.takeIf { behind == null })
         option("drawing", "Dibujo", soon, openDrawing?.takeIf { behind == null })
         option("location", "Ubicación", soon) { shareLocation() }
+        option("poll", "Encuestas", mms, chat?.takeIf { behind == null }?.let { to -> ({
+            Encuesta.compose(this, dark) { text -> send(this, to, text); fill() }
+        }) })
         option("memoji", "Memoji", soon, openPanel?.takeIf { behind == null }?.let { o -> { o(3) } })
         option("sticker", "Stickers", soon, openPanel?.takeIf { behind == null }?.let { o -> { o(1) } })
         val open = scheduler?.takeIf { behind == null }
@@ -5234,7 +5243,15 @@ class MainActivity : Activity() {
             val card = url?.let { linkCard(it, mine, tail, mine || who(to).name != to) }
             val onlyLink = card != null && (text.isEmpty() || body.trim() == url)
             val place = if (stacked) null else Lugar.find(body)
-            val shown: View = if (place != null) Lugar.card(this, place.first, place.second, Lugar.note(text.toString()))
+            val poll = if (stacked) null else Encuesta.parse(body)
+            val shown: View = if (poll != null) Encuesta.card(this, m.date, poll, mine, dark, who(to).name,
+                    { theirs -> if (theirs) avatar(m.address, 32) else label("Yo", 12f, Color.WHITE).apply {
+                        gravity = Gravity.CENTER
+                        background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(blue) }
+                    } },
+                    { kind, value -> Red.mark(this, m, kind, value) }, { fill() }, { actions(m) })
+                else if (place != null) Lugar.card(this, place.first, place.second, Lugar.note(text.toString()), Lugar.isPin(body), dark)
+                else if (!stacked && body.trim() == Lugar.ASK) Lugar.request(this, mine, who(to).name, dark) { shareLocation() }
                 else if (stacked) photoStack(group) else if (onlyLink) card!! else if (m.image != null) photoBubble(m, bubble) else bubble
             if (card != null && !onlyLink) bubble.background = skin(mine, false)
             if (card != null) {

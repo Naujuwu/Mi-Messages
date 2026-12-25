@@ -29,7 +29,7 @@ import kotlin.math.tan
 
 // Ubicación: viaja como coordenadas en texto (sin enlace) y aquí se dibuja como mapa
 object Lugar {
-    private val spot = Regex("Mi ubicacion: (-?\\d{1,2}\\.\\d+), (-?\\d{1,3}\\.\\d+)")
+    private val spot = Regex("(?:Mi ubicacion|Marcador): (-?\\d{1,2}\\.\\d+), (-?\\d{1,3}\\.\\d+)")
     private val pool = Executors.newFixedThreadPool(2)
     private val maps = LruCache<String, Bitmap>(12)
 
@@ -41,8 +41,65 @@ object Lugar {
 
     fun note(body: String) = body.replace(spot, "").trim()
 
+    fun isPin(body: String) = spot.find(body)?.value?.startsWith("Marcador") == true
+
+    fun marker(lat: Double, lon: Double) = String.format(Locale.US, "Marcador: %.6f, %.6f", lat, lon)
+
+    const val ASK = "¿Me compartes tu ubicación?"
+    private val places = LruCache<String, String>(40)
+
+    // Ciudad, estado, código postal y país del punto
+    private fun address(view: TextView, lat: Double, lon: Double) {
+        val key = text(lat, lon)
+        fun put(value: String) { view.text = value; view.visibility = if (value.isEmpty()) View.GONE else View.VISIBLE }
+        places.get(key)?.let { put(it); return }
+        put("")
+        val app = view.context.applicationContext
+        pool.execute {
+            try {
+                @Suppress("DEPRECATION")
+                val a = android.location.Geocoder(app).getFromLocation(lat, lon, 1)?.firstOrNull() ?: return@execute
+                val city = listOfNotNull(a.locality ?: a.subAdminArea, a.adminArea, a.postalCode).joinToString(" ")
+                val value = listOf(city, a.countryName.orEmpty()).filter { it.isNotEmpty() }.joinToString("\n")
+                places.put(key, value)
+                view.post { put(value) }
+            } catch (e: Exception) {}
+        }
+    }
+
+    // Burbuja de solicitud de ubicación
+    fun request(c: Context, mine: Boolean, name: String, dark: Boolean, answer: () -> Unit): View {
+        val box = LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
+            background = GradientDrawable().apply {
+                setColor(if (dark) Color.rgb(22, 40, 58) else Color.rgb(236, 247, 255)); cornerRadius = px(c, 22).toFloat()
+            }
+            setPadding(px(c, 22), px(c, 16), px(c, 22), px(c, 14))
+        }
+        val dot = object : View(c) {
+            private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+            override fun onDraw(canvas: Canvas) {
+                val r = width / 2f
+                paint.color = Color.argb(50, 10, 132, 255); canvas.drawCircle(r, r, r, paint)
+                paint.color = Color.argb(80, 10, 132, 255); canvas.drawCircle(r, r, r * 0.68f, paint)
+                paint.color = Color.WHITE; canvas.drawCircle(r, r, r * 0.42f, paint)
+                paint.color = Color.rgb(10, 132, 255); canvas.drawCircle(r, r, r * 0.3f, paint)
+            }
+        }
+        box.addView(dot, LinearLayout.LayoutParams(px(c, 52), px(c, 52)))
+        fun line(value: String, bold: Boolean, top: Int) = box.addView(TextView(c).apply {
+            text = value; textSize = 17f; gravity = Gravity.CENTER; setTextColor(Color.rgb(10, 132, 255))
+            if (bold) typeface = android.graphics.Typeface.DEFAULT_BOLD
+            maxWidth = px(c, 220)
+        }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(c, top) })
+        line(if (mine) "Solicitada" else "Solicitud", true, 10)
+        line(if (mine) "Ubicación de $name" else "Toca para enviar la tuya", false, 0)
+        if (!mine) box.setOnClickListener { answer() }
+        return box
+    }
+
     // Une las piezas de OpenStreetMap alrededor del punto y marca el centro
-    private fun draw(c: Context, lat: Double, lon: Double, width: Int = 768, height: Int = 512): Bitmap {
+    private fun draw(c: Context, lat: Double, lon: Double, width: Int = 768, height: Int = 512, mark: Int = 1): Bitmap {
         val zoom = 16
         val tiles = (1 shl zoom).toDouble()
         val x = (lon + 180) / 360 * tiles
@@ -78,9 +135,11 @@ object Lugar {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         val cx = width / 2f
         val cy = height / 2f
-        paint.color = Color.argb(60, 10, 132, 255); canvas.drawCircle(cx, cy, 56f, paint)
-        paint.color = Color.WHITE; canvas.drawCircle(cx, cy, 22f, paint)
-        paint.color = Color.rgb(10, 132, 255); canvas.drawCircle(cx, cy, 16f, paint)
+        if (mark == 1) {
+            paint.color = Color.argb(60, 10, 132, 255); canvas.drawCircle(cx, cy, 56f, paint)
+            paint.color = Color.WHITE; canvas.drawCircle(cx, cy, 22f, paint)
+            paint.color = Color.rgb(10, 132, 255); canvas.drawCircle(cx, cy, 16f, paint)
+        } else if (mark == 2) pin(canvas, cx, cy, 1.6f)
         // La imagen de Mapbox ya trae su atribución
         if (mapbox != null) return image
         paint.color = Color.argb(200, 255, 255, 255)
@@ -90,12 +149,22 @@ object Lugar {
         return image
     }
 
+    // Marcador rojo cuya punta queda en (x, y)
+    private fun pin(canvas: Canvas, x: Float, y: Float, k: Float) {
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        paint.color = Color.rgb(255, 59, 48)
+        paint.strokeWidth = 5 * k
+        canvas.drawLine(x, y, x, y - 30 * k, paint)
+        canvas.drawCircle(x, y - 46 * k, 24 * k, paint)
+        paint.color = Color.WHITE; canvas.drawCircle(x, y - 46 * k, 8 * k, paint)
+    }
+
     // Imagen del mapa para adjuntar al MMS; llega en el hilo principal
-    fun snapshot(c: Context, lat: Double, lon: Double, done: (Bitmap?) -> Unit) {
+    fun snapshot(c: Context, lat: Double, lon: Double, marked: Boolean, done: (Bitmap?) -> Unit) {
         val app = c.applicationContext
         val main = android.os.Handler(android.os.Looper.getMainLooper())
         pool.execute {
-            val image = maps.get(text(lat, lon) + " 768x512") ?: try { draw(app, lat, lon) } catch (e: Exception) { null }
+            val image = try { draw(app, lat, lon, mark = if (marked) 2 else 1) } catch (e: Exception) { null }
             main.post { done(image) }
         }
     }
@@ -127,15 +196,16 @@ object Lugar {
             .setNegativeButton("Cancelar", null).show()
     }
 
-    private fun load(view: ImageView, lat: Double, lon: Double, width: Int = 768, height: Int = 512) {
-        val key = text(lat, lon) + " ${width}x$height"
+    private fun load(view: ImageView, lat: Double, lon: Double, width: Int = 768, height: Int = 512, mark: Int = 1) {
+        val key = text(lat, lon) + " ${width}x$height $mark"
+        view.tag = key
         maps.get(key)?.let { view.setImageBitmap(it); return }
         val c = view.context.applicationContext
         pool.execute {
             try {
-                val image = draw(c, lat, lon, width, height)
+                val image = draw(c, lat, lon, width, height, mark)
                 maps.put(key, image)
-                view.post { view.setImageBitmap(image) }
+                view.post { if (view.tag == key) view.setImageBitmap(image) }
             } catch (e: Exception) {}
         }
     }
@@ -143,10 +213,10 @@ object Lugar {
     private fun px(c: Context, v: Int) = (v * c.resources.displayMetrics.density).toInt()
 
     // Tarjeta del chat y del cajón de texto
-    fun card(c: Context, lat: Double, lon: Double, note: String): View {
+    fun card(c: Context, lat: Double, lon: Double, note: String, pinned: Boolean, dark: Boolean): View {
         val box = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
-            background = GradientDrawable().apply { setColor(Color.rgb(44, 44, 46)); cornerRadius = px(c, 20).toFloat() }
+            background = GradientDrawable().apply { setColor(if (dark) Color.rgb(44, 44, 46) else Color.rgb(229, 229, 234)); cornerRadius = px(c, 20).toFloat() }
             clipToOutline = true
             setOnClickListener {
                 try {
@@ -156,13 +226,23 @@ object Lugar {
                 }
             }
         }
-        val map = ImageView(c).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(Color.rgb(60, 60, 62)) }
+        val map = ImageView(c).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(Color.rgb(160, 160, 164)) }
         box.addView(map, LinearLayout.LayoutParams(px(c, 240), px(c, 160)))
-        box.addView(TextView(c).apply {
-            text = note.ifEmpty { "Mi ubicación" }; textSize = 15f; setTextColor(Color.WHITE)
-            setPadding(px(c, 14), px(c, 8), px(c, 14), px(c, 8))
-        }, LinearLayout.LayoutParams(px(c, 240), -2))
-        load(map, lat, lon)
+        val ink = if (dark) Color.WHITE else Color.BLACK
+        val grey = if (dark) Color.rgb(174, 174, 178) else Color.rgb(99, 99, 102)
+        fun line(value: String, size: Float, color: Int) = TextView(c).apply { text = value; textSize = size; setTextColor(color) }
+        val info = LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(px(c, 16), px(c, 10), px(c, 16), px(c, 12))
+        }
+        info.addView(line(note.ifEmpty { if (pinned) "Marcador" else "Ubicación" }, 17f, ink).apply {
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        })
+        val where = line("", 14f, grey)
+        info.addView(where)
+        info.addView(line("Mapas", 14f, grey))
+        box.addView(info, LinearLayout.LayoutParams(px(c, 240), -2))
+        address(where, lat, lon)
+        load(map, lat, lon, mark = if (pinned) 2 else 1)
         return box
     }
 
@@ -205,7 +285,7 @@ new mapboxgl.Marker({element: me}).setLngLat($point).addTo(map);
 
     // Panel que ocupa el lugar del teclado
     fun panel(c: Context, nav: Int, locate: ((Location) -> Unit) -> Unit, ask: () -> Unit,
-              share: (Double, Double) -> Unit, close: () -> Unit): View {
+              share: (Double, Double, Boolean) -> Unit, close: () -> Unit): View {
         val round = px(c, 24).toFloat()
         val root = FrameLayout(c).apply {
             background = GradientDrawable().apply {
@@ -230,6 +310,9 @@ new mapboxgl.Marker({element: me}).setLngLat($point).addTo(map);
 
         var found: Location? = null
         var live: android.webkit.WebView? = null
+        var pinning = false
+        var spotLat = 0.0
+        var spotLon = 0.0
         fun interactive() {
             val here = found ?: return
             live?.let { root.removeView(it) }
@@ -240,6 +323,50 @@ new mapboxgl.Marker({element: me}).setLngLat($point).addTo(map);
                 root.addView(it, 1, FrameLayout.LayoutParams(-1, -1))
             }
         }
+        // Marcador: se queda al centro y se mueve el mapa debajo
+        val needle = object : View(c) {
+            override fun onDraw(canvas: Canvas) {
+                pin(canvas, width / 2f, height / 2f, c.resources.displayMetrics.density * 0.7f)
+            }
+        }.apply { visibility = View.GONE }
+        root.addView(needle, 1, FrameLayout.LayoutParams(-1, -1))
+        var x0 = 0f
+        var y0 = 0f
+        map.setOnTouchListener { v, e ->
+            if (!pinning) return@setOnTouchListener false
+            v.parent.requestDisallowInterceptTouchEvent(true)
+            when (e.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> { x0 = e.rawX; y0 = e.rawY }
+                android.view.MotionEvent.ACTION_MOVE -> { v.translationX = e.rawX - x0; v.translationY = e.rawY - y0 }
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                    // De píxeles de pantalla a coordenadas (zoom 16)
+                    val k = maxOf(v.width / 800f, v.height / tall.toFloat())
+                    val world = 256.0 * (1 shl 16)
+                    val x = (spotLon + 180) / 360 * world - v.translationX / k
+                    val y = (1 - asinh(tan(spotLat * PI / 180)) / PI) / 2 * world - v.translationY / k
+                    spotLon = x / world * 360 - 180
+                    spotLat = Math.toDegrees(kotlin.math.atan(kotlin.math.sinh(PI * (1 - 2 * y / world))))
+                    v.translationX = 0f; v.translationY = 0f
+                    load(map, spotLat, spotLon, 800, tall, 0)
+                }
+            }
+            true
+        }
+        val drop = TextView(c).apply {
+            text = "📍"; textSize = 20f; gravity = Gravity.CENTER
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.argb(170, 90, 90, 94)) }
+            setOnClickListener {
+                val here = found ?: return@setOnClickListener
+                pinning = !pinning
+                (background as GradientDrawable).setColor(if (pinning) Color.rgb(10, 132, 255) else Color.argb(170, 90, 90, 94))
+                needle.visibility = if (pinning) View.VISIBLE else View.GONE
+                spotLat = here.latitude; spotLon = here.longitude
+                load(map, spotLat, spotLon, 800, tall, if (pinning) 0 else 1)
+            }
+        }
+        root.addView(drop, FrameLayout.LayoutParams(px(c, 46), px(c, 46), Gravity.TOP or Gravity.START).apply {
+            topMargin = px(c, 24); leftMargin = px(c, 18)
+        })
         fun button(name: String, color: Int, tap: () -> Unit) = TextView(c).apply {
             text = name; textSize = 17f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
             background = GradientDrawable().apply { setColor(color); cornerRadius = px(c, 26).toFloat() }
@@ -247,10 +374,19 @@ new mapboxgl.Marker({element: me}).setLngLat($point).addTo(map);
         }
         val row = LinearLayout(c)
         row.addView(button("Solicitar", Color.rgb(72, 72, 74)) { ask() }, LinearLayout.LayoutParams(0, -1, 1f))
-        row.addView(button("Compartir", Color.rgb(10, 132, 255)) {
+        row.addView(button("Enviar", Color.rgb(10, 132, 255)) {
             val here = found
             if (here == null) Toast.makeText(c, "Aún no hay ubicación. Revisa que el GPS esté activo.", Toast.LENGTH_SHORT).show()
-            else share(here.latitude, here.longitude)
+            else {
+                val web = live
+                if (!pinning) share(here.latitude, here.longitude, false)
+                else if (web == null) share(spotLat, spotLon, true)
+                else web.evaluateJavascript("(function(){var p=map.getCenter();return p.lat+','+p.lng})()") { result ->
+                    val at = result.trim('"').split(',').mapNotNull { it.toDoubleOrNull() }
+                    if (at.size == 2) share(at[0], at[1], true)
+                    else Toast.makeText(c, "El mapa aún no carga", Toast.LENGTH_SHORT).show()
+                }
+            }
         }, LinearLayout.LayoutParams(0, -1, 1f).apply { leftMargin = px(c, 10) })
         root.addView(row, FrameLayout.LayoutParams(-1, px(c, 52), Gravity.BOTTOM).apply {
             leftMargin = px(c, 28); rightMargin = px(c, 28); bottomMargin = px(c, 14) + nav

@@ -97,7 +97,7 @@ object Red {
             changed?.invoke()
             return true
         }
-        if (kind == "react" || kind == "sticker") {
+        if (kind == "react" || kind == "sticker" || kind == "vote" || kind == "choice") {
             val date = find(c, from, doc.getString("quote").orEmpty(), doc.getBoolean("mine") == true, doc.getLong("ref") ?: return true)
             val value = doc.getString("value").orEmpty()
             // Lo que llega es de la otra persona: se guarda aparte para no pisar lo mío
