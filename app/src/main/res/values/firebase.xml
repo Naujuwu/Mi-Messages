@@ -1,0 +1,6 @@
+<resources>
+    <!-- Datos de tu proyecto: consola de Firebase > Configuración del proyecto > Tu app Android -->
+    <string name="mio_firebase_api_key" translatable="false">AIzaSyC2AHTh-CwO_pTkpb16NqEPG6bB5rBdFHs</string>
+    <string name="mio_firebase_app_id" translatable="false">1:244075045358:android:c80763d6f293f235f9aeff</string>
+    <string name="mio_firebase_project_id" translatable="false">imessages-32da9</string>
+</resources>
