@@ -144,7 +144,16 @@ object Encuesta {
         }
         val col = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(px(c, 18), px(c, 50), px(c, 18), px(c, 30))
+            setPadding(px(c, 16), px(c, 8), px(c, 16), px(c, 30))
+            // El botón queda a 14 dp bajo la barra de estado, igual que en el chat
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                dialog.window?.setDecorFitsSystemWindows(false)
+                setOnApplyWindowInsetsListener { view, insets ->
+                    val bars = insets.getInsets(android.view.WindowInsets.Type.systemBars())
+                    view.setPadding(px(c, 16), bars.top + px(c, 8), px(c, 16), bars.bottom + px(c, 30))
+                    insets
+                }
+            }
         }
         val top = FrameLayout(c)
         top.addView(Icon(c, "back", ink).apply {

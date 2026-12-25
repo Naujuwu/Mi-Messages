@@ -2523,7 +2523,7 @@ class MainActivity : Activity() {
             }
         } catch (_: Exception) {}
 
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(8), dp(18), dp(30)) }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(14), dp(16), dp(30)) }
         val card = if (dark) Color.argb(215, 38, 38, 41) else Color.argb(225, 239, 239, 240)
         fun card() = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; background = round(card); setPadding(dp(18), 0, dp(18), 0)
@@ -2596,7 +2596,7 @@ class MainActivity : Activity() {
 
         val thread = android.provider.Telephony.Threads.getOrCreateThreadId(this, to).toString()
         val all = load("thread_id=?", arrayOf(thread))
-        val width = resources.displayMetrics.widthPixels - dp(36)
+        val width = resources.displayMetrics.widthPixels - dp(32)
         fun shared(limit: Int) {
             val media = all.filter { it.image != null && !it.image.endsWith("#audio") }.take(limit)
             val links = all.mapNotNull { m -> Links.first(m.body)?.let { it to m } }.distinctBy { it.first }.take(limit)
@@ -4790,7 +4790,7 @@ class MainActivity : Activity() {
         val mine = m.type != Sms.MESSAGE_TYPE_INBOX
         val poll = Encuesta.parse(body)
         if (poll != null) return Encuesta.card(this, m.date, poll, mine, dark, who(to).name,
-            { theirs -> if (theirs) avatar(m.address, 32) else label("Yo", 12f, Color.WHITE).apply {
+            { theirs -> if (theirs) avatar(m.address, 32) else label("Tú", 12f, Color.WHITE).apply {
                 gravity = Gravity.CENTER
                 background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(blue) }
             } },
@@ -5044,12 +5044,11 @@ class MainActivity : Activity() {
     }
 
     // Globo de reacción sobre la esquina superior: derecha en los recibidos, izquierda en los míos
-    // Sticker sobre un círculo del color de su dueño; los ajenos llevan además su foto
+    // Sticker sin fondo; los ajenos en grupo llevan además su foto
     private fun stickerMark(value: String, m: Msg, theirs: Boolean, turn: Float) = FrameLayout(this).apply {
-        val halo = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(if (theirs) soft else blue) }
         addView(label(value, 26f).apply {
             setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 26f)
-            rotation = turn; includeFontPadding = false; gravity = Gravity.CENTER; background = halo
+            rotation = turn; includeFontPadding = false; gravity = Gravity.CENTER
         }, FrameLayout.LayoutParams(dp(40), dp(40), Gravity.CENTER))
         if (theirs && showFaces()) addView(avatar(m.address, 18), FrameLayout.LayoutParams(dp(18), dp(18), Gravity.BOTTOM or Gravity.END))
         setOnClickListener { reactionCard(m) }
@@ -5115,19 +5114,21 @@ class MainActivity : Activity() {
             topMargin = dp(18); if (mine) leftMargin = dp(14) else rightMargin = dp(14)
         })
         val corner = Gravity.TOP or (if (mine) Gravity.START else Gravity.END)
-        var shift = 0
-        listOf(own to false, other to true).forEach { (value, theirs) ->
+        val both = own != null && other != null
+        listOf(other to true, own to false).forEach { (value, theirs) ->
             if (value == null) return@forEach
             val mark = FrameLayout(this)
-            mark.addView(Tapback(this, value, if (theirs) soft else blue, !mine, if (theirs) fg else Color.WHITE),
+            mark.addView(Tapback(this, value, if (theirs) soft else blue, !mine, if (theirs) fg else Color.WHITE,
+                if (both) bg else Color.TRANSPARENT),
                 FrameLayout.LayoutParams(dp(40), dp(44)))
             if (theirs && showFaces()) mark.addView(avatar(m.address, 18),
                 FrameLayout.LayoutParams(dp(18), dp(18), Gravity.BOTTOM or (if (mine) Gravity.START else Gravity.END)))
             mark.setOnClickListener { reactionCard(m) }
+            // En la esquina izquierda la mía va a la derecha; en la derecha, la de la otra persona a la izquierda
+            val shift = if (both && theirs != mine) dp(24) else 0
             wrap.addView(mark, FrameLayout.LayoutParams(dp(40), dp(46), corner).apply {
                 if (mine) leftMargin = shift else rightMargin = shift
             })
-            shift += dp(34)
         }
         return wrap
     }
@@ -5150,7 +5151,7 @@ class MainActivity : Activity() {
             val mark: View = if (kind.startsWith("react")) Tapback(this, value, if (theirs) soft else blue, false,
                 if (theirs) fg else Color.WHITE) else label(value, 30f).apply { gravity = Gravity.CENTER }
             column.addView(mark, LinearLayout.LayoutParams(dp(44), dp(48)))
-            val face: View = if (theirs) avatar(m.address, 44) else label("Yo", 15f, Color.WHITE).apply {
+            val face: View = if (theirs) avatar(m.address, 44) else label("Tú", 15f, Color.WHITE).apply {
                 gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD
                 background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(blue) }
             }
@@ -5586,14 +5587,16 @@ class Wheel(context: Context, private val items: List<String>, private val loop:
 
 // Reacción: círculo con dos puntitos apuntando a la burbuja
 class Tapback(context: Context, private val value: String, private val color: Int, private val right: Boolean,
-    private val ink: Int = Color.WHITE) : View(context) {
+    private val ink: Int = Color.WHITE, private val ring: Int = Color.TRANSPARENT) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD }
     override fun onDraw(c: Canvas) {
         val u = width / 40f
         c.scale(u, u)
         if (right) c.scale(-1f, 1f, 20f, 0f)
+        paint.color = ring
+        c.drawCircle(20f, 18f, 18f, paint)
         paint.color = color
-        c.drawCircle(20f, 18f, 17f, paint)
+        c.drawCircle(20f, 18f, if (ring == Color.TRANSPARENT) 17f else 16f, paint)
         c.drawCircle(10f, 32f, 5f, paint)
         c.drawCircle(5f, 40f, 2.5f, paint)
         if (right) c.scale(-1f, 1f, 20f, 0f)
