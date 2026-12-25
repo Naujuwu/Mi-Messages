@@ -185,6 +185,8 @@ object Efectos {
             if (from < to) put(styled, from, to, kind)
         }
         view.text = SpannedString(styled)
+        // Sombra invisible: amplía el área de recorte del texto para cursivas y animaciones
+        view.setShadowLayer(18 * view.resources.displayMetrics.density, 0f, 0f, Color.TRANSPARENT)
         if (!moving(view)) return
         view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) { animate(view) }

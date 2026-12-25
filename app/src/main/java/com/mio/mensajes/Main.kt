@@ -148,27 +148,18 @@ class Bubble(private val color: Int, private val mine: Boolean, val tail: Boolea
             c.restore(); return
         }
         if (rim) {
-            val path = Path().apply { addRoundRect(d / 2, d / 2, w - t, h - d / 2, r, r, Path.Direction.CW) }
-            if (tail) path.op(Path().apply {
-                moveTo(w - t, h - 16 * d)
-                quadTo(w - t, h - 4 * d, w - d, h - d / 2)
-                quadTo(w - 10 * d, h, w - 18 * d, h - 5 * d)
-                close()
-            }, Path.Op.UNION)
+            c.restore()
+            val path = bubblePath(w, h, d, tail, d / 2)
+            if (!mine) path.transform(Matrix().apply { setScale(-1f, 1f, w / 2, h / 2) })
+            (callback as? View)?.let { Frost.draw(c, it, path) }
             paint.style = Paint.Style.FILL; paint.shader = null; paint.color = color; c.drawPath(path, paint)
             paint.style = Paint.Style.STROKE; paint.strokeWidth = d; paint.color = Color.WHITE
             paint.shader = LinearGradient(0f, 0f, w, h, intArrayOf(Color.argb(110, 255, 255, 255),
                 Color.argb(30, 255, 255, 255), Color.argb(90, 255, 255, 255)), null, Shader.TileMode.CLAMP)
             c.drawPath(path, paint)
-            c.restore(); return
+            return
         }
-        c.drawRoundRect(0f, 0f, w - t, h, r, r, paint)
-        if (tail) c.drawPath(Path().apply {
-            moveTo(w - t, h - 16 * d)
-            quadTo(w - t, h - 4 * d, w, h)
-            quadTo(w - 10 * d, h + d, w - 18 * d, h - 5 * d)
-            close()
-        }, paint)
+        c.drawPath(bubblePath(w, h, d, tail), paint)
         c.restore()
     }
     override fun setAlpha(a: Int) {}
@@ -185,14 +176,8 @@ class PhotoView(context: Context, private val mine: Boolean, private val tail: B
     override fun onDraw(c: Canvas) {
         val moving = drawable as? android.graphics.drawable.AnimatedImageDrawable
         if (sticker && moving == null) { super.onDraw(c); return }
-        val w = width.toFloat(); val h = height.toFloat(); val t = 6 * d; val r = 19 * d
-        val path = Path().apply { addRoundRect(0f, 0f, w - t, h, r, r, Path.Direction.CW) }
-        if (tail) path.op(Path().apply {
-            moveTo(w - t, h - 16 * d)
-            quadTo(w - t, h - 4 * d, w, h)
-            quadTo(w - 10 * d, h + d, w - 18 * d, h - 5 * d)
-            close()
-        }, Path.Op.UNION)
+        val w = width.toFloat(); val h = height.toFloat()
+        val path = bubblePath(w, h, d, tail)
         if (!mine) path.transform(Matrix().apply { setScale(-1f, 1f, w / 2, h / 2) })
         if (moving != null) {
             val iw = maxOf(1, moving.intrinsicWidth); val ih = maxOf(1, moving.intrinsicHeight)
@@ -1515,6 +1500,11 @@ class MainActivity : Activity() {
         scroll!!.clipToPadding = false
         val colored = Fondos.has(this, key(to))
         val shot = if (focus != null) focusShot else null
+        val metrics = resources.displayMetrics
+        Frost.set(Fondos.drawable(this, key(to), dark),
+            window.decorView.width.takeIf { it > 0 } ?: metrics.widthPixels,
+            window.decorView.height.takeIf { it > 0 } ?: metrics.heightPixels)
+        screen.viewTreeObserver.addOnPreDrawListener { Frost.follow(); true }
         fun glass(fade: Int = 0) = Glass(this, content, dark, fade).also {
             if (colored) it.backdrop = Fondos.drawable(this, key(to), dark)
             if (shot != null) it.backdrop = android.graphics.drawable.BitmapDrawable(resources, shot)
@@ -5436,6 +5426,7 @@ class MainActivity : Activity() {
                     maxWidth = resources.displayMetrics.widthPixels * 2 / 3
                     setPadding(dp(13), dp(6), dp(13), dp(6))
                     background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setStroke(dp(1), if (theirs) dim else blue) }
+                    if (wallOn() && theirs) background = skin(false, false)
                     if (original != null) setOnClickListener { showThread(talkOf(original)) }
                 }
                 val quote: View = if (!theirs || !showFaces()) ghost else withFace(ghost, original?.address ?: m.address).apply { getChildAt(0).alpha = 0.6f }

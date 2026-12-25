@@ -1,0 +1,109 @@
+package com.mio.mensajes
+
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.drawable.Drawable
+import android.view.View
+
+// Contorno de la burbuja en un solo trazo, con la cola a la derecha, sin picos en la unión
+fun bubblePath(w: Float, h: Float, d: Float, tail: Boolean, inset: Float = 0f): Path {
+    val right = w - 6 * d
+    val bottom = h - inset
+    val r = minOf(19 * d, (bottom - inset) / 2)
+    if (!tail) return Path().apply { addRoundRect(inset, inset, right, bottom, r, r, Path.Direction.CW) }
+    val corner = RectF(right - 2 * r, bottom - 2 * r, right, bottom)
+    return Path().apply {
+        moveTo(inset + r, inset)
+        arcTo(RectF(right - 2 * r, inset, right, inset + 2 * r), 270f, 90f)
+        lineTo(right, bottom - r)
+        cubicTo(right, bottom - r * 0.4f, right + d, bottom - 3 * d, w - inset, bottom)
+        // La cola vuelve a entrar en la esquina redonda a 60 grados
+        quadTo(w - 9 * d, bottom + d / 2, right - r / 2, bottom - r * 0.134f)
+        arcTo(corner, 60f, 30f)
+        arcTo(RectF(inset, bottom - 2 * r, inset + 2 * r, bottom), 90f, 90f)
+        arcTo(RectF(inset, inset, inset + 2 * r, inset + 2 * r), 180f, 90f)
+        close()
+    }
+}
+
+// Desenfoque para las burbujas transparentes: detrás solo está el fondo, así que se copia ya desenfocado
+object Frost {
+    private var picture: Bitmap? = null
+    private var width = 1
+    private var height = 1
+    private val seen = java.util.WeakHashMap<View, Long>()
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+
+    fun set(wall: Drawable?, w: Int, h: Int) {
+        picture = null
+        seen.clear()
+        if (wall == null || w < 24 || h < 24) return
+        width = w
+        height = h
+        val small = Bitmap.createBitmap(w / 12, h / 12, Bitmap.Config.ARGB_8888)
+        wall.setBounds(0, 0, w, h)
+        Canvas(small).apply { scale(small.width / w.toFloat(), small.height / h.toFloat()); wall.draw(this) }
+        repeat(3) { blur(small) }
+        picture = small
+    }
+
+    // Pinta el trozo de fondo que queda justo detrás de la vista, recortado con la forma dada
+    fun draw(c: Canvas, view: View, shape: Path) {
+        val image = picture ?: return
+        val at = IntArray(2)
+        view.getLocationInWindow(at)
+        seen[view] = place(at)
+        paint.shader = BitmapShader(image, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+            setLocalMatrix(Matrix().apply {
+                setScale(width / image.width.toFloat(), height / image.height.toFloat())
+                postTranslate(-at[0].toFloat(), -at[1].toFloat())
+            })
+        }
+        c.drawPath(shape, paint)
+    }
+
+    // Antes de cada cuadro: vuelve a dibujar las burbujas que se hayan movido
+    fun follow() {
+        val at = IntArray(2)
+        for ((view, old) in seen.entries.toList()) {
+            if (!view.isAttachedToWindow) continue
+            view.getLocationInWindow(at)
+            val now = place(at)
+            // Se anota ya: una vista fuera de pantalla no se vuelve a dibujar y se invalidaría sin parar
+            if (now != old) { seen[view] = now; view.invalidate() }
+        }
+    }
+
+    private fun place(at: IntArray) = at[0].toLong() shl 32 or (at[1].toLong() and 0xFFFFFFFFL)
+
+    private fun blur(image: Bitmap) {
+        val w = image.width
+        val h = image.height
+        val from = IntArray(w * h)
+        val to = IntArray(w * h)
+        image.getPixels(from, 0, w, 0, 0, w, h)
+        fun pass(source: IntArray, target: IntArray, dx: Int, dy: Int) {
+            for (y in 0 until h) for (x in 0 until w) {
+                var r = 0
+                var g = 0
+                var b = 0
+                for (k in -2..2) {
+                    val p = source[(y + k * dy).coerceIn(0, h - 1) * w + (x + k * dx).coerceIn(0, w - 1)]
+                    r += p shr 16 and 255
+                    g += p shr 8 and 255
+                    b += p and 255
+                }
+                target[y * w + x] = (255 shl 24) or (r / 5 shl 16) or (g / 5 shl 8) or (b / 5)
+            }
+        }
+        pass(from, to, 1, 0)
+        pass(to, from, 0, 1)
+        image.setPixels(from, 0, w, 0, 0, w, h)
+    }
+}

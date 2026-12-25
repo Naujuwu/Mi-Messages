@@ -42,17 +42,20 @@ class ThreadBox(context: Context, color: Int) : LinearLayout(context) {
 }
 
 // Deslizar un mensaje hacia la derecha para responderlo, como en iMessage
-class SwipeReply(context: Context, color: Int, private val reply: () -> Unit) : android.widget.FrameLayout(context) {
+class SwipeReply(context: Context, private val color: Int, private val reply: () -> Unit) : android.widget.FrameLayout(context) {
     private val d = resources.displayMetrics.density
     private val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        this.color = color; textSize = 22 * d; textAlign = Paint.Align.CENTER
-    }
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var x0 = 0f
     private var y0 = 0f
     private var pull = 0f
 
     init { clipChildren = false; setWillNotDraw(false) }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        (parent as? android.view.ViewGroup)?.clipChildren = false
+    }
 
     override fun onInterceptTouchEvent(e: android.view.MotionEvent): Boolean {
         if (e.actionMasked == android.view.MotionEvent.ACTION_DOWN) { x0 = e.rawX; y0 = e.rawY }
@@ -87,8 +90,13 @@ class SwipeReply(context: Context, color: Int, private val reply: () -> Unit) : 
 
     override fun onDraw(c: Canvas) {
         if (pull <= 0) return
-        paint.alpha = (255 * minOf(1f, pull / (48 * d))).toInt()
-        c.drawText("↩", pull / 2, height / 2f + 8 * d, paint)
+        val shown = minOf(1f, pull / (48 * d))
+        val x = pull / 2
+        val y = height / 2f
+        paint.color = Color.argb((70 * shown).toInt(), 142, 142, 147)
+        c.drawCircle(x, y, 17 * d * shown, paint)
+        val tint = Color.argb((255 * shown).toInt(), Color.red(color), Color.green(color), Color.blue(color))
+        Glifos.draw(context, c, "reply_fill", x, y, 19 * d * shown, tint)
     }
 }
 
