@@ -84,14 +84,24 @@ object Encuesta {
             }
             row.addView(words(c, option, 17f, if (chosen) Color.WHITE else orange, true),
                 LinearLayout.LayoutParams(0, -2, 1f))
-            listOf(false to chosen, true to (option in their)).forEach { (theirs, voted) ->
-                if (voted) row.addView(face(theirs), LinearLayout.LayoutParams(px(c, 32), px(c, 32)).apply {
-                    leftMargin = px(c, 4)
+            // Como en iOS: fotos encimadas; primero la otra persona y la mía (o el círculo) al final
+            val back = if (chosen) orange else gray(dark)
+            var placed = 0
+            fun stack(view: View, ring: Int) {
+                val holder = FrameLayout(c).apply {
+                    background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(back) }
+                    setPadding(px(c, ring), px(c, ring), px(c, ring), px(c, ring))
+                }
+                holder.addView(view, FrameLayout.LayoutParams(-1, -1))
+                row.addView(holder, LinearLayout.LayoutParams(px(c, 32), px(c, 32)).apply {
+                    leftMargin = px(c, if (placed++ == 0) 6 else -10)
                 })
             }
-            if (!chosen && option !in their) row.addView(View(c).apply {
+            if (option in their) stack(face(true), 2)
+            if (chosen) stack(face(false), 2)
+            else stack(View(c).apply {
                 background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setStroke(px(c, 2), orange) }
-            }, LinearLayout.LayoutParams(px(c, 30), px(c, 30)))
+            }, 1)
             box.addView(row, LinearLayout.LayoutParams(wide, -2).apply { bottomMargin = px(c, 6) })
         }
         val links = LinearLayout(c)
@@ -124,13 +134,24 @@ object Encuesta {
         val panel = if (dark) Color.rgb(28, 28, 30) else Color.WHITE
         val dialog = Dialog(c, if (dark) android.R.style.Theme_DeviceDefault_NoActionBar
             else android.R.style.Theme_DeviceDefault_Light_NoActionBar)
+        val page = if (dark) Color.BLACK else Color.rgb(242, 242, 247)
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(page))
+            statusBarColor = page; navigationBarColor = page
+            @Suppress("DEPRECATION")
+            if (!dark) decorView.systemUiVisibility =
+                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        }
         val col = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(px(c, 18), px(c, 50), px(c, 18), px(c, 30))
         }
         val top = FrameLayout(c)
-        top.addView(words(c, "‹", 34f, ink).apply { setOnClickListener { dialog.dismiss() } },
-            FrameLayout.LayoutParams(px(c, 44), -2, Gravity.START or Gravity.CENTER_VERTICAL))
+        top.addView(Icon(c, "back", ink).apply {
+            contentDescription = "Atrás"
+            background = shape(c, panel, 22)
+            setOnClickListener { dialog.dismiss() }
+        }, FrameLayout.LayoutParams(px(c, 44), px(c, 44), Gravity.START or Gravity.CENTER_VERTICAL))
         top.addView(words(c, "Detalles de la encuesta", 17f, ink, true),
             FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
         col.addView(top, LinearLayout.LayoutParams(-1, px(c, 56)))
@@ -163,7 +184,7 @@ object Encuesta {
             if (my.isEmpty()) card.addView(person(false))
         }
         dialog.setContentView(ScrollView(c).apply {
-            setBackgroundColor(if (dark) Color.BLACK else Color.rgb(242, 242, 247))
+            setBackgroundColor(page)
             isFillViewport = true
             addView(col)
         })

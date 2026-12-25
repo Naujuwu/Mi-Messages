@@ -1566,6 +1566,7 @@ class MainActivity : Activity() {
                 else {
                     send(this, to, Encuesta.encode(input.text.toString().trim(), options))
                     pollChat = null; pollOptions.clear()
+                    pollClosed?.invoke()
                     clearPreview(); input.setText(""); draft = ""; fill()
                 }
             } else if (ready != null && clipType == "geo") {
@@ -1782,7 +1783,7 @@ class MainActivity : Activity() {
                 showPoll(); showSketch()
             }
         }
-        pollClosed = { animateDock = true; showPoll(); showSketch() }
+        pollClosed = { input.requestFocus(); animateDock = true; showPoll(); showSketch() }
         showPoll()
         showSketch()
         pill.addView(stack, FrameLayout.LayoutParams(-1, -2))
