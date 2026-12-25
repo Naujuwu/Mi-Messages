@@ -993,6 +993,15 @@ class MainActivity : Activity() {
     }
     override fun onActivityResult(r: Int, c: Int, d: Intent?) {
         if (r in 50..52) { if (c == RESULT_OK) received(r, d); return }
+        if (r == 60) {
+            val to = prefs(this).getString("wallFor", null) ?: return
+            val uri = d?.data
+            if (c != RESULT_OK || uri == null) return
+            if (!Fondos.savePhoto(this, key(to), uri))
+                Toast.makeText(this, "No se pudo usar la foto", Toast.LENGTH_SHORT).show()
+            else { show(); profile(to, 1, 0) }
+            return
+        }
         if (r != 3) { ask(); return }
         val said = d?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull() ?: return
         field?.let { it.append(if (it.text.isEmpty()) said else " $said") }
@@ -1504,11 +1513,10 @@ class MainActivity : Activity() {
         val screen = FrameLayout(this).apply { setBackgroundColor(bg) }
         screen.addView(scroll, FrameLayout.LayoutParams(-1, -1))
         scroll!!.clipToPadding = false
-        val wall = prefs(this).getInt("wall_" + key(to), 0)
-        val colored = wall in 1 until walls.size
+        val colored = Fondos.has(this, key(to))
         val shot = if (focus != null) focusShot else null
         fun glass(fade: Int = 0) = Glass(this, content, dark, fade).also {
-            if (colored) it.backdrop = wallpaper(walls[wall])
+            if (colored) it.backdrop = Fondos.drawable(this, key(to), dark)
             if (shot != null) it.backdrop = android.graphics.drawable.BitmapDrawable(resources, shot)
             glasses.add(it); springy(it)
         }
@@ -1814,7 +1822,7 @@ class MainActivity : Activity() {
 
         // Ruedas de fecha y hora
         val panel = Glass(this, content, dark, 0, 32).also {
-            if (colored) it.backdrop = wallpaper(walls[wall])
+            if (colored) it.backdrop = Fondos.drawable(this, key(to), dark)
             glasses.add(it); it.visibility = View.GONE
         }
         panel.addView(View(this).apply {
@@ -2115,7 +2123,7 @@ class MainActivity : Activity() {
             pad()
         }
         if (colored) {
-            screen.background = wallpaper(walls[wall]); content.setBackgroundColor(Color.TRANSPARENT)
+            screen.background = Fondos.drawable(this, key(to), dark); content.setBackgroundColor(Color.TRANSPARENT)
         }
         if (focus != null) {
             scroll!!.isFillViewport = true
@@ -2491,19 +2499,7 @@ class MainActivity : Activity() {
         return prefs(this).getString("group_" + to, null) ?: people.joinToString(", ") { who(it).name }
     }
 
-    private val walls = listOf(0, 0x0A84FF, 0x5E5CE6, 0xBF5AF2, 0xFF375F, 0xFF9F0A, 0x30D158, 0x64D2FF)
-
-    private fun wallpaper(color: Int) = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-        intArrayOf(bg, tinted(color)))
-
-    // Mezcla el color elegido con el fondo para que el texto se siga leyendo
-    private fun tinted(color: Int): Int {
-        fun part(a: Int, b: Int) = mix(a.toFloat(), b.toFloat(), 0.38f).toInt()
-        return Color.rgb(part(Color.red(bg), Color.red(color)), part(Color.green(bg), Color.green(color)),
-            part(Color.blue(bg), Color.blue(color)))
-    }
-
-    private fun profile(to: String, tab: Int = 0) {
+    private fun profile(to: String, tab: Int = 0, at: Int = -1, palette: Boolean = false) {
         closeProfile()
         val root = findViewById<FrameLayout>(android.R.id.content)
         getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(root.windowToken, 0)
@@ -2584,24 +2580,23 @@ class MainActivity : Activity() {
         box.addView(actions)
 
         val tabs = LinearLayout(this).apply { gravity = Gravity.CENTER }
-        listOf("Datos", "Fondos", "Fotos").forEachIndexed { i, text ->
+        listOf("Datos", "Fondos", "Fotos", "Enlaces").forEachIndexed { i, text ->
             tabs.addView(bold(text, 15f).apply {
                 gravity = Gravity.CENTER; setPadding(dp(14), 0, dp(14), 0)
                 if (i == tab) background = round(if (dark) Color.rgb(72, 72, 76) else Color.WHITE) else setTextColor(dim)
-                setOnClickListener { if (i != tab) profile(to, i) }
+                setOnClickListener { if (i != tab) profile(to, i, (box.parent as View).scrollY) }
             }, LinearLayout.LayoutParams(-2, dp(34)).apply { leftMargin = dp(4); rightMargin = dp(4) })
         }
-        box.addView(tabs, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(18); bottomMargin = dp(10) })
-        box.addView(View(this).apply { setBackgroundColor(line) }, LinearLayout.LayoutParams(-1, 1))
+        box.addView(tabs, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(18); bottomMargin = dp(4) })
 
         val thread = android.provider.Telephony.Threads.getOrCreateThreadId(this, to).toString()
         val all = load("thread_id=?", arrayOf(thread))
         val width = resources.displayMetrics.widthPixels - dp(32)
-        fun shared(limit: Int) {
-            val media = all.filter { it.image != null && !it.image.endsWith("#audio") }.take(limit)
-            val links = all.mapNotNull { m -> Links.first(m.body)?.let { it to m } }.distinctBy { it.first }.take(limit)
-            fun title(text: String) = box.addView(bold(text, 18f).apply { setPadding(dp(4), dp(18), 0, dp(8)) })
-            title("Fotos y Enlaces")
+        fun shared(limit: Int, photos: Boolean) {
+            val media = if (!photos) emptyList() else
+                all.filter { it.image != null && !it.image.endsWith("#audio") }.take(limit)
+            val links = if (photos) emptyList() else
+                all.mapNotNull { m -> Links.first(m.body)?.let { it to m } }.distinctBy { it.first }.take(limit)
             if (media.isNotEmpty()) {
                 val grid = GridLayout(this).apply { columnCount = 3 }
                 val size = width / 3 - dp(4)
@@ -2628,28 +2623,94 @@ class MainActivity : Activity() {
                 }
                 box.addView(grid)
             }
-            if (media.isEmpty() && links.isEmpty()) box.addView(label("Aún no hay fotos ni enlaces", 15f, dim).apply {
+            if (media.isEmpty() && links.isEmpty()) box.addView(label(if (photos) "Aún no hay fotos" else "Aún no hay enlaces", 15f, dim).apply {
                 gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(4))
             })
         }
 
-        if (tab == 2) shared(60)
+        if (tab >= 2) shared(60, tab == 2)
         else if (tab == 1) {
-            val current = prefs(this).getInt("wall_" + key(to), 0)
-            val grid = GridLayout(this).apply { columnCount = 4; setPadding(0, dp(16), 0, 0) }
-            val size = width / 4 - dp(12)
-            walls.forEachIndexed { i, color ->
-                grid.addView(FrameLayout(this).apply {
-                    if (i == current) addView(Icon(this@MainActivity, "check", fg), FrameLayout.LayoutParams(dp(40), dp(40), Gravity.CENTER))
-                    background = (if (i == 0) GradientDrawable().apply { setColor(bg) } else wallpaper(color)).apply {
-                        cornerRadius = dp(16).toFloat(); setStroke(dp(if (i == current) 3 else 1), if (i == current) blue else line)
+            val k = key(to)
+            val current = Fondos.current(this, k)
+            fun scrolled() = (box.parent as View).scrollY
+            fun choose(value: Int) {
+                val y = scrolled()
+                Fondos.set(this, k, value)
+                show(); profile(to, 1, y, palette && value in 1..Fondos.colors.size)
+            }
+            // Círculo con su nombre; el elegido lleva aro azul y palomita
+            fun circle(name: String, fill: Drawable, icon: String?, chosen: Boolean, run: () -> Unit): View {
+                val cell = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
+                    setOnClickListener { run() }
+                }
+                val face = FrameLayout(this)
+                val disc = View(this).apply {
+                    background = fill; clipToOutline = true
+                    outlineProvider = object : ViewOutlineProvider() {
+                        override fun getOutline(v: View, o: Outline) = o.setOval(0, 0, v.width, v.height)
                     }
-                    setOnClickListener {
-                        prefs(this@MainActivity).edit().putInt("wall_" + key(to), i).apply()
-                        show(); profile(to, 1)
+                }
+                face.addView(disc, FrameLayout.LayoutParams(dp(62), dp(62), Gravity.CENTER))
+                if (icon != null) face.addView(Icon(this, icon, fg), FrameLayout.LayoutParams(dp(34), dp(34), Gravity.CENTER))
+                if (chosen) {
+                    face.addView(View(this).apply {
+                        background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setStroke(dp(3), blue) }
+                    }, FrameLayout.LayoutParams(dp(72), dp(72), Gravity.CENTER))
+                    face.addView(Icon(this, "check", Color.WHITE).apply { background = round(blue) },
+                        FrameLayout.LayoutParams(dp(22), dp(22), Gravity.BOTTOM or Gravity.END))
+                }
+                cell.addView(face, LinearLayout.LayoutParams(dp(72), dp(72)))
+                cell.addView(label(name, 13f).apply { gravity = Gravity.CENTER; setPadding(0, dp(6), 0, 0) })
+                return cell
+            }
+            fun row(vararg cells: View) = box.addView(LinearLayout(this).apply {
+                gravity = Gravity.CENTER
+                cells.forEach { addView(it, LinearLayout.LayoutParams(dp(88), -2)) }
+            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
+            fun plain() = GradientDrawable().apply { setColor(card) }
+            val photo = if (current == Fondos.PHOTO) Fondos.drawable(this, k, dark) else null
+            val tinted = current in 1..Fondos.colors.size
+            fun pick() {
+                prefs(this).edit().putString("wallFor", to).apply()
+                pickImage(60)
+            }
+            row(circle("Ninguno", GradientDrawable().apply { setColor(bg); setStroke(dp(1), line) }, null,
+                    !Fondos.has(this, k)) { choose(Fondos.NONE) },
+                circle("Foto", photo ?: plain(), if (photo == null) "plus" else null, photo != null) { pick() },
+                circle("Color", if (tinted) Fondos.art(current, dark) else GradientDrawable(
+                    GradientDrawable.Orientation.TL_BR, intArrayOf(Color.rgb(255, 159, 10), Color.rgb(255, 55, 95),
+                        Color.rgb(191, 90, 242))), null, tinted) { profile(to, 1, scrolled(), !palette) })
+            if (palette) {
+                val swatches = LinearLayout(this).apply { gravity = Gravity.CENTER }
+                Fondos.colors.forEachIndexed { i, color ->
+                    swatches.addView(View(this).apply {
+                        background = GradientDrawable().apply {
+                            shape = GradientDrawable.OVAL; setColor(color or (0xFF shl 24))
+                            if (current == i + 1) setStroke(dp(3), fg)
+                        }
+                        setOnClickListener { choose(i + 1) }
+                    }, LinearLayout.LayoutParams(dp(34), dp(34)).apply { leftMargin = dp(5); rightMargin = dp(5) })
+                }
+                box.addView(swatches, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
+            }
+            val scenes = listOf("Cielo" to Fondos.SKY, "Agua" to Fondos.WATER, "Aurora" to Fondos.AURORA)
+            row(*scenes.map { (name, value) ->
+                circle(name, Fondos.art(value, dark), null, current == value) { choose(value) }
+            }.toTypedArray())
+
+            box.addView(bold("Sugerencias", 20f).apply { setPadding(dp(4), dp(24), 0, dp(6)) })
+            val grid = GridLayout(this).apply { columnCount = 2 }
+            val size = width / 2 - dp(10)
+            (scenes.map { it.second } + listOf(2, 4)).forEach { value ->
+                grid.addView(View(this).apply {
+                    background = Fondos.art(value, dark); clipToOutline = true
+                    outlineProvider = object : ViewOutlineProvider() {
+                        override fun getOutline(v: View, o: Outline) = o.setRoundRect(0, 0, v.width, v.height, dp(22).toFloat())
                     }
+                    setOnClickListener { choose(value) }
                 }, GridLayout.LayoutParams().apply {
-                    this.width = size; height = size * 3 / 2; setMargins(dp(6), dp(6), dp(6), dp(6))
+                    this.width = size; height = size * 3 / 2; setMargins(dp(5), dp(5), dp(5), dp(5))
                 })
             }
             box.addView(grid)
@@ -2679,7 +2740,13 @@ class MainActivity : Activity() {
             } else {
                 card().apply {
                     setPadding(dp(18), dp(10), dp(18), dp(10))
-                    addView(label("teléfono", 14f, dim)); addView(label(to, 17f))
+                    addView(label("teléfono", 14f, dim)); addView(label(to, 17f, blue))
+                    setOnClickListener { open(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", to, null))) }
+                    setOnLongClickListener {
+                        getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("teléfono", to))
+                        Toast.makeText(this@MainActivity, "Número copiado", Toast.LENGTH_SHORT).show()
+                        true
+                    }
                 }
                 if (contactId == null) {
                     val contacts = card()
@@ -2692,6 +2759,11 @@ class MainActivity : Activity() {
                     }
                 }
             }
+
+            val location = card()
+            item(location, "Enviar mi ubicación", blue) { closeProfile(); shareLocation() }
+            divider(location)
+            item(location, "Solicitar ubicación", blue) { closeProfile(); send(this, to, Lugar.ASK); fill() }
 
             val switches = card()
             fun switch(text: String, name: String, start: Boolean) {
@@ -2762,7 +2834,7 @@ class MainActivity : Activity() {
         }
         root.addView(holder)
         insets(holder) { t, b -> fit(t, b) }
-        slideUp(holder)
+        if (at < 0) slideUp(holder) else view.post { view.scrollTo(0, at) }
         sheet = holder
     }
 
@@ -3364,8 +3436,7 @@ class MainActivity : Activity() {
         val small = Bitmap.createBitmap(w / 24, h / 24, Bitmap.Config.ARGB_8888)
         Canvas(small).apply {
             drawColor(bg)
-            val wall = prefs(this@MainActivity).getInt("wall_" + key(chat!!), 0)
-            if (wall in 1 until walls.size) wallpaper(walls[wall]).apply { setBounds(0, 0, width, height) }.draw(this)
+            Fondos.drawable(this@MainActivity, key(chat!!), dark)?.apply { setBounds(0, 0, width, height) }?.draw(this)
             scale(1f / 24, 1f / 24)
             translate(0f, -view.scrollY.toFloat())
             try { list!!.draw(this) } catch (e: Exception) {}
@@ -5171,7 +5242,7 @@ class MainActivity : Activity() {
     }
 
     // ¿El chat abierto tiene un fondo distinto al predeterminado?
-    private fun wallOn() = chat?.let { prefs(this).getInt("wall_" + key(it), 0) in 1 until walls.size } == true
+    private fun wallOn() = chat?.let { Fondos.has(this, key(it)) } == true
 
     private fun skin(mine: Boolean, tail: Boolean): Bubble {
         val density = resources.displayMetrics.density
