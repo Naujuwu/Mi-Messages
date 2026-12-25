@@ -45,11 +45,13 @@ object Red {
     // También se llama al abrir la app, por si aún no era la app de SMS predeterminada
     fun listen(c: Context) {
         val phone = me ?: return
-        if (Telephony.Sms.getDefaultSmsPackage(c) != c.packageName) return
+        if (Telephony.Sms.getDefaultSmsPackage(c) != c.packageName)
+            return say(c, "Internet: Mensajes no es la app de SMS predeterminada")
         if (inbox != null) return
         inbox = db().collection("inbox").document(phone).collection("messages").orderBy("time")
             .addSnapshotListener { snapshot, error ->
-                if (error != null) { inbox = null; return@addSnapshotListener }
+                if (error != null) { inbox = null; say(c, "Internet, error al recibir: ${error.code}"); return@addSnapshotListener }
+                say(c, "Internet activo en $phone, pendientes: ${snapshot?.size() ?: 0}")
                 snapshot?.documentChanges?.forEach { change ->
                     if (change.type != DocumentChange.Type.ADDED) return@forEach
                     val doc = change.document
@@ -57,16 +59,24 @@ object Red {
                     val text = doc.getString("text") ?: return@forEach
                     val blocked = try { BlockedNumberContract.isBlocked(c.applicationContext, from) } catch (e: Exception) { false }
                     if (!blocked) {
-                        c.contentResolver.insert(Telephony.Sms.Inbox.CONTENT_URI, ContentValues().apply {
-                            put(Telephony.Sms.ADDRESS, from); put(Telephony.Sms.BODY, text)
-                            put(Telephony.Sms.DATE, System.currentTimeMillis())
-                        }) ?: return@forEach
+                        val saved = try {
+                            c.contentResolver.insert(Telephony.Sms.Inbox.CONTENT_URI, ContentValues().apply {
+                                put(Telephony.Sms.ADDRESS, from); put(Telephony.Sms.BODY, text)
+                                put(Telephony.Sms.DATE, System.currentTimeMillis())
+                            })
+                        } catch (e: Exception) { null }
+                        if (saved == null) { say(c, "Internet: no se pudo guardar el mensaje"); return@forEach }
                         notify(c, from, text)
                     }
                     // Ya está en el teléfono: se borra del servidor
                     doc.reference.delete()
                 }
             }
+    }
+
+    // Aviso temporal para saber dónde falla la recepción
+    private fun say(c: Context, text: String) {
+        if (visible) Toast.makeText(c.applicationContext, text, Toast.LENGTH_LONG).show()
     }
 
     // Borra el número del directorio antes de cerrar sesión, para que no le sigan escribiendo por internet
