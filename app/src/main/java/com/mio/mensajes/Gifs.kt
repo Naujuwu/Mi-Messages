@@ -55,7 +55,15 @@ object Gifs {
         fun box(color: Int, radius: Int) = GradientDrawable().apply { setColor(color); cornerRadius = px(radius).toFloat() }
         val dialog = android.app.Dialog(c, android.R.style.Theme_Translucent_NoTitleBar)
         val screen = FrameLayout(c).apply { setBackgroundColor(Color.argb(150, 0, 0, 0)) }
-        val body = FrameLayout(c).apply { background = box(Color.rgb(28, 28, 30), 28); clipToOutline = true }
+        // Solo se redondean las esquinas de arriba: abajo se une con la barra de navegación
+        val body = FrameLayout(c).apply {
+            val r = px(28).toFloat()
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(28, 28, 30))
+                cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+            }
+            clipToOutline = true
+        }
         screen.addView(body, FrameLayout.LayoutParams(-1, -1).apply { topMargin = px(40) })
 
         val list = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setPadding(px(20), px(10), px(20), px(90)) }
@@ -138,6 +146,11 @@ object Gifs {
         dialog.window?.apply {
             setLayout(-1, -1)
             setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+            // La barra de navegación toma el color de la hoja en vez del negro del tema
+            clearFlags(android.view.WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION)
+            addFlags(android.view.WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+            navigationBarColor = Color.rgb(28, 28, 30)
+            statusBarColor = Color.argb(150, 0, 0, 0)
         }
         dialog.show()
     }
