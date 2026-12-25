@@ -3788,7 +3788,8 @@ class MainActivity : Activity() {
             choose(1, "junk", "No deseados"), choose(2, "trash", "Eliminados"), null,
             Item(null, "Filtrar por", dim),
             Item("unread", "No leídos", null, onlyUnread, true) { onlyUnread = !onlyUnread; show() }, null,
-            Item(null, "Administrar filtros", null, section = true) { manageFilters() }))
+            Item(null, "Administrar filtros", null, section = true) { manageFilters() }, null,
+            Item(null, "Registrar mi número", null, section = true) { Registro.open(this, dark) }))
     }
 
     private fun manageFilters() {
