@@ -13,4 +13,5 @@ android {
 
 dependencies {
     implementation("com.google.firebase:firebase-auth:22.3.1")
+    implementation("com.google.firebase:firebase-firestore:24.10.3")
 }
