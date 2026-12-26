@@ -1430,6 +1430,18 @@ class MainActivity : Activity() {
         fill()
     }
 
+    // Ajusta antes de pintar y descarta ese cuadro: así nunca se ve el chat a medio acomodar
+    private fun beforeDraw(v: View, run: () -> Unit) {
+        v.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                v.viewTreeObserver.removeOnPreDrawListener(this)
+                if (!v.isAttachedToWindow) return true
+                run()
+                return false
+            }
+        })
+    }
+
     private fun insets(v: View, apply: (Int, Int) -> Unit) {
         v.setOnApplyWindowInsetsListener { _, i ->
             if (Build.VERSION.SDK_INT >= 30 && !frozen) {
@@ -2083,7 +2095,7 @@ class MainActivity : Activity() {
                     dock.animate().translationY(0f).setDuration(280).setInterpolator(soft3).setUpdateListener { redraw() }.start()
                 }
             }
-            if (b - t != oldB - oldT) dock.post {
+            if (b - t != oldB - oldT) beforeDraw(dock) {
                 val keep = gapNow()
                 pad()
                 bottomFade.layoutParams = bottomFade.layoutParams.apply { height = dock.height }
@@ -5023,7 +5035,15 @@ class MainActivity : Activity() {
             val text = label(body, 17f).apply { setTextIsSelectable(true); setPadding(dp(24), dp(12), dp(24), 0) }
             iosAlert(this, dark, "Seleccionar texto", ScrollView(this).apply { addView(text) }, listOf(Choice("Listo", blue)))
         }
-        item("more", "Más…") { picked = hashSetOf(m.date); show() }
+        item("more", "Más…") {
+            // El menú se desvanece sobre la pantalla de selección en vez de cortarse
+            val top = findViewById<FrameLayout>(android.R.id.content)
+            val leaving = shade
+            picked = hashSetOf(m.date); show()
+            (leaving.parent as? ViewGroup)?.removeView(leaving)
+            top.addView(leaving)
+            leaving.animate().setStartDelay(0).alpha(0f).setDuration(220).withEndAction { top.removeView(leaving) }.start()
+        }
 
         val thought = Thought(this, mine, dark).apply { emoji = current() }
         val cross = Icon(this, "x", fg).apply { background = round(panelColor); visibility = View.GONE }
