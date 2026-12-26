@@ -24,6 +24,7 @@ object Fondos {
     const val WATER = 101
     const val AURORA = 102
     const val PHOTO = -1
+    const val CUSTOM = 0x1000000 // color propio: CUSTOM + RGB
 
     // Los colores conservan los números 1..7 de los fondos ya guardados
     val colors = listOf(0x0A84FF, 0x5E5CE6, 0xBF5AF2, 0xFF375F, 0xFF9F0A, 0x30D158, 0x64D2FF)
@@ -37,7 +38,7 @@ object Fondos {
     fun has(c: Context, key: String) = when (val value = current(c, key)) {
         PHOTO -> photoFile(c, key).exists()
         SKY, WATER, AURORA -> true
-        else -> value in 1..colors.size
+        else -> value in 1..colors.size || value >= CUSTOM
     }
 
     // Cada llamada entrega un dibujo nuevo, porque cada vista le pone su propio tamaño
@@ -106,7 +107,7 @@ object Fondos {
                 glow(0.85f, 0.42f, 0.45f, Color.argb(160, 40, 120, 255))
                 glow(0.4f, 0.68f, 0.35f, Color.argb(110, 130, 70, 230))
             }
-            else -> {
+            else -> if (value >= CUSTOM) vertical(rgb(value and 0xFFFFFF), rgb(value and 0xFFFFFF)) else {
                 val base = if (dark) Color.BLACK else Color.WHITE
                 vertical(base, mix(base, rgb(colors[(value - 1).coerceIn(0, colors.size - 1)]), 0.38f))
             }

@@ -2484,11 +2484,12 @@ class MainActivity : Activity() {
         sheet = null
         root.removeView(holder)
         show()
+        // También se desenfoca la pantalla anterior que aún se está desvaneciendo
+        if (Build.VERSION.SDK_INT >= 31) for (i in 0 until root.childCount)
+            root.getChildAt(i).setRenderEffect(RenderEffect.createBlurEffect(dp(30).toFloat(), dp(30).toFloat(), Shader.TileMode.CLAMP))
         root.addView(holder)
         sheet = holder
         dismiss = null
-        if (Build.VERSION.SDK_INT >= 31)
-            root.getChildAt(0)?.setRenderEffect(RenderEffect.createBlurEffect(dp(30).toFloat(), dp(30).toFloat(), Shader.TileMode.CLAMP))
     }
 
     private fun closeProfile() {
@@ -2683,7 +2684,7 @@ class MainActivity : Activity() {
                 val y = scrolled()
                 Fondos.set(this, k, value)
                 showBehind()
-                profile(to, 1, y, palette && value in 1..Fondos.colors.size)
+                profile(to, 1, y, palette && (value in 1..Fondos.colors.size || value >= Fondos.CUSTOM))
             }
             // Círculo con su nombre; el elegido lleva aro azul y palomita
             fun circle(name: String, fill: Drawable, icon: String?, chosen: Boolean, run: () -> Unit): View {
@@ -2715,14 +2716,14 @@ class MainActivity : Activity() {
                 gravity = Gravity.CENTER
                 cells.forEach { addView(it, LinearLayout.LayoutParams(dp(88), -2)) }
             }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
-            fun plain() = GradientDrawable().apply { setColor(card) }
+            fun plain() = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(card) }
             val photo = if (current == Fondos.PHOTO) Fondos.drawable(this, k, dark) else null
-            val tinted = current in 1..Fondos.colors.size
+            val tinted = current in 1..Fondos.colors.size || current >= Fondos.CUSTOM
             fun pick() {
                 prefs(this).edit().putString("wallFor", to).apply()
                 pickImage(60)
             }
-            row(circle("Ninguno", GradientDrawable().apply { setColor(bg); setStroke(dp(1), line) }, null,
+            row(circle("Ninguno", GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(bg); setStroke(dp(1), line) }, null,
                     !Fondos.has(this, k)) { choose(Fondos.NONE) },
                 circle("Foto", photo ?: plain(), if (photo == null) "plus" else null, photo != null) { pick() },
                 circle("Color", if (tinted) Fondos.art(current, dark) else GradientDrawable(
@@ -2737,8 +2738,21 @@ class MainActivity : Activity() {
                             if (current == i + 1) setStroke(dp(3), fg)
                         }
                         setOnClickListener { choose(i + 1) }
-                    }, LinearLayout.LayoutParams(dp(34), dp(34)).apply { leftMargin = dp(5); rightMargin = dp(5) })
+                    }, LinearLayout.LayoutParams(dp(32), dp(32)).apply { leftMargin = dp(4); rightMargin = dp(4) })
                 }
+                // Arcoíris: cualquier color
+                swatches.addView(View(this).apply {
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL; gradientType = GradientDrawable.SWEEP_GRADIENT
+                        colors = intArrayOf(Color.RED, Color.MAGENTA, Color.BLUE, Color.CYAN, Color.GREEN, Color.YELLOW, Color.RED)
+                        if (current >= Fondos.CUSTOM) setStroke(dp(3), fg)
+                    }
+                    setOnClickListener {
+                        pickColor(this@MainActivity, dark, if (current >= Fondos.CUSTOM) current else 0xFF375F) { picked ->
+                            choose(Fondos.CUSTOM or picked)
+                        }
+                    }
+                }, LinearLayout.LayoutParams(dp(32), dp(32)).apply { leftMargin = dp(4); rightMargin = dp(4) })
                 box.addView(swatches, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
             }
             val scenes = listOf("Cielo" to Fondos.SKY, "Agua" to Fondos.WATER, "Aurora" to Fondos.AURORA)
