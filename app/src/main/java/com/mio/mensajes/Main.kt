@@ -1310,7 +1310,10 @@ class MainActivity : Activity() {
         VoicePlayer.stop()
         seenThread = null; riseStart = 0L; dotsAfter = 0L; dotsFor = null
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, dp(8)); clipChildren = false }
-        scroll = ScrollView(this).apply { addView(list); isVerticalScrollBarEnabled = false }
+        scroll = TimeScroll(this, dim).apply {
+            addView(list); isVerticalScrollBarEnabled = false
+            times = { rowTimes.entries.map { it.key to it.value } }
+        }
         val to = chat
         if (focus != null && to != focusChat) { focus = null; focusShot = null; replying = null }
         if (to == null) homeScreen() else chatScreen(to)
@@ -5335,6 +5338,7 @@ class MainActivity : Activity() {
     }
 
     private val bubbles = java.util.WeakHashMap<View, Msg>()
+    private val rowTimes = java.util.WeakHashMap<View, Long>() // filas del chat y su hora
 
     private fun saveStickers(m: Msg, list: List<Placed>) {
         val key = "sticker_${m.date}"
@@ -5771,6 +5775,7 @@ class MainActivity : Activity() {
                 val face = threaded && !mine && showFaces()
                 val item = SwipeReply(this, blue) { startReply(m) }
                 item.addView(if (!face) content else withFace(content, m.address))
+                rowTimes[item] = m.date
                 target.addView(item, LinearLayout.LayoutParams(-2, -2).apply {
                     gravity = side; leftMargin = if (face) dp(4) else indent; rightMargin = dp(10); topMargin = dp(2); bottomMargin = dp(spacing)
                 })

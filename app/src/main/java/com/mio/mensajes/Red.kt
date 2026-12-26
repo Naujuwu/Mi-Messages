@@ -97,7 +97,10 @@ object Red {
             changed?.invoke()
             return true
         }
+        val self = me?.let { key(it) == key(from) } == true
         if (kind == "react" || kind == "sticker" || kind == "vote" || kind == "choice") {
+            // En mi propio chat es el eco de lo que yo mismo marqué
+            if (self) return true
             val date = find(c, from, doc.getString("quote").orEmpty(), doc.getBoolean("mine") == true, doc.getLong("ref") ?: return true)
             val value = doc.getString("value").orEmpty()
             // Lo que llega es de la otra persona: se guarda aparte para no pisar lo mío
@@ -110,7 +113,8 @@ object Red {
         if (data != null) {
             val type = doc.getString("type") ?: return true
             val caption = doc.getString("caption").orEmpty()
-            if (!keepIncoming(c, from, type, data.toBytes(), caption, time)) return false
+            // Las fotos se guardan por segundos: hace falta un segundo de diferencia
+            if (!keepIncoming(c, from, type, data.toBytes(), caption, if (self) time + 1000 else time)) return false
             arrived(c, from, time)
             notify(c, from, caption.ifEmpty { if (type.startsWith("audio/")) AUDIO_TEXT else PHOTO_TEXT })
             return true
@@ -118,7 +122,7 @@ object Red {
         val text = doc.getString("text") ?: return false
         // Misma fecha que en el teléfono que envía, para que las reacciones encuentren el mensaje
         c.contentResolver.insert(Telephony.Sms.Inbox.CONTENT_URI, ContentValues().apply {
-            put(Telephony.Sms.ADDRESS, from); put(Telephony.Sms.BODY, text); put(Telephony.Sms.DATE, time)
+            put(Telephony.Sms.ADDRESS, from); put(Telephony.Sms.BODY, text); put(Telephony.Sms.DATE, if (self) time + 1 else time)
         }) ?: return false
         arrived(c, from, time)
         notify(c, from, text)
