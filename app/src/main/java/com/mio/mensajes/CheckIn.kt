@@ -1,0 +1,341 @@
+package com.mio.mensajes
+
+import android.app.Activity
+import android.app.AlarmManager
+import android.app.Dialog
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
+import android.location.Location
+import android.location.LocationManager
+import android.net.Uri
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import java.util.Date
+
+// Check In: si no confirmas 15 minutos después de la hora, se envía un aviso al contacto
+object CheckIn {
+    private const val GRACE = 15 * 60 * 1000L
+    private val yellow = Color.rgb(255, 214, 10)
+
+    class Plan(val at: Long, val place: String?) // place nulo = temporizador
+
+    private fun hour(c: Context, at: Long) = android.text.format.DateFormat.getTimeFormat(c).format(Date(at))
+
+    fun active(c: Context, to: String) = prefs(c).getString("checkin_${key(to)}", null)?.split('\t')
+        ?.takeIf { it.size == 3 }
+
+    private fun pending(c: Context, to: String, action: String) = PendingIntent.getBroadcast(c, 0,
+        Intent(c, CheckInReceiver::class.java).setAction(action).setData(Uri.fromParts("checkin", to, null)),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+
+    fun start(c: Context, to: String, plan: Plan) {
+        if (active(c, to) != null) finish(c, to, null)
+        val time = hour(c, plan.at)
+        send(c, to, if (plan.place == null) "🟡 Check In: temporizador, confirmo sobre las $time."
+            else "🟡 Check In: voy a ${plan.place}, llego sobre las $time.")
+        val warning = Later.add(c, to, "⚠️ Check In: no he confirmado que estoy bien. Debía hacerlo a las $time" +
+            (plan.place?.let { " al llegar a $it" } ?: "") + ". Intenta comunicarte conmigo.", plan.at + GRACE)
+        prefs(c).edit().putString("checkin_${key(to)}", "$warning\t${plan.at}\t${plan.place.orEmpty()}").apply()
+        val alarms = c.getSystemService(AlarmManager::class.java)
+        val ask = pending(c, to, "ask")
+        if (android.os.Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms())
+            alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, plan.at, ask)
+        else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, plan.at, ask)
+    }
+
+    // Quita el aviso pendiente y, si hay mensaje, se lo cuenta al contacto
+    fun finish(c: Context, to: String, message: String?) {
+        val now = active(c, to) ?: return
+        now[0].toLongOrNull()?.let { Later.remove(c, it) }
+        c.getSystemService(AlarmManager::class.java).cancel(pending(c, to, "ask"))
+        c.getSystemService(NotificationManager::class.java).cancel("checkin", key(to).hashCode())
+        prefs(c).edit().remove("checkin_${key(to)}").apply()
+        if (message != null) send(c, to, message)
+    }
+
+    fun ask(c: Context, to: String) {
+        if (active(c, to) == null) return
+        val nm = c.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel("checkin", "Check In", NotificationManager.IMPORTANCE_HIGH))
+        nm.notify("checkin", key(to).hashCode(), Notification.Builder(c, "checkin")
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle("Check In: ¿estás bien?")
+            .setContentText("Confirma en 15 minutos o se enviará un aviso.")
+            .addAction(Notification.Action.Builder(null, "Estoy bien", pending(c, to, "ok")).build())
+            .setContentIntent(PendingIntent.getActivity(c, key(to).hashCode(),
+                Intent(c, MainActivity::class.java).setData(Uri.fromParts("smsto", to, null)),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            .build())
+    }
+
+    private fun dp(c: Context, v: Int) = (v * c.resources.displayMetrics.density).toInt()
+    private fun shape(c: Context, color: Int, radius: Int) =
+        GradientDrawable().apply { setColor(color); cornerRadius = dp(c, radius).toFloat() }
+    private fun text(c: Context, t: String, size: Float, color: Int, bold: Boolean = false) = TextView(c).apply {
+        text = t; textSize = size; setTextColor(color)
+        if (bold) typeface = Typeface.DEFAULT_BOLD
+    }
+
+    // Tarjeta amarilla dentro del chat
+    fun card(c: Context, dark: Boolean, title: String, detail: String,
+             first: String, one: () -> Unit, second: String, two: () -> Unit): View {
+        val ink = if (dark) Color.rgb(255, 232, 150) else Color.rgb(90, 55, 0)
+        val box = LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
+            background = shape(c, if (dark) Color.rgb(58, 48, 14) else Color.rgb(252, 246, 214), 24)
+            setPadding(dp(c, 16), dp(c, 14), dp(c, 16), dp(c, 14))
+        }
+        box.addView(text(c, "✓", 20f, Color.BLACK, true).apply {
+            gravity = Gravity.CENTER; background = shape(c, yellow, 20)
+        }, LinearLayout.LayoutParams(dp(c, 40), dp(c, 40)))
+        box.addView(text(c, title, 17f, ink, true).apply { setPadding(0, dp(c, 8), 0, 0) })
+        box.addView(text(c, detail, 15f, ink).apply { gravity = Gravity.CENTER })
+        val row = LinearLayout(c).apply { gravity = Gravity.CENTER }
+        listOf(first to one, second to two).forEach { (name, run) ->
+            row.addView(text(c, name, 15f, Color.BLACK, true).apply {
+                gravity = Gravity.CENTER; background = shape(c, yellow, 20)
+                setPadding(dp(c, 24), 0, dp(c, 24), 0); setOnClickListener { run() }
+            }, LinearLayout.LayoutParams(-2, dp(c, 40)).apply { leftMargin = dp(c, 6); rightMargin = dp(c, 6) })
+        }
+        box.addView(row, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(c, 12) })
+        return box
+    }
+
+    fun time(c: Context, at: Long) = hour(c, at)
+
+    // Pantalla completa: "Al llegar" o "Con temporizador"
+    fun screen(a: Activity, dark: Boolean, name: String, done: (Plan) -> Unit) {
+        val fg = if (dark) Color.WHITE else Color.BLACK
+        val gray = Color.rgb(142, 142, 147)
+        val back = if (dark) Color.rgb(28, 28, 30) else Color.rgb(242, 242, 247)
+        val cell = if (dark) Color.rgb(44, 44, 46) else Color.WHITE
+        val blue = Color.rgb(10, 132, 255)
+        val dialog = Dialog(a)
+        val page = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(a, 16), dp(a, 14), dp(a, 16), dp(a, 24))
+            background = shape(a, back, 30)
+        }
+        var arrive = true
+        var place: Pair<String, Location>? = null
+        var mode = 0
+        var extra = 0
+
+        val speeds = listOf("Auto" to 30.0, "Transporte público" to 18.0, "Caminando" to 4.8)
+        fun here(): Location? {
+            if (a.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED)
+                return null
+            val lm = a.getSystemService(LocationManager::class.java)
+            return lm.getProviders(true).mapNotNull { lm.getLastKnownLocation(it) }.maxByOrNull { it.time }
+        }
+        // Estimación por distancia en línea recta; no usa tráfico
+        fun minutes(i: Int): Int? {
+            val from = here() ?: return null
+            val to = place?.second ?: return null
+            return maxOf(1, (from.distanceTo(to) / 1000.0 * 1.3 / speeds[i].second * 60).toInt())
+        }
+
+        val head = FrameLayout(a)
+        fun round(t: String, fill: Int, color: Int, side: Int, run: () -> Unit) = head.addView(
+            text(a, t, 20f, color).apply {
+                gravity = Gravity.CENTER; background = shape(a, fill, 24); setOnClickListener { run() }
+            }, FrameLayout.LayoutParams(dp(a, 46), dp(a, 46), side))
+        head.addView(text(a, "Check In", 18f, fg, true),
+            FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+        val tabs = LinearLayout(a).apply {
+            background = shape(a, if (dark) Color.rgb(50, 50, 52) else Color.rgb(225, 225, 230), 22)
+            setPadding(dp(a, 3), dp(a, 3), dp(a, 3), dp(a, 3))
+        }
+        val body = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+
+        val now = java.util.Calendar.getInstance()
+        val hours = Wheel(a, (0..23).map { "$it h" }, false, fg, gray, Paint.Align.CENTER)
+        val mins = Wheel(a, (0..11).map { "${it * 5} min" }, true, fg, gray, Paint.Align.CENTER)
+        hours.select(1); mins.select(0)
+        listOf(hours, mins).forEach { w ->
+            w.setOnTouchListener { v, _ -> v.parent.requestDisallowInterceptTouchEvent(true); false }
+        }
+        fun timer() = (hours.index * 60 + mins.index * 5) * 60_000L
+        val note = text(a, "", 13f, gray).apply { setPadding(dp(a, 8), dp(a, 8), dp(a, 8), 0) }
+        fun warn(at: Long) {
+            note.text = "Se te preguntará a las ${hour(a, at)}. Si no respondes en 15 minutos, se avisará a $name."
+        }
+        hours.changed = { warn(System.currentTimeMillis() + timer()) }
+        mins.changed = { warn(System.currentTimeMillis() + timer()) }
+
+        fun section(t: String) = body.addView(text(a, t, 14f, gray, true).apply {
+            setPadding(dp(a, 8), dp(a, 18), 0, dp(a, 8))
+        })
+        lateinit var fill: () -> Unit
+        fun search() {
+            val field = EditText(a).apply { hint = "Dirección o lugar"; isSingleLine = true }
+            android.app.AlertDialog.Builder(a).setTitle("Destino").setView(field)
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Buscar") { _, _ ->
+                    val query = field.text.toString().trim()
+                    if (query.isNotEmpty()) Thread {
+                        val found = try {
+                            @Suppress("DEPRECATION")
+                            android.location.Geocoder(a).getFromLocationName(query, 1)?.firstOrNull()
+                        } catch (e: Exception) { null }
+                        a.runOnUiThread {
+                            if (found == null) Toast.makeText(a, "No encontré ese lugar", Toast.LENGTH_SHORT).show()
+                            else {
+                                place = query to Location("").apply { latitude = found.latitude; longitude = found.longitude }
+                                extra = 0; fill()
+                            }
+                        }
+                    }.start()
+                }.show()
+        }
+        fill = {
+            body.removeAllViews()
+            for (i in 0 until tabs.childCount) tabs.getChildAt(i).background =
+                if ((i == 0) == arrive) shape(a, if (dark) Color.rgb(99, 99, 102) else Color.WHITE, 19) else null
+            (note.parent as? ViewGroup)?.removeView(note)
+            if (arrive) {
+                section("DESTINO")
+                val box = LinearLayout(a).apply {
+                    orientation = LinearLayout.VERTICAL; background = shape(a, cell, 22); clipToOutline = true
+                }
+                val target = place
+                if (target != null) {
+                    val map = ImageView(a).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+                    val frame = FrameLayout(a)
+                    frame.addView(map, FrameLayout.LayoutParams(-1, -1))
+                    // Marcador rojo sobre el centro del mapa
+                    frame.addView(Icon(a, "mappin", Color.WHITE).apply {
+                        background = shape(a, Color.rgb(255, 45, 85), 22); elevation = dp(a, 4).toFloat()
+                    }, FrameLayout.LayoutParams(dp(a, 44), dp(a, 44), Gravity.CENTER))
+                    box.addView(frame, LinearLayout.LayoutParams(-1, dp(a, 170)))
+                    Lugar.snapshot(a, target.second.latitude, target.second.longitude) { map.setImageBitmap(it) }
+                }
+                val row = LinearLayout(a).apply {
+                    gravity = Gravity.CENTER_VERTICAL; setPadding(dp(a, 16), dp(a, 12), dp(a, 12), dp(a, 12))
+                }
+                row.addView(text(a, target?.first ?: "Elige a dónde vas", 17f, fg), LinearLayout.LayoutParams(0, -2, 1f))
+                row.addView(text(a, if (target == null) "Elegir" else "Cambiar", 15f, Color.WHITE, true).apply {
+                    background = shape(a, blue, 18); setPadding(dp(a, 16), dp(a, 7), dp(a, 16), dp(a, 7))
+                    setOnClickListener { search() }
+                })
+                box.addView(row)
+                body.addView(box)
+                section("Tiempo estimado de viaje")
+                val list = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; background = shape(a, cell, 22) }
+                speeds.forEachIndexed { i, way ->
+                    val item = LinearLayout(a).apply {
+                        gravity = Gravity.CENTER_VERTICAL; setPadding(dp(a, 18), dp(a, 10), dp(a, 18), dp(a, 10))
+                        setOnClickListener { mode = i; fill() }
+                    }
+                    val estimate = minutes(i)?.let { "${it + extra} min" } ?: "Sin estimación (30 min)"
+                    item.addView(Icon(a, listOf("car_fill", "tram_fill", "figure_walk")[i], fg),
+                        LinearLayout.LayoutParams(dp(a, 40), dp(a, 40)).apply { rightMargin = dp(a, 12) })
+                    item.addView(text(a, "${way.first}\n$estimate", 16f, fg), LinearLayout.LayoutParams(0, -2, 1f))
+                    if (mode == i) item.addView(text(a, "✓", 22f, blue, true))
+                    list.addView(item)
+                }
+                list.addView(text(a, "Añadir 15 minutos" + (if (extra > 0) " (+$extra)" else ""), 16f, blue).apply {
+                    gravity = Gravity.CENTER; setPadding(0, dp(a, 14), 0, dp(a, 14))
+                    setOnClickListener { extra += 15; fill() }
+                })
+                body.addView(list)
+                warn(System.currentTimeMillis() + ((minutes(mode) ?: 30) + extra) * 60_000L)
+            } else {
+                section("TEMPORIZADOR")
+                val wheels = LinearLayout(a).apply { background = shape(a, cell, 22) }
+                listOf(hours, mins).forEach {
+                    (it.parent as? ViewGroup)?.removeView(it)
+                    wheels.addView(it, LinearLayout.LayoutParams(0, -1, 1f))
+                }
+                body.addView(wheels, LinearLayout.LayoutParams(-1, dp(a, 210)))
+                warn(System.currentTimeMillis() + timer())
+            }
+            body.addView(note)
+        }
+
+        round("✕", cell, fg, Gravity.START) { dialog.dismiss() }
+        round("✓", blue, Color.WHITE, Gravity.END) {
+            val target = place
+            if (arrive && target == null) Toast.makeText(a, "Elige el destino", Toast.LENGTH_SHORT).show()
+            else if (!arrive && timer() == 0L) Toast.makeText(a, "Elige un tiempo", Toast.LENGTH_SHORT).show()
+            else {
+                dialog.dismiss()
+                val wait = if (arrive) ((minutes(mode) ?: 30) + extra) * 60_000L else timer()
+                done(Plan(System.currentTimeMillis() + wait, if (arrive) target?.first else null))
+            }
+        }
+        listOf("Al llegar", "Con temporizador").forEachIndexed { i, t ->
+            tabs.addView(text(a, t, 15f, fg, true).apply {
+                gravity = Gravity.CENTER; setOnClickListener { arrive = i == 0; fill() }
+            }, LinearLayout.LayoutParams(0, dp(a, 38), 1f))
+        }
+        page.addView(head)
+        page.addView(tabs, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(a, 14) })
+        page.addView(ScrollView(a).apply { addView(body); isVerticalScrollBarEnabled = false },
+            LinearLayout.LayoutParams(-1, 0, 1f))
+        fill()
+
+        // Primera vez: explicación con "Continuar"
+        val root = FrameLayout(a).apply { addView(page) }
+        if (!prefs(a).getBoolean("checkin_intro", false)) {
+            page.visibility = View.INVISIBLE
+            val intro = LinearLayout(a).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+                setPadding(dp(a, 28), 0, dp(a, 28), dp(a, 24)); background = shape(a, back, 30)
+            }
+            intro.addView(text(a, "✓", 44f, Color.BLACK, true).apply {
+                gravity = Gravity.CENTER; background = shape(a, yellow, 45)
+            }, LinearLayout.LayoutParams(dp(a, 90), dp(a, 90)))
+            intro.addView(text(a, "Avisa que llegaste bien con Check In", 26f, fg, true).apply {
+                gravity = Gravity.CENTER; setPadding(0, dp(a, 28), 0, dp(a, 14))
+            })
+            intro.addView(text(a, "Confirmas al llegar o al terminar el temporizador. Si no lo haces, se envía " +
+                "un aviso. Tu teléfono debe estar encendido y con señal; no sustituye a una llamada de emergencia.",
+                15f, gray).apply { gravity = Gravity.CENTER })
+            intro.addView(text(a, "Continuar", 17f, Color.WHITE, true).apply {
+                gravity = Gravity.CENTER; background = shape(a, blue, 26)
+                setOnClickListener {
+                    prefs(a).edit().putBoolean("checkin_intro", true).apply()
+                    root.removeView(intro); page.visibility = View.VISIBLE
+                }
+            }, LinearLayout.LayoutParams(-1, dp(a, 52)).apply { topMargin = dp(a, 40) })
+            root.addView(intro)
+        }
+        if (a.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) a.requestPermissions(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION), 77)
+
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        dialog.setContentView(root)
+        dialog.window?.let {
+            it.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            it.setGravity(Gravity.BOTTOM)
+            it.setWindowAnimations(R.style.Suave)
+        }
+        dialog.show()
+        dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, a.resources.displayMetrics.heightPixels * 92 / 100)
+    }
+}
+
+class CheckInReceiver : BroadcastReceiver() {
+    override fun onReceive(c: Context, i: Intent) {
+        val to = i.data?.schemeSpecificPart ?: return
+        if (i.action == "ok") CheckIn.finish(c, to, "✅ Check In: estoy bien.") else CheckIn.ask(c, to)
+    }
+}

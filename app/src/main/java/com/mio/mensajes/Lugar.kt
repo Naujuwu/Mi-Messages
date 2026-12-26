@@ -67,6 +67,17 @@ object Lugar {
         }
     }
 
+    // Mapa con marcador para Check In
+    fun snapshot(c: Context, lat: Double, lon: Double, done: (Bitmap) -> Unit) {
+        val app = c.applicationContext
+        pool.execute {
+            try {
+                val image = draw(app, lat, lon, 768, 384, 0)
+                main.post { done(image) }
+            } catch (e: Exception) {}
+        }
+    }
+
     // Burbuja de solicitud de ubicación
     fun request(c: Context, mine: Boolean, name: String, dark: Boolean, answer: () -> Unit): View {
         val box = LinearLayout(c).apply {

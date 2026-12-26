@@ -15,6 +15,10 @@ object Glifos {
 
     private val glifos = mapOf(
         "memoji" to Glifo(R.drawable.memoji, 18.1844f, 22.6000f),
+        "car_fill" to Glifo(R.drawable.car_fill, 23.9045f, 18.7238f),
+        "tram_fill" to Glifo(R.drawable.tram_fill, 17.5886f, 25.1847f),
+        "figure_walk" to Glifo(R.drawable.figure_walk, 14.4176f, 23.1551f),
+        "mappin" to Glifo(R.drawable.mappin, 8.0820f, 21.9613f),
         "bell" to Glifo(R.drawable.bell, 19.3094f, 20.4808f),
         "bell_fill" to Glifo(R.drawable.bell_fill, 19.1828f, 20.7957f),
         "bell_slash" to Glifo(R.drawable.bell_slash, 22.0247f, 21.9636f),
