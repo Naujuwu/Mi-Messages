@@ -279,14 +279,13 @@ class Glass(context: Context, private val source: View, private val dark: Boolea
             r.translate((a[0] - b[0]).toFloat(), (a[1] - b[1]).toFloat())
             source.draw(r)
             node.endRecording()
-            val radius = if (fade != 0) 18 * d else if (clear) 4 * d else 8 * d
+            val radius = BLUR * d
             node.setRenderEffect(RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP))
             c.drawRenderNode(node)
         }
         paint.style = Paint.Style.FILL
-        paint.color = if (dark) Color.argb(if (blur) 160 else 240, 40, 40, 43)
-            else Color.argb(if (blur) 175 else 240, 250, 250, 250)
-        if (clear && blur) paint.color = if (dark) Color.argb(75, 92, 92, 98) else Color.argb(95, 255, 255, 255)
+        paint.color = if (blur) glassTint(dark)
+            else if (dark) Color.argb(240, 40, 40, 43) else Color.argb(240, 250, 250, 250)
         // Arriba y abajo solo desenfoque, sin velo blanco ni negro
         if (fade == 0) c.drawPaint(paint)
         if (fade != 0) {
@@ -301,7 +300,7 @@ class Glass(context: Context, private val source: View, private val dark: Boolea
         if (fade != 0) return
         paint.style = Paint.Style.STROKE; paint.strokeWidth = d
         paint.color = Color.argb(if (dark) 55 else 200, 255, 255, 255)
-        if (clear) {
+        run {
             val hi = Color.argb(if (dark) 120 else 230, 255, 255, 255)
             val lo = if (dark) Color.argb(30, 255, 255, 255) else Color.argb(35, 0, 0, 0)
             paint.shader = LinearGradient(0f, 0f, w, h, intArrayOf(hi, lo, hi), null, Shader.TileMode.CLAMP)
@@ -1877,10 +1876,23 @@ class MainActivity : Activity() {
         stickers.dragFactory = { value, circle -> Drag(sticker(value, circle), null, -1) }
         stickerPanel = stickers
         stickers.visibility = View.GONE
-        dock.addView(stickers, LinearLayout.LayoutParams(-1,
-            minOf(dp(360), resources.displayMetrics.heightPixels / 2)).apply {
+        val stickerGlass = Glass(this, content, dark, 0, 34).apply {
+            addView(stickers, FrameLayout.LayoutParams(-1, minOf(dp(360), resources.displayMetrics.heightPixels / 2)))
+            clipToOutline = true
+        }
+        if (colored) stickerGlass.backdrop = Fondos.drawable(this, key(to), dark)
+        glasses.add(stickerGlass)
+        // Sin panel no ocupa ni los márgenes
+        val stickerBox = object : FrameLayout(this) {
+            override fun onMeasure(width: Int, height: Int) {
+                super.onMeasure(width, height)
+                if (stickers.visibility == View.GONE) setMeasuredDimension(measuredWidth, 0)
+            }
+        }
+        stickerBox.addView(stickerGlass, FrameLayout.LayoutParams(-1, -2).apply {
             leftMargin = dp(6); rightMargin = dp(6); bottomMargin = dp(6)
         })
+        dock.addView(stickerBox, LinearLayout.LayoutParams(-1, -2))
         // Check In: tarjeta sobre la barra, con borrador o con el que está en curso
         var checkCard: View? = null
         fun checkShow(view: View?) {
@@ -2527,7 +2539,7 @@ class MainActivity : Activity() {
         show()
         // También se desenfoca la pantalla anterior que aún se está desvaneciendo
         if (Build.VERSION.SDK_INT >= 31) for (i in 0 until root.childCount)
-            root.getChildAt(i).setRenderEffect(RenderEffect.createBlurEffect(dp(30).toFloat(), dp(30).toFloat(), Shader.TileMode.CLAMP))
+            root.getChildAt(i).setRenderEffect(RenderEffect.createBlurEffect(BLUR * resources.displayMetrics.density, BLUR * resources.displayMetrics.density, Shader.TileMode.CLAMP))
         root.addView(holder)
         sheet = holder
         dismiss = null
@@ -2543,7 +2555,7 @@ class MainActivity : Activity() {
         val back = root.getChildAt(0)
         if (frozen && gone != null) root.post { thaw() }
         if (gone == null) { if (Build.VERSION.SDK_INT >= 31) back?.setRenderEffect(null); return }
-        if (gone.tag is ScrollView && Build.VERSION.SDK_INT >= 31) ValueAnimator.ofFloat(dp(30).toFloat(), 0f).apply {
+        if (gone.tag is ScrollView && Build.VERSION.SDK_INT >= 31) ValueAnimator.ofFloat(BLUR * resources.displayMetrics.density, 0f).apply {
             duration = 200
             addUpdateListener {
                 val radius = it.animatedValue as Float
@@ -2592,7 +2604,7 @@ class MainActivity : Activity() {
         val root = findViewById<FrameLayout>(android.R.id.content)
         getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(root.windowToken, 0)
         if (reuse == null && Build.VERSION.SDK_INT >= 31)
-            root.getChildAt(0)?.setRenderEffect(RenderEffect.createBlurEffect(dp(30).toFloat(), dp(30).toFloat(), Shader.TileMode.CLAMP))
+            root.getChildAt(0)?.setRenderEffect(RenderEffect.createBlurEffect(BLUR * resources.displayMetrics.density, BLUR * resources.displayMetrics.density, Shader.TileMode.CLAMP))
         val people = members(to)
         val group = people.size > 1
         var contactId: Long? = null
@@ -4318,7 +4330,7 @@ class MainActivity : Activity() {
         val previewColor = if (dark) Color.rgb(28, 28, 30) else Color.WHITE
         fun blur(amount: Float) {
             if (Build.VERSION.SDK_INT >= 31) root.getChildAt(0)?.setRenderEffect(
-                if (amount < 0.02f) null else RenderEffect.createBlurEffect(dp(24) * amount, dp(24) * amount, Shader.TileMode.CLAMP))
+                if (amount < 0.02f) null else RenderEffect.createBlurEffect(BLUR * resources.displayMetrics.density * amount, BLUR * resources.displayMetrics.density * amount, Shader.TileMode.CLAMP))
         }
         // p: 0 = en la lista, 1 = vista previa. e: 0 = vista previa, 1 = chat completo
         fun frame(p: Float, e: Float) {
@@ -5020,7 +5032,7 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 30 && root.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true) frozen = true
         getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(root.windowToken, 0)
         if (Build.VERSION.SDK_INT >= 31)
-            root.getChildAt(0)?.setRenderEffect(RenderEffect.createBlurEffect(dp(18).toFloat(), dp(18).toFloat(), Shader.TileMode.CLAMP))
+            root.getChildAt(0)?.setRenderEffect(RenderEffect.createBlurEffect(BLUR * resources.displayMetrics.density, BLUR * resources.displayMetrics.density, Shader.TileMode.CLAMP))
         var statusTop = 0
         var navBottom = 0
         if (Build.VERSION.SDK_INT >= 30) root.rootWindowInsets?.getInsets(WindowInsets.Type.systemBars())?.let {
@@ -5028,7 +5040,7 @@ class MainActivity : Activity() {
         }
         val mine = m.type != Sms.MESSAGE_TYPE_INBOX
         val side = if (mine) Gravity.END else Gravity.START
-        val panelColor = if (dark) Color.argb(235, 44, 44, 46) else Color.argb(240, 248, 248, 250)
+        val panelColor = glassTint(dark)
         val shade = FrameLayout(this).apply {
             setBackgroundColor(Color.argb(if (dark) 120 else 60, 0, 0, 0)); setOnClickListener { closeProfile() }
         }
@@ -5054,7 +5066,7 @@ class MainActivity : Activity() {
         }
         val strip = HorizontalScrollView(this).apply {
             addView(emojis); isHorizontalScrollBarEnabled = false; clipToOutline = true
-            background = round(if (dark) Color.rgb(44, 44, 46) else Color.rgb(246, 246, 248))
+            background = glassShape(resources.displayMetrics.density, dark, 30)
         }
 
         // El mensaje completo: si es muy largo se encoge todo para que se vea entero
@@ -5100,7 +5112,7 @@ class MainActivity : Activity() {
 
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(8), dp(14), dp(8))
-            background = round(panelColor).apply { cornerRadius = dp(28).toFloat() }
+            background = glassShape(resources.displayMetrics.density, dark, 28)
         }
         fun item(icon: String, text: String, run: () -> Unit) {
             val row = LinearLayout(this).apply {

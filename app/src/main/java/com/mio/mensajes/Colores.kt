@@ -34,7 +34,7 @@ fun pickColor(a: Activity, dark: Boolean, initial: Int, done: (Int) -> Unit) {
     val dialog = Dialog(a)
     val panel = LinearLayout(a).apply {
         orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(14), dp(16), dp(20))
-        background = shape(if (dark) Color.rgb(36, 36, 38) else Color.rgb(242, 242, 247), 32)
+        background = glassShape(d, dark, 32)
     }
     val preview = View(a)
     val refresh = ArrayList<() -> Unit>()
@@ -126,6 +126,7 @@ fun pickColor(a: Activity, dark: Boolean, initial: Int, done: (Int) -> Unit) {
         it.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         it.setGravity(Gravity.BOTTOM)
         it.setWindowAnimations(R.style.Suave)
+        it.frost(d)
     }
     dialog.show()
     dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)

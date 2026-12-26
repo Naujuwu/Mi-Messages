@@ -107,3 +107,21 @@ object Frost {
         image.setPixels(from, 0, w, 0, 0, w, h)
     }
 }
+
+// Un solo nivel de desenfoque y un solo tono de cristal para toda la app
+const val BLUR = 18f
+
+fun glassTint(dark: Boolean) = if (dark) android.graphics.Color.argb(150, 40, 40, 43)
+    else android.graphics.Color.argb(165, 250, 250, 250)
+
+fun glassShape(d: Float, dark: Boolean, radius: Int) = android.graphics.drawable.GradientDrawable().apply {
+    setColor(glassTint(dark)); cornerRadius = radius * d
+    setStroke(maxOf(1, d.toInt()), android.graphics.Color.argb(if (dark) 55 else 200, 255, 255, 255))
+}
+
+// Desenfoca lo que queda detrás de una ventana (Android 12 o más; el ahorro de batería puede apagarlo)
+fun android.view.Window.frost(d: Float) {
+    if (android.os.Build.VERSION.SDK_INT < 31) return
+    addFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+    attributes = attributes.apply { blurBehindRadius = (BLUR * d).toInt() }
+}

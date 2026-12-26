@@ -186,7 +186,6 @@ class StickerPanel(
     init {
         orientation = VERTICAL; isClickable = true
         setPadding(c.px(10), c.px(8), c.px(10), 0)
-        background = c.shape(if (dark) Color.rgb(28, 28, 30) else Color.rgb(246, 246, 248), 34)
         clipToOutline = true
         val handle = View(c).apply { background = c.shape(Color.argb(110, 142, 142, 147), 3) }
         val top = FrameLayout(c).apply { setOnClickListener { close() } }
@@ -392,7 +391,7 @@ fun iosAlert(c: Context, dark: Boolean, title: String, body: View?, choices: Lis
     dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
     val card = LinearLayout(c).apply {
         orientation = LinearLayout.VERTICAL; setPadding(px(16), px(18), px(16), px(16))
-        background = shape(if (dark) Color.rgb(36, 36, 38) else Color.rgb(247, 247, 249), 34)
+        background = glassShape(d, dark, 34)
     }
     card.addView(TextView(c).apply {
         text = title; textSize = 17f; setTextColor(fg); typeface = Typeface.DEFAULT_BOLD
@@ -410,6 +409,7 @@ fun iosAlert(c: Context, dark: Boolean, title: String, body: View?, choices: Lis
     dialog.setContentView(card)
     dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
     dialog.window?.setWindowAnimations(R.style.Suave)
+    dialog.window?.frost(d)
     dialog.show()
     dialog.window?.setLayout(minOf(px(300), c.resources.displayMetrics.widthPixels - px(48)), -2)
 }

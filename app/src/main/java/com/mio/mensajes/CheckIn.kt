@@ -132,7 +132,7 @@ object CheckIn {
         val dialog = Dialog(a)
         val page = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(a, 16), dp(a, 14), dp(a, 16), dp(a, 24))
-            background = shape(a, back, 30)
+            background = glassShape(a.resources.displayMetrics.density, dark, 30)
         }
         var arrive = true
         var place: Pair<String, Location>? = null
@@ -299,7 +299,7 @@ object CheckIn {
             page.visibility = View.INVISIBLE
             val intro = LinearLayout(a).apply {
                 orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-                setPadding(dp(a, 28), 0, dp(a, 28), dp(a, 24)); background = shape(a, back, 30)
+                setPadding(dp(a, 28), 0, dp(a, 28), dp(a, 24)); background = glassShape(a.resources.displayMetrics.density, dark, 30)
             }
             intro.addView(text(a, "✓", 44f, Color.BLACK, true).apply {
                 gravity = Gravity.CENTER; background = shape(a, yellow, 45)
@@ -327,6 +327,7 @@ object CheckIn {
             it.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             it.setGravity(Gravity.BOTTOM)
             it.setWindowAnimations(R.style.Suave)
+            it.frost(a.resources.displayMetrics.density)
         }
         dialog.show()
         dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, a.resources.displayMetrics.heightPixels * 92 / 100)
