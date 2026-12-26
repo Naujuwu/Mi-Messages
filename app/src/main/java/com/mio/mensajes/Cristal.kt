@@ -109,7 +109,7 @@ object Frost {
 }
 
 // Un solo nivel de desenfoque y un solo tono de cristal para toda la app
-const val BLUR = 10f
+const val BLUR = 7f
 
 fun glassTint(dark: Boolean) = if (dark) android.graphics.Color.argb(110, 40, 40, 43)
     else android.graphics.Color.argb(130, 250, 250, 250)
