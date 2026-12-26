@@ -317,12 +317,22 @@ class Card(context: Context) : FrameLayout(context) {
     val rect = RectF()
     var radius = 0f
     var color = Color.BLACK
+    var wall: android.graphics.drawable.Drawable? = null
+    var wallAlpha = 0f
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val path = Path()
     init { setWillNotDraw(false) }
     override fun onDraw(c: Canvas) {
         paint.color = color
         c.drawRoundRect(rect, radius, radius, paint)
+        val picture = wall ?: return
+        if (wallAlpha <= 0f || rect.isEmpty) return
+        path.reset(); path.addRoundRect(rect, radius, radius, Path.Direction.CW)
+        c.save(); c.clipPath(path)
+        c.saveLayerAlpha(rect, (255 * wallAlpha.coerceAtMost(1f)).toInt())
+        picture.setBounds(rect.left.toInt(), rect.top.toInt(), rect.right.toInt(), rect.bottom.toInt())
+        picture.draw(c)
+        c.restore(); c.restore()
     }
     override fun dispatchDraw(c: Canvas) {
         path.reset(); path.addRoundRect(rect, radius, radius, Path.Direction.CW)
@@ -791,6 +801,8 @@ class MainActivity : Activity() {
     private var riseShift = 0
     private var dotsAfter = 0L
     private var dotsUntil = 0L
+    private var dotsFor: String? = null // chat que ya muestra la burbuja
+    private var dotsLast = 0L
     private var field: EditText? = null
     private var openPanel: ((Int) -> Unit)? = null
     private var openDrawing: (() -> Unit)? = null
@@ -1293,8 +1305,8 @@ class MainActivity : Activity() {
         closeProfile()
         scheduler = null; openPanel = null; closePanel = null; openDrawing = null; openGifs = null; openPlace = null; openTouch = null; attachSketch = null; openPoll = null; openChoice = null; openGallery = null; openVoice = null; pauseVoice = null
         VoicePlayer.stop()
-        seenThread = null; riseStart = 0L; dotsAfter = 0L
-        list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, dp(8)) }
+        seenThread = null; riseStart = 0L; dotsAfter = 0L; dotsFor = null
+        list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, dp(8)); clipChildren = false }
         scroll = ScrollView(this).apply { addView(list); isVerticalScrollBarEnabled = false }
         val to = chat
         if (focus != null && to != focusChat) { focus = null; focusShot = null; replying = null }
@@ -4238,6 +4250,7 @@ class MainActivity : Activity() {
         val to = RectF(side, cardTop, root.width - side, cardBottom)
 
         val card = Card(this)
+        card.wall = Fondos.drawable(this, k, dark)
         card.addView(preview, FrameLayout.LayoutParams(to.width().toInt(), to.height().toInt()))
         val ghost = ImageView(this).apply { setImageBitmap(snapshot); scaleType = ImageView.ScaleType.MATRIX }
         card.addView(ghost, FrameLayout.LayoutParams(snapshot.width, snapshot.height))
@@ -4260,6 +4273,7 @@ class MainActivity : Activity() {
             val b = mix(mix(from.bottom, to.bottom, p), root.height.toFloat(), e)
             card.rect.set(l, t, r, b)
             card.radius = dp(38) * p * (1 - e)
+            card.wallAlpha = p
             val lift = ArgbEvaluator().evaluate(p.coerceIn(0f, 1f), bg, previewColor) as Int
             card.color = ArgbEvaluator().evaluate(e, lift, bg) as Int
             val scale = (r - l) / to.width()
@@ -4853,6 +4867,24 @@ class MainActivity : Activity() {
             numColumns = 7; this.adapter = adapter; isVerticalScrollBarEnabled = false
             setOnItemClickListener { _, _, i, _ -> pick(current[i]) }
         }
+        var drag: Drag? = null
+        var touchX = 0f
+        var touchY = 0f
+        grid.setOnTouchListener { _, e ->
+            touchX = e.rawX; touchY = e.rawY
+            val d = drag ?: return@setOnTouchListener false
+            if (e.actionMasked == MotionEvent.ACTION_MOVE) d.move(touchX, touchY)
+            else if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) {
+                drag = null; grid.isPressed = false
+                d.end(touchX, touchY, e.actionMasked == MotionEvent.ACTION_CANCEL)
+            }
+            true
+        }
+        grid.setOnItemLongClickListener { _, _, i, _ ->
+            grid.parent.requestDisallowInterceptTouchEvent(true)
+            drag = Drag(current[i], null, -1).also { it.move(touchX, touchY) }
+            true
+        }
         val tabs = LinearLayout(this)
         fun select(n: Int) {
             current = groups[n].second; title.text = names[n]; adapter.notifyDataSetChanged(); grid.setSelection(0)
@@ -5179,26 +5211,163 @@ class MainActivity : Activity() {
         setOnClickListener { reactionCard(m) }
     }
 
+    private fun animateDots(v: View, appear: Boolean) {
+        v.pivotX = 0f; v.pivotY = dp(40).toFloat()
+        fun step(t: Float) {
+            val part = t.coerceIn(0f, 1f)
+            v.layoutParams = (v.layoutParams as LinearLayout.LayoutParams).apply {
+                height = (dp(40) * part).toInt()
+                topMargin = (dp(2) * part).toInt(); bottomMargin = (dp(6) * part).toInt()
+            }
+            v.alpha = part; v.scaleX = 0.3f + 0.7f * t; v.scaleY = 0.3f + 0.7f * t
+        }
+        step(if (appear) 0f else 1f)
+        ValueAnimator.ofFloat(if (appear) 0f else 1f, if (appear) 1f else 0f).apply {
+            duration = if (appear) 360L else 260L
+            interpolator = if (appear) android.view.animation.OvershootInterpolator(1.2f)
+                else android.view.animation.AccelerateDecelerateInterpolator()
+            addUpdateListener { step(it.animatedValue as Float) }
+            if (!appear) addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    (v.parent as? ViewGroup)?.removeView(v)
+                }
+            })
+            start()
+        }
+    }
+
+    // Cada sticker se guarda como "valor" (esquina) o "valor<tab>x<tab>y" (libre), uno por línea
+    private class Placed(val value: String, val x: Float?, val y: Float?) {
+        fun text() = if (x == null || y == null) value else "$value\t$x\t$y"
+    }
+
+    private fun placed(stored: String?) = stored.orEmpty().split('\n').filter { it.isNotEmpty() }.map {
+        val p = it.split('\t')
+        Placed(p[0], p.getOrNull(1)?.toFloatOrNull(), p.getOrNull(2)?.toFloatOrNull())
+    }
+
+    private val bubbles = java.util.WeakHashMap<View, Msg>()
+
+    private fun saveStickers(m: Msg, list: List<Placed>) {
+        val key = "sticker_${m.date}"
+        val value = list.joinToString("\n") { it.text() }.ifEmpty { null }
+        prefs(this).edit().apply { if (value == null) remove(key) else putString(key, value) }.apply()
+        Red.mark(this, m, "sticker", value)
+    }
+
+    // El sticker sigue al dedo; al soltarlo queda donde caiga sobre cualquier burbuja
+    private inner class Drag(val value: String, val from: Msg?, val index: Int) {
+        private val root = findViewById<FrameLayout>(android.R.id.content)
+        private val side = dp(64)
+        private var ghost: View? = null
+
+        fun move(rawX: Float, rawY: Float) {
+            val view = ghost ?: label(value, 40f).apply {
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 40f)
+                gravity = Gravity.CENTER; includeFontPadding = false; elevation = dp(30).toFloat()
+                outlineProvider = null; scaleX = 0.5f; scaleY = 0.5f
+                root.addView(this, FrameLayout.LayoutParams(side, side))
+                animate().scaleX(1.3f).scaleY(1.3f).setDuration(150).start()
+                ghost = this
+            }
+            val at = IntArray(2); root.getLocationOnScreen(at)
+            view.translationX = rawX - at[0] - side / 2f
+            view.translationY = rawY - at[1] - side / 2f
+        }
+
+        fun end(rawX: Float, rawY: Float, cancelled: Boolean) {
+            val view = ghost ?: return
+            ghost = null
+            val at = IntArray(2)
+            val target = if (cancelled) null else bubbles.entries.toList().firstOrNull { (v, _) ->
+                if (!v.isAttachedToWindow || !v.isShown) false else {
+                    v.getLocationOnScreen(at)
+                    rawX >= at[0] - dp(24) && rawX <= at[0] + v.width + dp(24) &&
+                        rawY >= at[1] - dp(24) && rawY <= at[1] + v.height + dp(24)
+                }
+            }?.let { (v, m) ->
+                v.getLocationOnScreen(at)
+                m to Placed(value, ((rawX - at[0]) / v.width).coerceIn(0f, 1f), ((rawY - at[1]) / v.height).coerceIn(0f, 1f))
+            }
+            view.animate().alpha(0f).scaleX(1f).scaleY(1f).setDuration(150)
+                .withEndAction { root.removeView(view) }.start()
+            if (cancelled) return
+            // Si ya estaba puesto y se suelta fuera de las burbujas, se quita
+            val origin = from
+            if (origin != null) {
+                val old = placed(prefs(this@MainActivity).getString("sticker_${origin.date}", null)).toMutableList()
+                if (index in old.indices) old.removeAt(index)
+                if (target != null && target.first.date == origin.date) old.add(target.second)
+                saveStickers(origin, old)
+            }
+            if (target != null && target.first.date != origin?.date) saveStickers(target.first,
+                placed(prefs(this@MainActivity).getString("sticker_${target.first.date}", null)) + target.second)
+            fill()
+        }
+    }
+
+    private fun dragMark(mark: View, value: String, m: Msg, index: Int) {
+        var drag: Drag? = null
+        var x = 0f
+        var y = 0f
+        mark.setOnTouchListener { _, e ->
+            x = e.rawX; y = e.rawY
+            val d = drag ?: return@setOnTouchListener false
+            if (e.actionMasked == MotionEvent.ACTION_MOVE) d.move(x, y)
+            else if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) {
+                drag = null; mark.alpha = 1f
+                d.end(x, y, e.actionMasked == MotionEvent.ACTION_CANCEL)
+            }
+            true
+        }
+        mark.setOnLongClickListener {
+            mark.parent?.requestDisallowInterceptTouchEvent(true)
+            mark.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            drag = Drag(value, m, index).also { it.move(x, y) }
+            mark.alpha = 0f
+            true
+        }
+    }
+
     private fun withSticker(view: View, m: Msg, mine: Boolean): View {
-        val own = prefs(this).getString("sticker_${m.date}", null)
-        val other = prefs(this).getString("sticker_in_${m.date}", null)
-        if (own == null && other == null) return view
-        // Recibidos: esquina inferior derecha. Míos: esquina inferior izquierda
+        val own = placed(prefs(this).getString("sticker_${m.date}", null))
+        val other = placed(prefs(this).getString("sticker_in_${m.date}", null))
+        if (own.isEmpty() && other.isEmpty()) { bubbles[view] = m; return view }
+        // Sin posición: recibidos en la esquina inferior derecha, míos en la izquierda
         val side = if (mine) Gravity.END else Gravity.START
         val corner = if (mine) Gravity.START else Gravity.END
-        val wrap = FrameLayout(this).apply { clipChildren = false }
+        val free = ArrayList<Pair<View, Placed>>()
+        val wrap = object : FrameLayout(this) {
+            override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+                super.onLayout(changed, l, t, r, b)
+                free.forEach { (mark, at) ->
+                    mark.offsetLeftAndRight(view.left + (at.x!! * view.width).toInt() - mark.width / 2 - mark.left)
+                    mark.offsetTopAndBottom(view.top + (at.y!! * view.height).toInt() - mark.height / 2 - mark.top)
+                }
+            }
+        }
+        wrap.clipChildren = false; wrap.clipToPadding = false
+        val cornered = (own + other).any { it.x == null || it.y == null }
         wrap.addView(view, FrameLayout.LayoutParams(-2, -2, side).apply {
-            bottomMargin = dp(20)
+            bottomMargin = if (cornered) dp(20) else 0
             if (mine) leftMargin = dp(14) else rightMargin = dp(14)
         })
+        bubbles[view] = m
         var shift = 0
-        listOf(own to false, other to true).forEach { (value, theirs) ->
-            if (value == null) return@forEach
-            wrap.addView(stickerMark(value, m, theirs, if (mine) -12f else 12f),
-                FrameLayout.LayoutParams(dp(46), dp(46), Gravity.BOTTOM or corner).apply {
-                    if (mine) leftMargin = shift else rightMargin = shift
-                })
-            shift += dp(36)
+        listOf(own to false, other to true).forEach { (items, theirs) ->
+            items.forEachIndexed { i, item ->
+                val mark = stickerMark(item.value, m, theirs, if (mine) -12f else 12f)
+                if (!theirs) dragMark(mark, item.value, m, i)
+                if (item.x == null || item.y == null) {
+                    wrap.addView(mark, FrameLayout.LayoutParams(dp(46), dp(46), Gravity.BOTTOM or corner).apply {
+                        if (mine) leftMargin = shift else rightMargin = shift
+                    })
+                    shift += dp(36)
+                } else {
+                    free.add(mark to item)
+                    wrap.addView(mark, FrameLayout.LayoutParams(dp(46), dp(46)))
+                }
+            }
         }
         return wrap
     }
@@ -5213,9 +5382,9 @@ class MainActivity : Activity() {
             visibility = if (prefs(this@MainActivity).contains(key)) View.VISIBLE else View.GONE
         }
         fun set(value: String?) {
-            prefs(this).edit().apply { if (value == null) remove(key) else putString(key, value) }.apply()
+            val kept = placed(prefs(this).getString(key, null)).filter { it.x != null }
+            saveStickers(m, if (value == null) emptyList() else kept + Placed(value, null, null))
             removeButton.visibility = if (value == null) View.GONE else View.VISIBLE
-            Red.mark(this, m, "sticker", value)
             refreshChat()
         }
         removeButton.setOnClickListener { set(null) }
@@ -5273,8 +5442,10 @@ class MainActivity : Activity() {
         val panel = if (dark) Color.rgb(44, 44, 46) else Color.WHITE
         val groups = LinkedHashMap<Pair<Boolean, String>, MutableList<Boolean>>()
         listOf("react_" to false, "react_in_" to true, "sticker_" to false, "sticker_in_" to true).forEach { (kind, theirs) ->
-            val value = prefs(this).getString("$kind${m.date}", null) ?: return@forEach
-            groups.getOrPut(kind.startsWith("react") to value) { mutableListOf() }.add(theirs)
+            val stored = prefs(this).getString("$kind${m.date}", null) ?: return@forEach
+            val tapback = kind.startsWith("react")
+            val values = if (tapback) listOf(stored) else placed(stored).map { it.value }.distinct()
+            values.forEach { groups.getOrPut(tapback to it) { mutableListOf() }.add(theirs) }
         }
         groups.forEach { (reaction, people) ->
             val (tapback, value) = reaction
@@ -5580,15 +5751,20 @@ class MainActivity : Activity() {
             })
         }
         val remote = Red.isTyping(to)
-        if (typing || remote) box.addView(TypingDots(this, if (dark) Color.rgb(38, 38, 41) else soft, dim).apply {
-            if (wallOn()) background = skin(false, true)
-            if ((remote && Red.typingAppears()) || (typing && dotsUntil - now > 1500)) {
-                alpha = 0f; scaleX = 0.5f; scaleY = 0.5f; pivotX = 0f; pivotY = dp(40).toFloat()
-                animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(250).start()
-            }
-        }, LinearLayout.LayoutParams(dp(66), dp(40)).apply {
-            gravity = Gravity.START; leftMargin = dp(10); topMargin = dp(2); bottomMargin = dp(6)
-        })
+        val dots = typing || remote
+        val had = dotsFor == to
+        val last = visible.lastOrNull()?.date ?: 0L
+        // Se va suave solo si dejó de escribir; si llegó el mensaje, lo reemplaza
+        if (dots || (had && last == dotsLast)) {
+            val bubble = TypingDots(this, if (dark) Color.rgb(38, 38, 41) else soft, dim)
+            if (wallOn()) bubble.background = skin(false, true)
+            box.addView(bubble, LinearLayout.LayoutParams(dp(66), dp(40)).apply {
+                gravity = Gravity.START; leftMargin = dp(10); topMargin = dp(2); bottomMargin = dp(6)
+            })
+            if (dots && !had) animateDots(bubble, true) else if (!dots) animateDots(bubble, false)
+        }
+        dotsFor = if (dots) to else null
+        dotsLast = last
         val end = box.childCount
         if (prefs(this).getBoolean("mute_" + key(to), false)) box.addView(mutedNote(to))
         fillLater(box, to)
