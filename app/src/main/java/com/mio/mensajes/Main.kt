@@ -812,6 +812,7 @@ class MainActivity : Activity() {
     private var attachSketch: (() -> Unit)? = null
     // Encuesta a medio armar en la barra de texto
     private var openPoll: (() -> Unit)? = null
+    private var openCheck: (() -> Unit)? = null
     private var pollChat: String? = null
     private val pollOptions = mutableListOf<String>()
     private var pollTarget: Msg? = null // encuesta a la que se le agregan opciones
@@ -946,6 +947,8 @@ class MainActivity : Activity() {
     }
     private var closePanel: (() -> Boolean)? = null
     private var stickerPanel: StickerPanel? = null
+    private var stickerTarget: Msg? = null // mensaje elegido con "Añadir sticker"
+    private val stickerImages = HashMap<String, Bitmap?>()
     private var intro: Intro? = null
     private val glasses = ArrayList<Glass>()
     private val people = HashMap<String, Who>()
@@ -1303,7 +1306,7 @@ class MainActivity : Activity() {
         if (chat != null) fillCount = 0
         holder = null; frozen = false
         closeProfile()
-        scheduler = null; openPanel = null; closePanel = null; openDrawing = null; openGifs = null; openPlace = null; openTouch = null; attachSketch = null; openPoll = null; openChoice = null; openGallery = null; openVoice = null; pauseVoice = null
+        scheduler = null; openPanel = null; closePanel = null; openDrawing = null; openGifs = null; openPlace = null; openTouch = null; attachSketch = null; openPoll = null; openCheck = null; openChoice = null; openGallery = null; openVoice = null; pauseVoice = null
         VoicePlayer.stop()
         seenThread = null; riseStart = 0L; dotsAfter = 0L; dotsFor = null
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, dp(8)); clipChildren = false }
@@ -1858,19 +1861,53 @@ class MainActivity : Activity() {
         val stickers = StickerPanel(this, dark, { emojiGroups() }, { value ->
             val from = minOf(input.selectionStart, input.selectionEnd).coerceAtLeast(0)
             val until = maxOf(input.selectionStart, input.selectionEnd).coerceAtLeast(0)
-            input.text.replace(from, until, value)
+            val target = stickerTarget
+            if (target != null) putSticker(target, value, null) else input.text.replace(from, until, value)
             remember(value)
         }, { value, circle ->
+            val target = stickerTarget
+            if (target != null) putSticker(target, value, circle) else {
             val image = if (value.startsWith("/")) android.graphics.BitmapFactory.decodeFile(value)
                 else emojiImage(value, circle).also { remember(value) }
             if (image != null) { closePanel?.invoke(); attachImage(image, false) }
-        }, { pickImage(52) }, { closePanel?.invoke() })
+        } }, { pickImage(52) }, { closePanel?.invoke() })
+        stickers.dragFactory = { value, circle -> Drag(sticker(value, circle), null, -1) }
         stickerPanel = stickers
         stickers.visibility = View.GONE
         dock.addView(stickers, LinearLayout.LayoutParams(-1,
             minOf(dp(360), resources.displayMetrics.heightPixels / 2)).apply {
             leftMargin = dp(6); rightMargin = dp(6); bottomMargin = dp(6)
         })
+        // Check In: tarjeta sobre la barra, con borrador o con el que está en curso
+        var checkCard: View? = null
+        fun checkShow(view: View?) {
+            checkCard?.let { dock.removeView(it) }
+            checkCard = view
+            if (view != null) dock.addView(view, 0, LinearLayout.LayoutParams(-1, -2).apply {
+                leftMargin = dp(16); rightMargin = dp(16); bottomMargin = dp(8)
+            })
+        }
+        fun checkActive() {
+            val now = CheckIn.active(this, to) ?: return checkShow(null)
+            val at = now[1].toLongOrNull() ?: 0L
+            checkShow(CheckIn.card(this, dark, "Check In activo",
+                now[2].ifEmpty { "Temporizador" } + " · " + CheckIn.time(this, at),
+                "Estoy bien", { CheckIn.finish(this, to, "✅ Check In: estoy bien."); checkShow(null); fill() },
+                "Cancelar", { CheckIn.finish(this, to, "Check In cancelado."); checkShow(null); fill() }))
+        }
+        fun checkDraft() {
+            CheckIn.screen(this, dark, who(to).name) { plan ->
+                checkShow(CheckIn.card(this, dark, "Check In",
+                    (plan.place ?: "Temporizador") + "\nSobre las " + CheckIn.time(this, plan.at),
+                    "Editar", { checkDraft() },
+                    "Enviar", {
+                        // La hora cuenta desde que se envía
+                        CheckIn.start(this, to, plan); checkActive(); fill()
+                    }))
+            }
+        }
+        openCheck = { if (CheckIn.active(this, to) != null) checkActive() else checkDraft() }
+        dock.post { checkActive() }
         openPanel = { tab ->
             closePanel?.invoke()
             panel.visibility = View.GONE
@@ -1882,6 +1919,7 @@ class MainActivity : Activity() {
             val open = stickers.visibility == View.VISIBLE || canvasPanel != null
             if (open) (dock.parent as? ViewGroup)?.let { android.transition.TransitionManager.beginDelayedTransition(it, android.transition.AutoTransition().setDuration(200)) }
             stickers.visibility = View.GONE
+            stickerTarget = null
             canvasPanel?.let { dock.removeView(it) }; canvasPanel = null
             open
         }
@@ -4396,7 +4434,7 @@ class MainActivity : Activity() {
         option("audio", "Audio", mms, if (behind == null && chat != null) ({ openVoice?.invoke() }) else null)
         option("store", "Store", soon) { openStore() }
         option("images", "#imágenes", mms, openGifs?.takeIf { behind == null })
-        option("checkin", "Check In", soon)
+        option("checkin", "Check In", mms, openCheck?.takeIf { behind == null })
         option("touch", "Digital Touch", mms, openTouch?.takeIf { behind == null })
         option("drawing", "Dibujo", soon, openDrawing?.takeIf { behind == null })
         option("location", "Ubicación", soon) { shareLocation() }
@@ -5070,7 +5108,7 @@ class MainActivity : Activity() {
             card.addView(row, LinearLayout.LayoutParams(-1, dp(46)))
         }
         item("reply", "Responder") { startReply(m) }
-        item("sticker", "Añadir sticker") { stickerPicker(m, navBottom) }
+        item("sticker", "Añadir sticker") { openPanel?.let { it(1); stickerTarget = m } }
         card.addView(View(this).apply { setBackgroundColor(Color.argb(60, 142, 142, 147)) },
             LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(4); bottomMargin = dp(4) })
         item("copy", "Copiar") {
@@ -5216,11 +5254,47 @@ class MainActivity : Activity() {
 
     // Globo de reacción sobre la esquina superior: derecha en los recibidos, izquierda en los míos
     // Sticker sin fondo; los ajenos en grupo llevan además su foto
+    // Emoji tal cual; "m:color:emoji" es memoji y "img:..." una imagen que viaja completa
+    private fun sticker(value: String, circle: Int?): String {
+        if (!value.startsWith("/")) return if (circle == null) value else "m:$circle:$value"
+        val image = android.graphics.BitmapFactory.decodeFile(value) ?: return "❓"
+        val scale = minOf(1f, 160f / maxOf(image.width, image.height))
+        val small = Bitmap.createScaledBitmap(image, maxOf(1, (image.width * scale).toInt()),
+            maxOf(1, (image.height * scale).toInt()), true)
+        val out = java.io.ByteArrayOutputStream()
+        small.compress(Bitmap.CompressFormat.PNG, 100, out)
+        return "img:" + android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+    }
+
+    private fun stickerFace(value: String, size: Float): View {
+        if (value.startsWith("img:")) return ImageView(this).apply {
+            setImageBitmap(stickerImages.getOrPut(value) {
+                try {
+                    val data = android.util.Base64.decode(value.substring(4), android.util.Base64.NO_WRAP)
+                    android.graphics.BitmapFactory.decodeByteArray(data, 0, data.size)
+                } catch (e: Exception) { null }
+            })
+        }
+        val memoji = value.startsWith("m:")
+        val face = if (memoji) value.substringAfter(':').substringAfter(':') else value
+        return label(face, size).apply {
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, if (memoji) size * 0.85f else size)
+            gravity = Gravity.CENTER; includeFontPadding = false
+            if (memoji) background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL; setColor(value.split(':')[1].toIntOrNull() ?: Color.GRAY)
+            }
+        }
+    }
+
+    private fun putSticker(m: Msg, value: String, circle: Int?) {
+        saveStickers(m, placed(prefs(this).getString("sticker_${m.date}", null)) +
+            Placed(sticker(value, circle), null, null))
+        fill()
+    }
+
     private fun stickerMark(value: String, m: Msg, theirs: Boolean, turn: Float) = FrameLayout(this).apply {
-        addView(label(value, 26f).apply {
-            setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 26f)
-            rotation = turn; includeFontPadding = false; gravity = Gravity.CENTER
-        }, FrameLayout.LayoutParams(dp(40), dp(40), Gravity.CENTER))
+        addView(stickerFace(value, 26f).apply { rotation = turn },
+            FrameLayout.LayoutParams(dp(40), dp(40), Gravity.CENTER))
         if (theirs && showFaces()) addView(avatar(m.address, 18), FrameLayout.LayoutParams(dp(18), dp(18), Gravity.BOTTOM or Gravity.END))
         setOnClickListener { reactionCard(m) }
     }
@@ -5270,26 +5344,27 @@ class MainActivity : Activity() {
     }
 
     // El sticker sigue al dedo; al soltarlo queda donde caiga sobre cualquier burbuja
-    private inner class Drag(val value: String, val from: Msg?, val index: Int) {
+    private inner class Drag(val value: String, val from: Msg?, val index: Int) : StickerDrag {
         private val root = findViewById<FrameLayout>(android.R.id.content)
         private val side = dp(64)
         private var ghost: View? = null
 
-        fun move(rawX: Float, rawY: Float) {
-            val view = ghost ?: label(value, 40f).apply {
-                setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 40f)
-                gravity = Gravity.CENTER; includeFontPadding = false; elevation = dp(30).toFloat()
+        override fun move(x: Float, y: Float) {
+            val view = ghost ?: stickerFace(value, 40f).apply {
+                elevation = dp(30).toFloat()
                 outlineProvider = null; scaleX = 0.5f; scaleY = 0.5f
                 root.addView(this, FrameLayout.LayoutParams(side, side))
                 animate().scaleX(1.3f).scaleY(1.3f).setDuration(150).start()
                 ghost = this
             }
             val at = IntArray(2); root.getLocationOnScreen(at)
-            view.translationX = rawX - at[0] - side / 2f
-            view.translationY = rawY - at[1] - side / 2f
+            view.translationX = x - at[0] - side / 2f
+            view.translationY = y - at[1] - side / 2f
         }
 
-        fun end(rawX: Float, rawY: Float, cancelled: Boolean) {
+        override fun end(x: Float, y: Float, cancelled: Boolean) {
+            val rawX = x
+            val rawY = y
             val view = ghost ?: return
             ghost = null
             val at = IntArray(2)
@@ -5386,31 +5461,6 @@ class MainActivity : Activity() {
         return wrap
     }
 
-    private fun stickerPicker(m: Msg, navBottom: Int) {
-        val root = findViewById<FrameLayout>(android.R.id.content)
-        val shade = FrameLayout(this).apply { setOnClickListener { closeProfile() } }
-        // El panel sigue abierto: solo se cierra tocando fuera o con atrás
-        val key = "sticker_${m.date}"
-        val removeButton = label("Quitar sticker", 16f, Color.rgb(255, 69, 58)).apply {
-            gravity = Gravity.CENTER; setPadding(0, dp(4), 0, dp(10))
-            visibility = if (prefs(this@MainActivity).contains(key)) View.VISIBLE else View.GONE
-        }
-        fun set(value: String?) {
-            val kept = placed(prefs(this).getString(key, null)).filter { it.x != null }
-            saveStickers(m, if (value == null) emptyList() else kept + Placed(value, null, null))
-            removeButton.visibility = if (value == null) View.GONE else View.VISIBLE
-            refreshChat()
-        }
-        removeButton.setOnClickListener { set(null) }
-        val view = emojiPanel(navBottom, { closeProfile() }) { set(it) }
-        (view as LinearLayout).addView(removeButton, 0, LinearLayout.LayoutParams(-1, -2))
-        shade.addView(view, FrameLayout.LayoutParams(-1, dp(340) + navBottom, Gravity.BOTTOM))
-        root.addView(shade)
-        sheet = shade
-        shade.alpha = 0f; shade.animate().alpha(1f).setDuration(200).start()
-        dismiss = { closeProfile() }
-    }
-
     // Azul = mía. Gris con foto = de la otra persona
     private fun withReaction(source: View, m: Msg, mine: Boolean): View {
         val view = withSticker(source, m, mine)
@@ -5466,7 +5516,7 @@ class MainActivity : Activity() {
             val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
             val mine = false in people
             val mark: View = if (tapback) Tapback(this, value, if (mine) blue else soft, false,
-                if (mine) Color.WHITE else fg) else label(value, 30f).apply { gravity = Gravity.CENTER }
+                if (mine) Color.WHITE else fg) else stickerFace(value, 30f)
             column.addView(mark, LinearLayout.LayoutParams(dp(44), dp(48)))
             val faces = LinearLayout(this).apply { gravity = Gravity.CENTER }
             // La otra persona primero y la mía encima, como en las encuestas
@@ -5818,9 +5868,10 @@ data class Later(val id: Long, val to: String, val text: String, val at: Long) {
 
         fun scheduleAll(c: Context) = all(c).forEach { schedule(c, it) }
 
-        fun add(c: Context, to: String, text: String, at: Long) {
+        fun add(c: Context, to: String, text: String, at: Long): Long {
             val item = Later(System.currentTimeMillis(), to, text, at)
             save(c, all(c) + item); schedule(c, item)
+            return item.id
         }
 
         fun remove(c: Context, id: Long) {

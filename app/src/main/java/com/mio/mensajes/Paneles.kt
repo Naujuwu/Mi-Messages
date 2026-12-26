@@ -47,6 +47,12 @@ fun deleteCard(c: Context, dark: Boolean, title: String, delete: () -> Unit): Vi
     return card
 }
 
+// Arrastre de un sticker desde el panel hasta una burbuja
+interface StickerDrag {
+    fun move(x: Float, y: Float)
+    fun end(x: Float, y: Float, cancelled: Boolean)
+}
+
 // Panel inferior con pestañas: recientes, stickers, emojis y memojis
 class StickerPanel(
     private val c: Context,
@@ -62,6 +68,7 @@ class StickerPanel(
     private var items: List<String> = emptyList()
     private var tab = 2
     private var editing = false
+    var dragFactory: ((String, Int?) -> StickerDrag)? = null
     private val editButton = c.text("EDITAR", 13f, dim).apply {
         typeface = Typeface.DEFAULT_BOLD
         background = c.shape(Color.argb(50, 142, 142, 147), 14)
@@ -193,12 +200,41 @@ class StickerPanel(
         addView(title)
         addView(grid, LayoutParams(-1, 0, 1f))
         addView(list, LayoutParams(-1, 0, 1f))
-        // Mantener presionado un sticker propio lo borra
+        // Mantener presionado arrastra; soltar un sticker propio sin moverlo lo borra
+        var drag: StickerDrag? = null
+        var held = ""
+        var x = 0f
+        var y = 0f
+        var fromX = 0f
+        var fromY = 0f
+        grid.setOnTouchListener { _, e ->
+            x = e.rawX; y = e.rawY
+            val d = drag ?: return@setOnTouchListener false
+            if (e.actionMasked == MotionEvent.ACTION_MOVE) d.move(x, y)
+            else if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) {
+                drag = null; grid.isPressed = false
+                val still = Math.hypot((x - fromX).toDouble(), (y - fromY).toDouble()) <
+                    ViewConfiguration.get(c).scaledTouchSlop * 2
+                val at = IntArray(2); getLocationOnScreen(at)
+                // Soltar sin mover o dentro del panel no pone nada
+                d.end(x, y, still || y >= at[1] || e.actionMasked == MotionEvent.ACTION_CANCEL)
+                val path = held
+                if (still && e.actionMasked == MotionEvent.ACTION_UP && path.startsWith("/"))
+                    iosAlert(c, dark, "¿Borrar este sticker?", null, listOf(
+                        Choice("Borrar", Color.rgb(255, 69, 58)) { File(path).delete(); select(1) }, Choice("Cancelar")))
+            }
+            true
+        }
         grid.setOnItemLongClickListener { _, _, i, _ ->
             val value = items[i]
-            if (value.startsWith("/")) iosAlert(c, dark, "¿Borrar este sticker?", null, listOf(
-                Choice("Borrar", Color.rgb(255, 69, 58)) { File(value).delete(); select(1) }, Choice("Cancelar")))
-            value.startsWith("/")
+            val begin = dragFactory
+            if (value == "＋" || begin == null) false
+            else {
+                grid.parent.requestDisallowInterceptTouchEvent(true)
+                held = value; fromX = x; fromY = y
+                drag = begin(value, if (tab == 3) circle(i) else null).also { it.move(x, y) }
+                true
+            }
         }
     }
 
