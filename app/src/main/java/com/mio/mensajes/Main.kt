@@ -1142,12 +1142,19 @@ class MainActivity : Activity() {
     private fun sp(value: Int) = (value * resources.displayMetrics.scaledDensity).toInt()
 
     private fun springy(v: View) {
-        fun to(size: Float, time: Long) = android.animation.ObjectAnimator.ofPropertyValuesHolder(v,
-            android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, size),
-            android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, size)).setDuration(time)
-        v.stateListAnimator = android.animation.StateListAnimator().apply {
-            addState(intArrayOf(android.R.attr.state_pressed), to(0.9f, 90))
-            addState(intArrayOf(), to(1f, 180))
+        // Los botones pequeños crecen más que las barras anchas
+        v.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
+            if (right - left == oldRight - oldLeft) return@addOnLayoutChangeListener
+            val grow = if (right - left > dp(150)) 1.04f else 1.2f
+            fun to(size: Float, time: Long) = android.animation.ObjectAnimator.ofPropertyValuesHolder(v,
+                android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, size),
+                android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, size)).apply {
+                    duration = time; interpolator = android.view.animation.OvershootInterpolator(2f)
+                }
+            v.stateListAnimator = android.animation.StateListAnimator().apply {
+                addState(intArrayOf(android.R.attr.state_pressed), to(grow, 160))
+                addState(intArrayOf(), to(1f, 320))
+            }
         }
     }
 
@@ -4039,9 +4046,21 @@ class MainActivity : Activity() {
         val screen = stage ?: return
         val source = list ?: return
         val shade = FrameLayout(this)
-        val hide = { shade.animate().alpha(0f).setDuration(160).withEndAction { screen.removeView(shade) }.start() }
+        val card = Glass(this, source, dark, 0, 32)
+        var fromX = 0.3f
+        var fromY = 0.2f
+        var leaving = false
+        val hide: () -> Unit = {
+            if (!leaving) {
+                leaving = true
+                anchor.animate().alpha(1f).setStartDelay(100).setDuration(140).start()
+                card.animate().scaleX(fromX).scaleY(fromY).alpha(0f).setDuration(220)
+                    .setInterpolator(android.view.animation.PathInterpolator(0.4f, 0f, 0.2f, 1f))
+                    .setUpdateListener { card.invalidate() }
+                    .withEndAction { screen.removeView(shade) }.start()
+            }
+        }
         shade.setOnClickListener { hide() }
-        val card = Glass(this, source, dark, 0)
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(8), 0, dp(8)) }
         items.forEach { item ->
             if (item == null) {
@@ -4079,8 +4098,16 @@ class MainActivity : Activity() {
             override fun onViewDetachedFromWindow(v: View) { filterBadge?.alpha = 1f }
         })
         screen.addView(shade, FrameLayout.LayoutParams(-1, -1))
-        card.alpha = 0f; card.scaleX = 0.9f; card.scaleY = 0.9f
-        card.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(180).start()
+        fromX = (anchor.width / dp(250).toFloat()).coerceIn(0.15f, 1f)
+        fromY = (anchor.height / height.toFloat()).coerceIn(0.1f, 1f)
+        card.pivotX = dp(250).toFloat()
+        card.pivotY = (at[1] - base[1] + anchor.height / 2 - y).coerceIn(0, height).toFloat()
+        card.scaleX = fromX; card.scaleY = fromY; card.alpha = 0f; col.alpha = 0f
+        anchor.animate().alpha(0f).setDuration(80).start()
+        card.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(380)
+            .setInterpolator(android.view.animation.OvershootInterpolator(1.1f))
+            .setUpdateListener { card.invalidate() }.start()
+        col.animate().alpha(1f).setStartDelay(90).setDuration(200).start()
     }
 
     private fun unknownSender(m: Msg) = who(m.address).name == m.address
