@@ -252,6 +252,7 @@ class Glass(context: Context, private val source: View, private val dark: Boolea
     private val d = resources.displayMetrics.density
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val node = if (Build.VERSION.SDK_INT >= 31) RenderNode("glass") else null
+    private var liquid: Any? = null
     var clear = false // cristal transparente estilo iOS 27
         set(value) { field = value; if (value) elevation = 0f } // sin sombra: se veía oscura a través del cristal
     init {
@@ -280,7 +281,10 @@ class Glass(context: Context, private val source: View, private val dark: Boolea
             source.draw(r)
             node.endRecording()
             val radius = BLUR * d
-            node.setRenderEffect(RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP))
+            node.setRenderEffect(if (Build.VERSION.SDK_INT >= 33 && fade == 0) {
+                val lens = liquid as? Liquid ?: Liquid().also { liquid = it }
+                lens.effect(w, h, rad, d, radius)
+            } else RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP))
             c.drawRenderNode(node)
         }
         paint.style = Paint.Style.FILL

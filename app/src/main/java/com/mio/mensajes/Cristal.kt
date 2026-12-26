@@ -109,10 +109,10 @@ object Frost {
 }
 
 // Un solo nivel de desenfoque y un solo tono de cristal para toda la app
-const val BLUR = 18f
+const val BLUR = 10f
 
-fun glassTint(dark: Boolean) = if (dark) android.graphics.Color.argb(150, 40, 40, 43)
-    else android.graphics.Color.argb(165, 250, 250, 250)
+fun glassTint(dark: Boolean) = if (dark) android.graphics.Color.argb(110, 40, 40, 43)
+    else android.graphics.Color.argb(130, 250, 250, 250)
 
 fun glassShape(d: Float, dark: Boolean, radius: Int) = android.graphics.drawable.GradientDrawable().apply {
     setColor(glassTint(dark)); cornerRadius = radius * d
