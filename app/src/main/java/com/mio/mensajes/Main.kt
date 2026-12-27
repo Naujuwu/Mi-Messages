@@ -565,14 +565,30 @@ class Thought(context: Context, private val mine: Boolean, private val dark: Boo
     var emoji: String? = null
         set(value) { field = value; invalidate() }
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    var joined = true // unida a la barra: el cristal lo pinta TapbackGlass
+        set(value) { field = value; invalidate() }
+    // Círculos de la burbuja, en las coordenadas de la vista
+    fun outline(): Path {
+        val shape = Path()
+        listOf(Triple(46f, 36f, 31f), Triple(21f, 64f, 10f), Triple(9f, 81f, 6f)).forEach { (x, y, r) ->
+            shape.op(Path().apply { addCircle(x, y, r, Path.Direction.CW) }, Path.Op.UNION)
+        }
+        shape.transform(Matrix().apply {
+            if (!mine) postScale(-1f, 1f, 40f, 45f)
+            postScale(width / 80f, height / 90f)
+        })
+        return shape
+    }
     override fun onDraw(c: Canvas) {
+        if (!joined) {
+            val d = resources.displayMetrics.density
+            val shape = outline()
+            p.style = Paint.Style.FILL; p.color = glassTint(dark); c.drawPath(shape, p)
+            p.style = Paint.Style.STROKE; p.strokeWidth = maxOf(1, d.toInt()).toFloat()
+            p.color = Color.argb(if (dark) 55 else 200, 255, 255, 255); c.drawPath(shape, p)
+        }
         c.scale(width / 80f, height / 90f)
-        if (!mine) c.scale(-1f, 1f, 40f, 45f)
         p.style = Paint.Style.FILL
-        // Siempre el mismo color que la barra de reacciones
-        p.color = if (dark) Color.rgb(44, 44, 46) else Color.rgb(246, 246, 248)
-        c.drawCircle(46f, 36f, 31f, p); c.drawCircle(21f, 64f, 10f, p); c.drawCircle(9f, 81f, 6f, p)
-        if (!mine) c.scale(-1f, 1f, 40f, 45f)
         val x = if (mine) 46f else 34f
         val value = emoji
         if (value != null) {
@@ -592,6 +608,34 @@ class Thought(context: Context, private val mine: Boolean, private val dark: Boo
             c.drawCircle(x - 6f, 30f, 2.8f, p); c.drawCircle(x + 6f, 30f, 2.8f, p)
             c.drawArc(x - 10f, 29f, x + 10f, 47f, 0f, 180f, true, p)
         }
+    }
+}
+
+// La barra de reacciones y la burbuja de la carita son una sola pieza de cristal
+class TapbackGlass(context: Context, private val bar: View, private val thought: Thought,
+    private val dark: Boolean) : View(context) {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val d = resources.displayMetrics.density
+
+    // Lleva una figura al lugar, tamaño y escala que tiene su vista en este cuadro
+    private fun place(shape: Path, v: View) = shape.apply {
+        transform(v.matrix)
+        offset(v.left.toFloat(), v.top.toFloat())
+    }
+
+    override fun onDraw(c: Canvas) {
+        postInvalidateOnAnimation() // sigue las animaciones mientras el menú está abierto
+        if (bar.visibility != View.VISIBLE) return
+        val shape = place(Path().apply {
+            addRoundRect(0f, 0f, bar.width.toFloat(), bar.height.toFloat(), 30 * d, 30 * d, Path.Direction.CW)
+        }, bar)
+        if (thought.joined) shape.op(place(thought.outline(), thought), Path.Op.UNION)
+        p.style = Paint.Style.FILL; p.color = glassTint(dark)
+        p.alpha = (p.alpha * bar.alpha).toInt()
+        c.drawPath(shape, p)
+        p.style = Paint.Style.STROKE; p.strokeWidth = maxOf(1, d.toInt()).toFloat()
+        p.color = Color.argb(((if (dark) 55 else 200) * bar.alpha).toInt(), 255, 255, 255)
+        c.drawPath(shape, p)
     }
 }
 
@@ -5083,6 +5127,8 @@ class MainActivity : Activity() {
         val panelColor = glassTint(dark)
         val shade = FrameLayout(this).apply {
             setBackgroundColor(Color.argb(if (dark) 120 else 60, 0, 0, 0)); setOnClickListener { closeProfile() }
+            // Los stickers pueden sobresalir de la burbuja
+            clipChildren = false; clipToPadding = false
         }
         fun current() = prefs(this).getString("react_${m.date}", null)
 
@@ -5106,7 +5152,8 @@ class MainActivity : Activity() {
         }
         val strip = HorizontalScrollView(this).apply {
             addView(emojis); isHorizontalScrollBarEnabled = false; clipToOutline = true
-            background = glassShape(resources.displayMetrics.density, dark, 30)
+            // Solo recorta los emojis; el cristal lo pinta TapbackGlass
+            background = round(Color.TRANSPARENT).apply { cornerRadius = dp(30).toFloat() }
         }
 
         // El mensaje completo: si es muy largo se encoge todo para que se vea entero
@@ -5211,6 +5258,7 @@ class MainActivity : Activity() {
         val thoughtX = (if (mine) bubbleEdge - thoughtW * 0.8f else bubbleEdge - thoughtW * 0.2f)
             .coerceIn(dp(10).toFloat(), (screenW - thoughtW - dp(10)).toFloat())
         val thoughtY = groupTop + stripH - dp(12)
+        shade.addView(TapbackGlass(this, strip, thought, dark), FrameLayout.LayoutParams(-1, -1))
         shade.addView(thought, FrameLayout.LayoutParams(thoughtW, dp(72)))
         thought.translationX = thoughtX; thought.translationY = thoughtY
         thought.pivotX = thoughtW / 2f; thought.pivotY = 0f
@@ -5236,11 +5284,13 @@ class MainActivity : Activity() {
             strip.animate().alpha(1f).setDuration(180).start()
             card.animate().alpha(1f).setDuration(180).start()
             bubble.animate().scaleX(scale).scaleY(scale).translationY(bubbleY).setDuration(220).start()
-            thought.animate().scaleX(1f).scaleY(1f).translationX(thoughtX).translationY(thoughtY).setDuration(220).start()
+            thought.animate().scaleX(1f).scaleY(1f).translationX(thoughtX).translationY(thoughtY).setDuration(220)
+                .withEndAction { if (!picking) thought.joined = true }.start()
         }
         fun openEmojis() {
             if (picking) return
             picking = true
+            thought.joined = false
             val view = emojiPanel(navBottom, { back() }) { value ->
                 react(m, value)
                 thought.emoji = value
@@ -5348,6 +5398,7 @@ class MainActivity : Activity() {
     }
 
     private fun stickerMark(value: String, m: Msg, theirs: Boolean, turn: Float) = FrameLayout(this).apply {
+        clipChildren = false; clipToPadding = false // al girarlo, las esquinas sobresalen
         addView(stickerFace(value, 26f).apply { rotation = turn },
             FrameLayout.LayoutParams(dp(40), dp(40), Gravity.CENTER))
         if (theirs && showFaces()) addView(avatar(m.address, 18), FrameLayout.LayoutParams(dp(18), dp(18), Gravity.BOTTOM or Gravity.END))
@@ -5524,6 +5575,7 @@ class MainActivity : Activity() {
         val other = prefs(this).getString("react_in_${m.date}", null)
         if (own == null && other == null) return view
         val wrap = FrameLayout(this)
+        wrap.clipChildren = false; wrap.clipToPadding = false
         wrap.addView(view, FrameLayout.LayoutParams(-2, -2, if (mine) Gravity.END else Gravity.START).apply {
             topMargin = dp(18); if (mine) leftMargin = dp(14) else rightMargin = dp(14)
         })

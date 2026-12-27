@@ -104,8 +104,8 @@ object CheckIn {
             background = shape(c, if (dark) Color.rgb(58, 48, 14) else Color.rgb(252, 246, 214), 24)
             setPadding(dp(c, 16), dp(c, 14), dp(c, 16), dp(c, 14))
         }
-        box.addView(text(c, "✓", 20f, Color.BLACK, true).apply {
-            gravity = Gravity.CENTER; background = shape(c, yellow, 20)
+        box.addView(Icon(c, "check", Color.BLACK).apply {
+            background = shape(c, yellow, 20)
         }, LinearLayout.LayoutParams(dp(c, 40), dp(c, 40)))
         box.addView(text(c, title, 17f, ink, true).apply { setPadding(0, dp(c, 8), 0, 0) })
         box.addView(text(c, detail, 15f, ink).apply { gravity = Gravity.CENTER })
@@ -130,9 +130,17 @@ object CheckIn {
         val cell = if (dark) Color.rgb(44, 44, 46) else Color.WHITE
         val blue = Color.rgb(10, 132, 255)
         val dialog = Dialog(a)
+        val navBottom = if (android.os.Build.VERSION.SDK_INT >= 30)
+            a.window.decorView.rootWindowInsets?.getInsets(android.view.WindowInsets.Type.navigationBars())?.bottom ?: 0 else 0
+        // Sólido y redondeado solo arriba: no depende del desenfoque del teléfono
+        fun sheet() = android.graphics.drawable.GradientDrawable().apply {
+            setColor(back)
+            val r = dp(a, 30).toFloat()
+            cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+        }
         val page = LinearLayout(a).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(dp(a, 16), dp(a, 14), dp(a, 16), dp(a, 24))
-            background = glassShape(a.resources.displayMetrics.density, dark, 30)
+            orientation = LinearLayout.VERTICAL; setPadding(dp(a, 16), dp(a, 14), dp(a, 16), dp(a, 24) + navBottom)
+            background = sheet()
         }
         var arrive = true
         var place: Pair<String, Location>? = null
@@ -249,7 +257,7 @@ object CheckIn {
                     item.addView(Icon(a, listOf("car_fill", "tram_fill", "figure_walk")[i], fg),
                         LinearLayout.LayoutParams(dp(a, 40), dp(a, 40)).apply { rightMargin = dp(a, 12) })
                     item.addView(text(a, "${way.first}\n$estimate", 16f, fg), LinearLayout.LayoutParams(0, -2, 1f))
-                    if (mode == i) item.addView(text(a, "✓", 22f, blue, true))
+                    if (mode == i) item.addView(Icon(a, "check", blue), LinearLayout.LayoutParams(dp(a, 32), dp(a, 32)))
                     list.addView(item)
                 }
                 list.addView(text(a, "Añadir 15 minutos" + (if (extra > 0) " (+$extra)" else ""), 16f, blue).apply {
@@ -272,7 +280,9 @@ object CheckIn {
         }
 
         round("✕", cell, fg, Gravity.START) { dialog.dismiss() }
-        round("✓", blue, Color.WHITE, Gravity.END) {
+        val ok = Icon(a, "check", Color.WHITE).apply { background = shape(a, blue, 24) }
+        head.addView(ok, FrameLayout.LayoutParams(dp(a, 46), dp(a, 46), Gravity.END))
+        ok.setOnClickListener {
             val target = place
             if (arrive && target == null) Toast.makeText(a, "Elige el destino", Toast.LENGTH_SHORT).show()
             else if (!arrive && timer() == 0L) Toast.makeText(a, "Elige un tiempo", Toast.LENGTH_SHORT).show()
@@ -299,10 +309,10 @@ object CheckIn {
             page.visibility = View.INVISIBLE
             val intro = LinearLayout(a).apply {
                 orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-                setPadding(dp(a, 28), 0, dp(a, 28), dp(a, 24)); background = glassShape(a.resources.displayMetrics.density, dark, 30)
+                setPadding(dp(a, 28), 0, dp(a, 28), dp(a, 24) + navBottom); background = sheet()
             }
-            intro.addView(text(a, "✓", 44f, Color.BLACK, true).apply {
-                gravity = Gravity.CENTER; background = shape(a, yellow, 45)
+            intro.addView(Icon(a, "check", Color.BLACK).apply {
+                background = shape(a, yellow, 45)
             }, LinearLayout.LayoutParams(dp(a, 90), dp(a, 90)))
             intro.addView(text(a, "Avisa que llegaste bien con Check In", 26f, fg, true).apply {
                 gravity = Gravity.CENTER; setPadding(0, dp(a, 28), 0, dp(a, 14))
@@ -327,7 +337,16 @@ object CheckIn {
             it.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             it.setGravity(Gravity.BOTTOM)
             it.setWindowAnimations(R.style.Suave)
-            it.frost(a.resources.displayMetrics.density)
+            it.navigationBarColor = back
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                it.setDecorFitsSystemWindows(false)
+                it.attributes = it.attributes.apply { fitInsetsTypes = 0 }
+                it.navigationBarColor = Color.TRANSPARENT
+                it.isNavigationBarContrastEnforced = false
+                it.insetsController?.setSystemBarsAppearance(
+                    if (dark) 0 else android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
+                    android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS)
+            }
         }
         dialog.show()
         dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, a.resources.displayMetrics.heightPixels * 92 / 100)
