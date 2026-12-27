@@ -16,7 +16,17 @@ import android.annotation.TargetApi
 class Liquid {
     private val shader = try { RuntimeShader(CODE) } catch (e: Exception) { null }
 
+    private var key: List<Float>? = null
+    private var made: RenderEffect? = null
+
+    // Solo se vuelve a crear si cambia el tamaño
     fun effect(w: Float, h: Float, radius: Float, d: Float, blur: Float): RenderEffect {
+        val now = listOf(w, h, radius, d, blur)
+        made?.let { if (now == key) return it }
+        return build(w, h, radius, d, blur).also { made = it; key = now }
+    }
+
+    private fun build(w: Float, h: Float, radius: Float, d: Float, blur: Float): RenderEffect {
         val soft = RenderEffect.createBlurEffect(maxOf(blur, 0.1f), maxOf(blur, 0.1f), Shader.TileMode.CLAMP)
         val lens = shader ?: return soft
         val bezel = minOf(22 * d, h / 2)
@@ -87,6 +97,20 @@ fun drawBehind(target: View, c: Canvas) {
     }
 }
 
+// Con el ahorro de batería del teléfono se apagan el desenfoque y la lente
+object Ahorro {
+    private var saved = false
+    private var read = 0L
+    fun on(c: android.content.Context): Boolean {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (read == 0L || now - read > 2000) {
+            read = now
+            saved = c.getSystemService(android.os.PowerManager::class.java).isPowerSaveMode
+        }
+        return saved
+    }
+}
+
 // La misma lente de los botones, para cualquier fondo o forma
 class Lente {
     companion object {
@@ -100,7 +124,8 @@ class Lente {
     // Devuelve false si no se puede (Android anterior al 13 o dibujo por software)
     fun draw(c: Canvas, view: View, x: Float, y: Float, w: Float, h: Float, radius: Float,
         dark: Boolean, blur: Float): Boolean {
-        if (Build.VERSION.SDK_INT < 33 || node == null || !c.isHardwareAccelerated || w < 1f || h < 1f) return false
+        if (Build.VERSION.SDK_INT < 33 || node == null || !c.isHardwareAccelerated || w < 1f || h < 1f ||
+            Ahorro.on(view.context)) return false
         if (capturing > 0) {
             // Dentro de otra captura se reutiliza lo ya grabado
             if (!node.hasDisplayList()) { view.post { view.invalidate() }; return false }

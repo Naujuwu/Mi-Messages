@@ -48,10 +48,10 @@ object Frost {
         if (wall == null || w < 24 || h < 24) return
         width = w
         height = h
-        val small = Bitmap.createBitmap(w / 12, h / 12, Bitmap.Config.ARGB_8888)
+        val small = Bitmap.createBitmap(w / 4, h / 4, Bitmap.Config.ARGB_8888)
         wall.setBounds(0, 0, w, h)
         Canvas(small).apply { scale(small.width / w.toFloat(), small.height / h.toFloat()); wall.draw(this) }
-        repeat(3) { blur(small) }
+        repeat(2) { blur(small) }
         picture = small
     }
 
@@ -111,7 +111,7 @@ object Frost {
 }
 
 // Un solo nivel de desenfoque y un solo tono de cristal para toda la app
-const val BLUR = 7f
+const val BLUR = 3.5f
 
 fun glassTint(dark: Boolean) = if (dark) android.graphics.Color.argb(115, 74, 80, 90)
     else android.graphics.Color.argb(140, 250, 250, 252)
@@ -185,15 +185,16 @@ class LiquidGlass(private val d: Float, private val dark: Boolean, private val r
             val inner = c.save()
             c.clipPath(Path().apply { addRoundRect(box, r, r, Path.Direction.CW) })
             c.translate(box.left, box.top)
-            // Los paneles grandes desenfocan un poco para que se lea lo de encima
-            val big = bounds.height() > 260 * d
-            bent = lens.draw(c, view, box.left, box.top, box.width(), box.height(), r, dark, if (big) BLUR * d else 0f)
+            bent = lens.draw(c, view, box.left, box.top, box.width(), box.height(), r, dark, BLUR * d)
             c.restoreToCount(inner)
         }
         box.inset(1.3f * d, 1.3f * d)
         val rim = maxOf(0f, r - 1.3f * d)
         val shape = Path().apply { addRoundRect(box, rim, rim, Path.Direction.CW) }
-        paint.color = if (bent && fill == glassTint(dark) && bounds.height() <= 260 * d) {
+        // Con ahorro de batería no hay efecto: fondo casi macizo para que se lea
+        paint.color = if (fill == glassTint(dark) && view != null && Ahorro.on(view.context)) {
+            if (dark) Color.argb(240, 40, 40, 43) else Color.argb(240, 250, 250, 250)
+        } else if (bent && fill == glassTint(dark) && bounds.height() <= 260 * d) {
             if (dark) Color.argb(75, 40, 40, 45) else Color.argb(110, 250, 250, 252)
         } else fill
         c.drawPath(shape, paint)

@@ -253,6 +253,7 @@ class Glass(context: Context, private val source: View, private val dark: Boolea
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val node = if (Build.VERSION.SDK_INT >= 31) RenderNode("glass") else null
     private var liquid: Any? = null
+    private var soft: RenderEffect? = null
     var clear = false // cristal transparente estilo iOS 27
         set(value) { field = value; if (value) elevation = 0f } // sin sombra: se veía oscura a través del cristal
     init {
@@ -269,9 +270,9 @@ class Glass(context: Context, private val source: View, private val dark: Boolea
         val shape = Path().apply { addRoundRect(0f, 0f, w, h, rad, rad, Path.Direction.CW) }
         val layer = if (fade == 0) c.save() else c.saveLayer(0f, 0f, w, h, null)
         c.clipPath(shape)
-        val blur = Build.VERSION.SDK_INT >= 31 && node != null && c.isHardwareAccelerated
+        val blur = Build.VERSION.SDK_INT >= 31 && node != null && c.isHardwareAccelerated && !Ahorro.on(context)
         // Dentro de la captura de otro cristal se reutiliza lo ya grabado
-        if (Build.VERSION.SDK_INT >= 31 && node != null && c.isHardwareAccelerated && capturing == 0) {
+        if (Build.VERSION.SDK_INT >= 31 && node != null && blur && capturing == 0) {
             val a = IntArray(2); val b = IntArray(2)
             source.getLocationInWindow(a); getLocationInWindow(b)
             node.setPosition(0, 0, width, height)
@@ -284,11 +285,11 @@ class Glass(context: Context, private val source: View, private val dark: Boolea
                 else { r.translate((a[0] - b[0]).toFloat(), (a[1] - b[1]).toFloat()); source.draw(r) }
             } finally { capturing--; node.endRecording() }
             val radius = BLUR * d
-            // Cristal con refracción y sin desenfoque; las franjas de arriba y abajo sí desenfocan
+            // El mismo desenfoque suave en todo; los cristales además refractan
             node.setRenderEffect(if (Build.VERSION.SDK_INT >= 33 && fade == 0) {
                 val lens = liquid as? Liquid ?: Liquid().also { liquid = it }
-                lens.effect(w, h, rad, d, 0f)
-            } else RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP))
+                lens.effect(w, h, rad, d, radius)
+            } else soft ?: RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP).also { soft = it })
         }
         if (Build.VERSION.SDK_INT >= 31 && node != null && blur && node.hasDisplayList()) c.drawRenderNode(node)
         paint.style = Paint.Style.FILL
@@ -615,6 +616,28 @@ class TapbackGlass(context: Context, private val bar: View, private val thought:
     private val d = resources.displayMetrics.density
     private val lens = Lente()
 
+    // Posición de la barra, la carita y todo lo que hay detrás
+    private var last = 0
+    private fun state(): Int {
+        val group = parent as? ViewGroup ?: return 0
+        val views = (0 until group.indexOfChild(this)).map { group.getChildAt(it) } + bar + thought
+        return views.map { listOf(it.x, it.y, it.scaleX, it.scaleY, it.alpha, it.width, it.height, it.visibility) }
+            .hashCode() * 31 + thought.joined.hashCode()
+    }
+    private val follow = android.view.ViewTreeObserver.OnPreDrawListener {
+        val now = state()
+        if (now != last) { last = now; invalidate() }
+        true
+    }
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        viewTreeObserver.addOnPreDrawListener(follow)
+    }
+    override fun onDetachedFromWindow() {
+        viewTreeObserver.removeOnPreDrawListener(follow)
+        super.onDetachedFromWindow()
+    }
+
     // Lleva una figura al lugar, tamaño y escala que tiene su vista en este cuadro
     private fun place(shape: Path, v: View) = shape.apply {
         transform(v.matrix)
@@ -622,7 +645,6 @@ class TapbackGlass(context: Context, private val bar: View, private val thought:
     }
 
     override fun onDraw(c: Canvas) {
-        postInvalidateOnAnimation() // sigue las animaciones mientras el menú está abierto
         if (bar.visibility != View.VISIBLE) return
         val shape = place(Path().apply {
             addRoundRect(0f, 0f, bar.width.toFloat(), bar.height.toFloat(), 30 * d, 30 * d, Path.Direction.CW)
@@ -635,10 +657,12 @@ class TapbackGlass(context: Context, private val bar: View, private val thought:
         c.clipPath(shape)
         c.translate(box.left, box.top)
         val bent = bar.alpha >= 0.99f &&
-            lens.draw(c, this, box.left, box.top, box.width(), box.height(), box.height() / 2, dark, 0f)
+            lens.draw(c, this, box.left, box.top, box.width(), box.height(), box.height() / 2, dark, BLUR * d)
         c.restoreToCount(save)
         p.style = Paint.Style.FILL
-        p.color = if (bent) { if (dark) Color.argb(75, 40, 40, 45) else Color.argb(110, 250, 250, 252) } else glassTint(dark)
+        p.color = if (bent) { if (dark) Color.argb(75, 40, 40, 45) else Color.argb(110, 250, 250, 252) }
+            else if (Ahorro.on(context)) { if (dark) Color.argb(240, 40, 40, 43) else Color.argb(240, 250, 250, 250) }
+            else glassTint(dark)
         p.alpha = (p.alpha * bar.alpha).toInt()
         c.drawPath(shape, p)
         glassFinish(c, shape, d, dark, bar.alpha)
