@@ -154,8 +154,10 @@ object CheckIn {
             val lm = a.getSystemService(LocationManager::class.java)
             return lm.getProviders(true).mapNotNull { lm.getLastKnownLocation(it) }.maxByOrNull { it.time }
         }
-        // Estimación por distancia en línea recta; no usa tráfico
+        val real = HashMap<Int, Int>()
+        // Ruta real si ya llegó; si no, estimación por distancia en línea recta
         fun minutes(i: Int): Int? {
+            real[i]?.let { return it }
             val from = here() ?: return null
             val to = place?.second ?: return null
             return maxOf(1, (from.distanceTo(to) / 1000.0 * 1.3 / speeds[i].second * 60).toInt())
@@ -193,7 +195,36 @@ object CheckIn {
             setPadding(dp(a, 8), dp(a, 18), 0, dp(a, 8))
         })
         lateinit var fill: () -> Unit
+        val token = prefs(a).getString("mapbox", null).orEmpty()
+        // Tiempos reales por calles (Mapbox); el transporte público sigue siendo aproximado
+        fun routes() {
+            val from = here() ?: return
+            val target = place ?: return
+            if (token.isEmpty()) return
+            listOf(0 to "driving-traffic", 2 to "walking").forEach { (i, profile) ->
+                Thread {
+                    val minutes = try {
+                        val url = java.net.URL(String.format(java.util.Locale.US,
+                            "https://api.mapbox.com/directions/v5/mapbox/%s/%.6f,%.6f;%.6f,%.6f?overview=false&access_token=%s",
+                            profile, from.longitude, from.latitude, target.second.longitude, target.second.latitude,
+                            Uri.encode(token)))
+                        val link = url.openConnection() as java.net.HttpURLConnection
+                        link.connectTimeout = 8000; link.readTimeout = 8000
+                        val json = link.inputStream.bufferedReader().use { it.readText() }
+                        val seconds = org.json.JSONObject(json).getJSONArray("routes").getJSONObject(0).getDouble("duration")
+                        maxOf(1, Math.ceil(seconds / 60).toInt())
+                    } catch (e: Exception) { null }
+                    a.runOnUiThread {
+                        if (minutes != null && place === target && dialog.isShowing) { real[i] = minutes; fill() }
+                    }
+                }.start()
+            }
+        }
+        fun chose(name: String, spot: Location) {
+            place = name to spot; extra = 0; real.clear(); fill(); routes()
+        }
         fun search() {
+            if (token.isNotEmpty()) { pickDestination(a, dark, token, here(), place?.second, ::chose); return }
             val field = EditText(a).apply { hint = "Dirección o lugar"; isSingleLine = true }
             android.app.AlertDialog.Builder(a).setTitle("Destino").setView(field)
                 .setNegativeButton("Cancelar", null)
@@ -206,10 +237,7 @@ object CheckIn {
                         } catch (e: Exception) { null }
                         a.runOnUiThread {
                             if (found == null) Toast.makeText(a, "No encontré ese lugar", Toast.LENGTH_SHORT).show()
-                            else {
-                                place = query to Location("").apply { latitude = found.latitude; longitude = found.longitude }
-                                extra = 0; fill()
-                            }
+                            else chose(query, Location("").apply { latitude = found.latitude; longitude = found.longitude })
                         }
                     }.start()
                 }.show()
@@ -229,7 +257,12 @@ object CheckIn {
                     val map = ImageView(a).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
                     val frame = FrameLayout(a)
                     frame.addView(map, FrameLayout.LayoutParams(-1, -1))
-                    // Marcador rojo sobre el centro del mapa
+                    // Zona de llegada y marcador rojo sobre el centro del mapa
+                    frame.addView(android.view.View(a).apply {
+                        background = GradientDrawable().apply {
+                            shape = GradientDrawable.OVAL; setColor(Color.argb(45, 10, 132, 255)); setStroke(dp(a, 2), blue)
+                        }
+                    }, FrameLayout.LayoutParams(dp(a, 110), dp(a, 110), Gravity.CENTER))
                     frame.addView(Icon(a, "mappin", Color.WHITE).apply {
                         background = shape(a, Color.rgb(255, 45, 85), 22); elevation = dp(a, 4).toFloat()
                     }, FrameLayout.LayoutParams(dp(a, 44), dp(a, 44), Gravity.CENTER))
