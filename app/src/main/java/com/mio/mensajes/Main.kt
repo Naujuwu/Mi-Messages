@@ -1146,6 +1146,15 @@ class MainActivity : Activity() {
     private fun sp(value: Int) = (value * resources.displayMetrics.scaledDensity).toInt()
 
     private fun springy(v: View) {
+        // Que los contenedores no lo recorten cuando crece
+        v.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(view: View) {
+                var up = view.parent
+                var level = 0
+                while (up is ViewGroup && level++ < 4) { up.clipChildren = false; up = up.parent }
+            }
+            override fun onViewDetachedFromWindow(view: View) {}
+        })
         // Los botones pequeños crecen más que las barras anchas
         v.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
             if (right - left == oldRight - oldLeft) return@addOnLayoutChangeListener
