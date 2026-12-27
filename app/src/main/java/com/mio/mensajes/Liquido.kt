@@ -17,7 +17,7 @@ class Liquid {
         lens.setFloatUniform("size", w, h)
         lens.setFloatUniform("radius", radius)
         lens.setFloatUniform("bezel", bezel)
-        lens.setFloatUniform("shift", bezel * 0.9f)
+        lens.setFloatUniform("shift", bezel * 0.32f)
         val bent = RenderEffect.createRuntimeShaderEffect(lens, "content")
         return if (blur > 0f) RenderEffect.createChainEffect(bent, soft) else bent
     }
@@ -37,9 +37,8 @@ class Liquid {
                 n *= sign(c);
                 float t = clamp(1.0 + dist / bezel, 0.0, 1.0);
                 float bend = t * t * t * shift;
+                // Los tres colores juntos: separarlos pintaba arcoíris en el texto
                 half4 color = content.eval(p - n * bend);
-                color.r = content.eval(p - n * bend * 1.12).r;
-                color.b = content.eval(p - n * bend * 0.88).b;
                 float side = dot(n, float2(-0.707, -0.707));
                 color.rgb += half3(pow(t, 5.0) * side * side * 0.14);
                 return color;
