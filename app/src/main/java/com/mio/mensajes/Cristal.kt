@@ -125,17 +125,26 @@ fun glassFinish(c: Canvas, shape: Path, d: Float, dark: Boolean, alpha: Float = 
     p.shader = android.graphics.LinearGradient(0f, box.top, 0f, box.top + box.height() * 0.55f,
         white(if (dark) 7 else 70), white(0), Shader.TileMode.CLAMP)
     c.drawPath(shape, p)
-    p.shader = null
     p.style = Paint.Style.STROKE
-    p.strokeWidth = (if (dark) 1.8f else 2.6f) * d
-    p.color = android.graphics.Color.argb(((if (dark) 45 else 24) * alpha).toInt(), 0, 0, 0)
-    c.drawPath(shape, p)
-    p.strokeWidth = (if (dark) 0.7f else 1.2f) * d
+    // Los bordes van solo por fuera: se recorta el interior y queda la mitad exterior del trazo
+    val save = c.save()
+    c.clipOutPath(shape)
     p.color = android.graphics.Color.BLACK
-    p.shader = android.graphics.LinearGradient(0f, box.top, 0f, box.bottom,
-        intArrayOf(white(if (dark) 42 else 240), white(if (dark) 8 else 130), white(if (dark) 26 else 220)),
-        floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
+    val side = minOf(0.5f, 24 * d / maxOf(1f, box.width()))
+    // Negro a los lados
+    val black = android.graphics.Color.argb(((if (dark) 150 else 55) * alpha).toInt(), 0, 0, 0)
+    p.strokeWidth = 2.6f * d
+    p.shader = android.graphics.LinearGradient(box.left, 0f, box.right, 0f,
+        intArrayOf(black, 0, 0, black), floatArrayOf(0f, side, 1f - side, 1f), Shader.TileMode.CLAMP)
     c.drawPath(shape, p)
+    // Blanco suave arriba y abajo
+    val light = white(if (dark) 70 else 210)
+    val edge = minOf(0.5f, 16 * d / maxOf(1f, box.height()))
+    p.strokeWidth = 2.2f * d
+    p.shader = android.graphics.LinearGradient(0f, box.top, 0f, box.bottom,
+        intArrayOf(light, white(0), white(0), light), floatArrayOf(0f, edge, 1f - edge, 1f), Shader.TileMode.CLAMP)
+    c.drawPath(shape, p)
+    c.restoreToCount(save)
 }
 
 // Fondo de cristal para menús, barras y botones; "fill" permite botones de color.
@@ -146,14 +155,15 @@ class LiquidGlass(private val d: Float, private val dark: Boolean, private val r
     private val lens = Lente()
     private var opacity = 255
     private var watching = false
-    private val last = IntArray(2)
+    private val spot = IntArray(2)
+    private var last = 0
     private fun corner() = minOf(radius * d, bounds.width() / 2f, bounds.height() / 2f)
 
-    // Si la vista se mueve, se vuelve a mirar lo que tiene detrás
+    // Si la vista o algo de detrás cambia, se vuelve a capturar en ese mismo cuadro
     private fun watch(view: View) {
         if (watching || !view.isAttachedToWindow) return
         watching = true
-        view.getLocationOnScreen(last)
+        last = behindState(view, spot)
         view.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
                 if (!view.isAttachedToWindow || view.background !== this@LiquidGlass) {
@@ -161,9 +171,8 @@ class LiquidGlass(private val d: Float, private val dark: Boolean, private val r
                     view.viewTreeObserver.removeOnPreDrawListener(this)
                     return true
                 }
-                val now = IntArray(2)
-                view.getLocationOnScreen(now)
-                if (now[0] != last[0] || now[1] != last[1]) { last[0] = now[0]; last[1] = now[1]; invalidateSelf() }
+                val now = behindState(view, spot)
+                if (now != last) { last = now; invalidateSelf() }
                 return true
             }
         })
@@ -183,7 +192,8 @@ class LiquidGlass(private val d: Float, private val dark: Boolean, private val r
         if (view != null && Color.alpha(fill) < 250) {
             watch(view)
             val inner = c.save()
-            c.clipPath(Path().apply { addRoundRect(box, r, r, Path.Direction.CW) })
+            c.clipPath(Path().apply { addRoundRect(box.left + 1.3f * d, box.top + 1.3f * d, box.right - 1.3f * d,
+                box.bottom - 1.3f * d, r - 1.3f * d, r - 1.3f * d, Path.Direction.CW) })
             c.translate(box.left, box.top)
             bent = lens.draw(c, view, box.left, box.top, box.width(), box.height(), r, dark, BLUR * d)
             c.restoreToCount(inner)

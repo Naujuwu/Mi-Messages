@@ -264,12 +264,33 @@ class Glass(context: Context, private val source: View, private val dark: Boolea
             }
         }
     }
+    // Si algo de detrás cambia, se vuelve a capturar en ese mismo cuadro
+    private val spot = IntArray(2)
+    private var last = 0
+    private val follow = android.view.ViewTreeObserver.OnPreDrawListener {
+        if (isShown) {
+            val now = behindState(this, spot)
+            if (now != last) { last = now; invalidate() }
+        }
+        true
+    }
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        viewTreeObserver.addOnPreDrawListener(follow)
+    }
+    override fun onDetachedFromWindow() {
+        viewTreeObserver.removeOnPreDrawListener(follow)
+        super.onDetachedFromWindow()
+    }
+
     override fun onDraw(c: Canvas) {
         val w = width.toFloat(); val h = height.toFloat()
         val rad = if (fade == 0) minOf(h / 2, corner * d) else 0f
         val shape = Path().apply { addRoundRect(0f, 0f, w, h, rad, rad, Path.Direction.CW) }
         val layer = if (fade == 0) c.save() else c.saveLayer(0f, 0f, w, h, null)
-        c.clipPath(shape)
+        // El cuerpo deja un margen para que los bordes queden por fuera
+        if (fade == 0) c.clipPath(Path().apply { addRoundRect(1.3f * d, 1.3f * d, w - 1.3f * d, h - 1.3f * d, rad, rad, Path.Direction.CW) })
+        else c.clipPath(shape)
         val blur = Build.VERSION.SDK_INT >= 31 && node != null && c.isHardwareAccelerated && !Ahorro.on(context)
         // Dentro de la captura de otro cristal se reutiliza lo ya grabado
         if (Build.VERSION.SDK_INT >= 31 && node != null && blur && capturing == 0) {

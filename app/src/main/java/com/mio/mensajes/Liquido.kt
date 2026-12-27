@@ -111,6 +111,42 @@ object Ahorro {
     }
 }
 
+// Huella de todo lo que hay detrás de una vista: cambia en cuanto algo se mueve, se desvanece o se desplaza
+private fun mix(h: Int, v: View, depth: Int): Int {
+    var n = h * 31 + v.visibility
+    if (v.visibility != View.VISIBLE) return n
+    n = n * 31 + v.x.toBits()
+    n = n * 31 + v.y.toBits()
+    n = n * 31 + v.scaleX.toBits()
+    n = n * 31 + v.scaleY.toBits()
+    n = n * 31 + v.rotation.toBits()
+    n = n * 31 + v.alpha.toBits()
+    n = n * 31 + v.width
+    n = n * 31 + v.height
+    n = n * 31 + v.scrollX
+    n = n * 31 + v.scrollY
+    if (v is ViewGroup && depth > 0) for (i in 0 until v.childCount) n = mix(n, v.getChildAt(i), depth - 1)
+    return n
+}
+
+fun behindState(view: View, spot: IntArray): Int {
+    view.getLocationOnScreen(spot)
+    var n = spot[0] * 31 + spot[1]
+    var child = view
+    while (child.id != android.R.id.content) {
+        val parent = child.parent as? ViewGroup ?: break
+        n = n * 31 + parent.scrollX
+        n = n * 31 + parent.scrollY
+        val at = parent.indexOfChild(child)
+        for (i in 0 until parent.childCount) {
+            val other = parent.getChildAt(i)
+            if (other !== child && (other.z < child.z || (other.z == child.z && i < at))) n = mix(n, other, 3)
+        }
+        child = parent
+    }
+    return n
+}
+
 // La misma lente de los botones, para cualquier fondo o forma
 class Lente {
     companion object {
