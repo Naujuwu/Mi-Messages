@@ -11,14 +11,15 @@ class Liquid {
     private val shader = try { RuntimeShader(CODE) } catch (e: Exception) { null }
 
     fun effect(w: Float, h: Float, radius: Float, d: Float, blur: Float): RenderEffect {
-        val soft = RenderEffect.createBlurEffect(blur, blur, Shader.TileMode.CLAMP)
+        val soft = RenderEffect.createBlurEffect(maxOf(blur, 0.1f), maxOf(blur, 0.1f), Shader.TileMode.CLAMP)
         val lens = shader ?: return soft
         val bezel = minOf(22 * d, h / 2)
         lens.setFloatUniform("size", w, h)
         lens.setFloatUniform("radius", radius)
         lens.setFloatUniform("bezel", bezel)
         lens.setFloatUniform("shift", bezel * 0.9f)
-        return RenderEffect.createChainEffect(RenderEffect.createRuntimeShaderEffect(lens, "content"), soft)
+        val bent = RenderEffect.createRuntimeShaderEffect(lens, "content")
+        return if (blur > 0f) RenderEffect.createChainEffect(bent, soft) else bent
     }
 
     private companion object {
@@ -40,7 +41,7 @@ class Liquid {
                 color.r = content.eval(p - n * bend * 1.12).r;
                 color.b = content.eval(p - n * bend * 0.88).b;
                 float side = dot(n, float2(-0.707, -0.707));
-                color.rgb += half3(pow(t, 5.0) * side * side * 0.45);
+                color.rgb += half3(pow(t, 5.0) * side * side * 0.14);
                 return color;
             }
         """

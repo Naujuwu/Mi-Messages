@@ -121,17 +121,17 @@ fun glassFinish(c: Canvas, shape: Path, d: Float, dark: Boolean, alpha: Float = 
     fun white(a: Int) = android.graphics.Color.argb((a * alpha).toInt(), 255, 255, 255)
     val p = Paint(Paint.ANTI_ALIAS_FLAG)
     p.shader = android.graphics.LinearGradient(0f, box.top, 0f, box.top + box.height() * 0.55f,
-        white(if (dark) 22 else 70), white(0), Shader.TileMode.CLAMP)
+        white(if (dark) 7 else 70), white(0), Shader.TileMode.CLAMP)
     c.drawPath(shape, p)
     p.shader = null
     p.style = Paint.Style.STROKE
-    p.strokeWidth = 2.6f * d
-    p.color = android.graphics.Color.argb(((if (dark) 80 else 24) * alpha).toInt(), 0, 0, 0)
+    p.strokeWidth = (if (dark) 1.8f else 2.6f) * d
+    p.color = android.graphics.Color.argb(((if (dark) 45 else 24) * alpha).toInt(), 0, 0, 0)
     c.drawPath(shape, p)
-    p.strokeWidth = 1.2f * d
+    p.strokeWidth = (if (dark) 0.7f else 1.2f) * d
     p.color = android.graphics.Color.BLACK
     p.shader = android.graphics.LinearGradient(0f, box.top, 0f, box.bottom,
-        intArrayOf(white(if (dark) 105 else 240), white(if (dark) 22 else 130), white(if (dark) 80 else 220)),
+        intArrayOf(white(if (dark) 42 else 240), white(if (dark) 8 else 130), white(if (dark) 26 else 220)),
         floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
     c.drawPath(shape, p)
 }

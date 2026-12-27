@@ -281,14 +281,17 @@ class Glass(context: Context, private val source: View, private val dark: Boolea
             source.draw(r)
             node.endRecording()
             val radius = BLUR * d
+            // Cristal con refracción y sin desenfoque; las franjas de arriba y abajo sí desenfocan
             node.setRenderEffect(if (Build.VERSION.SDK_INT >= 33 && fade == 0) {
                 val lens = liquid as? Liquid ?: Liquid().also { liquid = it }
-                lens.effect(w, h, rad, d, radius)
+                lens.effect(w, h, rad, d, 0f)
             } else RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP))
             c.drawRenderNode(node)
         }
         paint.style = Paint.Style.FILL
-        paint.color = if (blur) glassTint(dark)
+        val refracts = Build.VERSION.SDK_INT >= 33 && fade == 0
+        paint.color = if (blur && refracts) { if (dark) Color.argb(75, 40, 40, 45) else Color.argb(110, 250, 250, 252) }
+            else if (blur) glassTint(dark)
             else if (dark) Color.argb(240, 40, 40, 43) else Color.argb(240, 250, 250, 250)
         // Arriba y abajo solo desenfoque, sin velo blanco ni negro
         if (fade == 0) c.drawPaint(paint)
@@ -4481,7 +4484,11 @@ class MainActivity : Activity() {
             inputMethodMode = PopupWindow.INPUT_METHOD_NOT_NEEDED
             isClippingEnabled = false
         }
-        val panel = Glass(this, source, dark, 0, 40).apply { clipToOutline = true; isClickable = true }
+        val panel = Glass(this, source, dark, 0, 40).apply {
+            clipToOutline = true; isClickable = true
+            // El mismo fondo que ven la barra y los botones; sin él el menú salía negro
+            if (behind == null) backdrop = glasses.firstNotNullOfOrNull { it.backdrop }
+        }
         val spot = IntArray(2); val base = IntArray(2)
         anchor.getLocationInWindow(spot); root.getLocationInWindow(base)
         val anchorTop = spot[1] - base[1]
@@ -5875,6 +5882,9 @@ class MainActivity : Activity() {
                 (target as? ThreadBox)?.to = item
             } else {
                 val row = FrameLayout(this)
+                // Los stickers sobresalen de la burbuja: que ningún contenedor los recorte
+                row.clipChildren = false; row.clipToPadding = false
+                (box as? ViewGroup)?.clipChildren = false
                 val check = Icon(this, "check", Color.WHITE)
                 fun paint() {
                     check.background = GradientDrawable().apply {
