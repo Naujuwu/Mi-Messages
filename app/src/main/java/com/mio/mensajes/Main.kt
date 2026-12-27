@@ -248,6 +248,7 @@ class Icon(context: Context, private val kind: String, var color: Int) : View(co
 
 class Glass(context: Context, private val source: View, private val dark: Boolean, private val fade: Int,
     private val corner: Int = 24) : FrameLayout(context) {
+    private companion object { var capturing = 0 }
     var backdrop: Drawable? = null // fondo del chat que debe verse a través del cristal
     private val d = resources.displayMetrics.density
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -263,6 +264,37 @@ class Glass(context: Context, private val source: View, private val dark: Boolea
             }
         }
     }
+    // Todas las capas que quedan debajo de este cristal, en el orden en que se ven
+    private fun drawBehind(c: Canvas) {
+        val chain = ArrayList<View>()
+        var view: View = this
+        chain.add(view)
+        while (view.id != android.R.id.content) { view = view.parent as? View ?: break; chain.add(view) }
+        chain.reverse()
+        val spot = IntArray(2); val base = IntArray(2)
+        getLocationInWindow(spot); view.getLocationInWindow(base)
+        c.translate((base[0] - spot[0]).toFloat(), (base[1] - spot[1]).toFloat())
+        for (i in 0 until chain.size - 1) {
+            val parent = chain[i] as ViewGroup
+            val next = chain[i + 1]
+            parent.background?.draw(c)
+            val layers = (0 until parent.childCount).map { parent.getChildAt(it) }.sortedBy { it.z }
+            for (child in layers) {
+                if (child === next) break
+                if (child.visibility != View.VISIBLE || child.alpha <= 0f) continue
+                val save = c.save()
+                c.translate((child.left - parent.scrollX).toFloat(), (child.top - parent.scrollY).toFloat())
+                c.concat(child.matrix)
+                if (child.alpha < 1f) c.saveLayerAlpha(0f, 0f, child.width.toFloat(), child.height.toFloat(), (child.alpha * 255).toInt())
+                c.translate(-child.scrollX.toFloat(), -child.scrollY.toFloat())
+                child.draw(c)
+                c.restoreToCount(save)
+            }
+            c.translate((next.left - parent.scrollX).toFloat(), (next.top - parent.scrollY).toFloat())
+            c.concat(next.matrix)
+        }
+    }
+
     override fun onDraw(c: Canvas) {
         val w = width.toFloat(); val h = height.toFloat()
         val rad = if (fade == 0) minOf(h / 2, corner * d) else 0f
@@ -270,24 +302,27 @@ class Glass(context: Context, private val source: View, private val dark: Boolea
         val layer = if (fade == 0) c.save() else c.saveLayer(0f, 0f, w, h, null)
         c.clipPath(shape)
         val blur = Build.VERSION.SDK_INT >= 31 && node != null && c.isHardwareAccelerated
-        if (Build.VERSION.SDK_INT >= 31 && node != null && c.isHardwareAccelerated) {
+        // Dentro de la captura de otro cristal se reutiliza lo ya grabado
+        if (Build.VERSION.SDK_INT >= 31 && node != null && c.isHardwareAccelerated && capturing == 0) {
             val a = IntArray(2); val b = IntArray(2)
             source.getLocationInWindow(a); getLocationInWindow(b)
             node.setPosition(0, 0, width, height)
             val r = node.beginRecording()
             r.drawColor(if (dark) Color.BLACK else Color.WHITE)
             backdrop?.let { it.setBounds(-b[0], -b[1], rootView.width - b[0], rootView.height - b[1]); it.draw(r) }
-            r.translate((a[0] - b[0]).toFloat(), (a[1] - b[1]).toFloat())
-            source.draw(r)
-            node.endRecording()
+            capturing++
+            try {
+                if (source.rootView === rootView) drawBehind(r)
+                else { r.translate((a[0] - b[0]).toFloat(), (a[1] - b[1]).toFloat()); source.draw(r) }
+            } finally { capturing--; node.endRecording() }
             val radius = BLUR * d
             // Cristal con refracción y sin desenfoque; las franjas de arriba y abajo sí desenfocan
             node.setRenderEffect(if (Build.VERSION.SDK_INT >= 33 && fade == 0) {
                 val lens = liquid as? Liquid ?: Liquid().also { liquid = it }
                 lens.effect(w, h, rad, d, 0f)
             } else RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP))
-            c.drawRenderNode(node)
         }
+        if (Build.VERSION.SDK_INT >= 31 && node != null && blur && node.hasDisplayList()) c.drawRenderNode(node)
         paint.style = Paint.Style.FILL
         val refracts = Build.VERSION.SDK_INT >= 33 && fade == 0
         paint.color = if (blur && refracts) { if (dark) Color.argb(75, 40, 40, 45) else Color.argb(110, 250, 250, 252) }
@@ -4484,7 +4519,7 @@ class MainActivity : Activity() {
             inputMethodMode = PopupWindow.INPUT_METHOD_NOT_NEEDED
             isClippingEnabled = false
         }
-        val panel = Glass(this, source, dark, 0, 40).apply {
+        val panel = Glass(this, behind ?: root, dark, 0, 40).apply {
             clipToOutline = true; isClickable = true
             // El mismo fondo que ven la barra y los botones; sin él el menú salía negro
             if (behind == null) backdrop = glasses.firstNotNullOfOrNull { it.backdrop }
