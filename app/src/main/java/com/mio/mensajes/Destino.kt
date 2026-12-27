@@ -128,7 +128,7 @@ moved();
 
     val card = LinearLayout(a).apply {
         orientation = LinearLayout.VERTICAL; setPadding(px(16), px(14), px(16), px(14))
-        background = LiquidGlass(d, dark, 26, if (dark) Color.argb(235, 28, 28, 30) else Color.argb(240, 248, 248, 250))
+        background = LiquidGlass(d, dark, 26)
     }
     card.addView(address.apply { maxLines = 2 })
     card.addView(label("Usar este destino", 17f, Color.WHITE).apply {

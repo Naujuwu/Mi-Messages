@@ -1,5 +1,11 @@
 package com.mio.mensajes
 
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.RenderNode
+import android.os.Build
+import android.view.View
+import android.view.ViewGroup
 import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.graphics.Shader
@@ -44,5 +50,84 @@ class Liquid {
                 return color;
             }
         """
+    }
+}
+
+// Mayor que cero mientras un cristal graba lo que tiene detrás
+var capturing = 0
+
+// Todas las capas que quedan debajo de este cristal, en el orden en que se ven
+fun drawBehind(target: View, c: Canvas) {
+    val chain = ArrayList<View>()
+    var view: View = target
+    chain.add(view)
+    while (view.id != android.R.id.content) { view = view.parent as? View ?: break; chain.add(view) }
+    chain.reverse()
+    val spot = IntArray(2); val base = IntArray(2)
+    target.getLocationInWindow(spot); view.getLocationInWindow(base)
+    c.translate((base[0] - spot[0]).toFloat(), (base[1] - spot[1]).toFloat())
+    for (i in 0 until chain.size - 1) {
+        val parent = chain[i] as ViewGroup
+        val next = chain[i + 1]
+        parent.background?.draw(c)
+        val layers = (0 until parent.childCount).map { parent.getChildAt(it) }.sortedBy { it.z }
+        for (child in layers) {
+            if (child === next) break
+            if (child.visibility != View.VISIBLE || child.alpha <= 0f) continue
+            val save = c.save()
+            c.translate((child.left - parent.scrollX).toFloat(), (child.top - parent.scrollY).toFloat())
+            c.concat(child.matrix)
+            if (child.alpha < 1f) c.saveLayerAlpha(0f, 0f, child.width.toFloat(), child.height.toFloat(), (child.alpha * 255).toInt())
+            c.translate(-child.scrollX.toFloat(), -child.scrollY.toFloat())
+            child.draw(c)
+            c.restoreToCount(save)
+        }
+        c.translate((next.left - parent.scrollX).toFloat(), (next.top - parent.scrollY).toFloat())
+        c.concat(next.matrix)
+    }
+}
+
+// La misma lente de los botones, para cualquier fondo o forma
+class Lente {
+    companion object {
+        // La pantalla principal: es lo que se ve detrás de los diálogos, que son otra ventana
+        var page: java.lang.ref.WeakReference<View>? = null
+    }
+    private val node = if (Build.VERSION.SDK_INT >= 31) RenderNode("lente") else null
+    private var liquid: Any? = null
+
+    // Dibuja en (0,0)-(w,h) lo que hay detrás de "view", curvado. "x" e "y" son la posición de esa zona dentro de la vista.
+    // Devuelve false si no se puede (Android anterior al 13 o dibujo por software)
+    fun draw(c: Canvas, view: View, x: Float, y: Float, w: Float, h: Float, radius: Float,
+        dark: Boolean, blur: Float): Boolean {
+        if (Build.VERSION.SDK_INT < 33 || node == null || !c.isHardwareAccelerated || w < 1f || h < 1f) return false
+        if (capturing > 0) {
+            // Dentro de otra captura se reutiliza lo ya grabado
+            if (!node.hasDisplayList()) { view.post { view.invalidate() }; return false }
+            c.drawRenderNode(node)
+            return true
+        }
+        node.setPosition(0, 0, w.toInt(), h.toInt())
+        val r = node.beginRecording()
+        r.drawColor(if (dark) Color.BLACK else Color.WHITE)
+        capturing++
+        try {
+            r.translate(-x, -y)
+            val main = page?.get()
+            if (main != null && main.isAttachedToWindow && main.rootView !== view.rootView) {
+                val from = IntArray(2); val to = IntArray(2)
+                main.getLocationOnScreen(from); view.getLocationOnScreen(to)
+                val save = r.save()
+                r.translate((from[0] - to[0]).toFloat(), (from[1] - to[1]).toFloat())
+                main.draw(r)
+                r.restoreToCount(save)
+            }
+            drawBehind(view, r)
+        } finally { capturing--; node.endRecording() }
+        val d = view.resources.displayMetrics.density
+        val lens = liquid as? Liquid ?: Liquid().also { liquid = it }
+        node.setRenderEffect(lens.effect(w, h, radius, d, blur))
+        c.drawRenderNode(node)
+        return true
     }
 }

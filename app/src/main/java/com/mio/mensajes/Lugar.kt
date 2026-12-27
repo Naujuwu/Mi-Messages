@@ -477,7 +477,7 @@ new mapboxgl.Marker({element: me}).setLngLat($point).addTo(map);
         })
         fun button(name: String, color: Int, tap: () -> Unit) = TextView(c).apply {
             text = name; textSize = 17f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
-            background = GradientDrawable().apply { setColor(color); cornerRadius = px(c, 26).toFloat() }
+            background = LiquidGlass(c.resources.displayMetrics.density, true, 26, color)
             setOnClickListener { tap() }
         }
         val row = LinearLayout(c)
@@ -502,7 +502,7 @@ new mapboxgl.Marker({element: me}).setLngLat($point).addTo(map);
 
         root.addView(TextView(c).apply {
             text = "Mapbox"; textSize = 13f; setTextColor(Color.WHITE)
-            background = GradientDrawable().apply { setColor(Color.argb(170, 40, 40, 42)); cornerRadius = px(c, 14).toFloat() }
+            background = LiquidGlass(c.resources.displayMetrics.density, true, 14, Color.argb(120, 40, 40, 42))
             setPadding(px(c, 12), px(c, 6), px(c, 12), px(c, 6))
             setOnClickListener { askToken(c) { found?.let { load(map, it.latitude, it.longitude, 800, tall); interactive() } } }
         }, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { topMargin = px(c, 30); rightMargin = px(c, 14) })

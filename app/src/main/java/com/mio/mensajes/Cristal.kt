@@ -3,6 +3,7 @@ package com.mio.mensajes
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
@@ -10,6 +11,7 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.drawable.Drawable
 import android.view.View
+import android.view.ViewTreeObserver
 
 // Contorno de la burbuja en un solo trazo, con la cola a la derecha, sin picos en la unión
 fun bubblePath(w: Float, h: Float, d: Float, tail: Boolean, inset: Float = 0f): Path {
@@ -136,25 +138,75 @@ fun glassFinish(c: Canvas, shape: Path, d: Float, dark: Boolean, alpha: Float = 
     c.drawPath(shape, p)
 }
 
-// Fondo de cristal para menús, barras y botones; "fill" permite botones de color
+// Fondo de cristal para menús, barras y botones; "fill" permite botones de color.
+// "top" redondea solo las esquinas de arriba (paneles que salen desde abajo)
 class LiquidGlass(private val d: Float, private val dark: Boolean, private val radius: Int,
-    private val fill: Int = glassTint(dark)) : Drawable() {
+    private val fill: Int = glassTint(dark), private val top: Boolean = false) : Drawable() {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val lens = Lente()
     private var opacity = 255
+    private var watching = false
+    private val last = IntArray(2)
     private fun corner() = minOf(radius * d, bounds.width() / 2f, bounds.height() / 2f)
 
-    override fun draw(c: Canvas) {
-        val box = RectF(bounds)
-        box.inset(1.3f * d, 1.3f * d)
-        val r = maxOf(0f, corner() - 1.3f * d)
-        val shape = Path().apply { addRoundRect(box, r, r, Path.Direction.CW) }
-        paint.color = fill
-        paint.alpha = paint.alpha * opacity / 255
-        c.drawPath(shape, paint)
-        glassFinish(c, shape, d, dark, opacity / 255f)
+    // Si la vista se mueve, se vuelve a mirar lo que tiene detrás
+    private fun watch(view: View) {
+        if (watching || !view.isAttachedToWindow) return
+        watching = true
+        view.getLocationOnScreen(last)
+        view.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if (!view.isAttachedToWindow || view.background !== this@LiquidGlass) {
+                    watching = false
+                    view.viewTreeObserver.removeOnPreDrawListener(this)
+                    return true
+                }
+                val now = IntArray(2)
+                view.getLocationOnScreen(now)
+                if (now[0] != last[0] || now[1] != last[1]) { last[0] = now[0]; last[1] = now[1]; invalidateSelf() }
+                return true
+            }
+        })
     }
 
-    override fun getOutline(o: android.graphics.Outline) { o.setRoundRect(bounds, corner()) }
+    override fun draw(c: Canvas) {
+        if (bounds.isEmpty) return
+        val r = corner()
+        val box = RectF(bounds)
+        if (top) box.bottom += r + 2 * d
+        val save = c.save()
+        c.clipRect(bounds)
+        val layer = if (opacity < 255) c.saveLayerAlpha(box, opacity) else -1
+        val view = callback as? View
+        var bent = false
+        // Los botones de color macizo no dejan ver nada detrás
+        if (view != null && Color.alpha(fill) < 250) {
+            watch(view)
+            val inner = c.save()
+            c.clipPath(Path().apply { addRoundRect(box, r, r, Path.Direction.CW) })
+            c.translate(box.left, box.top)
+            // Los paneles grandes desenfocan un poco para que se lea lo de encima
+            val big = bounds.height() > 260 * d
+            bent = lens.draw(c, view, box.left, box.top, box.width(), box.height(), r, dark, if (big) BLUR * d else 0f)
+            c.restoreToCount(inner)
+        }
+        box.inset(1.3f * d, 1.3f * d)
+        val rim = maxOf(0f, r - 1.3f * d)
+        val shape = Path().apply { addRoundRect(box, rim, rim, Path.Direction.CW) }
+        paint.color = if (bent && fill == glassTint(dark) && bounds.height() <= 260 * d) {
+            if (dark) Color.argb(75, 40, 40, 45) else Color.argb(110, 250, 250, 252)
+        } else fill
+        c.drawPath(shape, paint)
+        glassFinish(c, shape, d, dark)
+        if (layer != -1) c.restoreToCount(layer)
+        c.restoreToCount(save)
+    }
+
+    override fun getOutline(o: android.graphics.Outline) {
+        val r = corner()
+        o.setRoundRect(bounds.left, bounds.top, bounds.right, bounds.bottom + if (top) r.toInt() else 0, r)
+        o.alpha = 0.5f
+    }
     override fun setAlpha(a: Int) { opacity = a; invalidateSelf() }
     override fun setColorFilter(f: android.graphics.ColorFilter?) { paint.colorFilter = f }
     @Deprecated("") override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT

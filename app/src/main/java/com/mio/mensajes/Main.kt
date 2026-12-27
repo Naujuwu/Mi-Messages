@@ -248,7 +248,6 @@ class Icon(context: Context, private val kind: String, var color: Int) : View(co
 
 class Glass(context: Context, private val source: View, private val dark: Boolean, private val fade: Int,
     private val corner: Int = 24) : FrameLayout(context) {
-    private companion object { var capturing = 0 }
     var backdrop: Drawable? = null // fondo del chat que debe verse a través del cristal
     private val d = resources.displayMetrics.density
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -264,37 +263,6 @@ class Glass(context: Context, private val source: View, private val dark: Boolea
             }
         }
     }
-    // Todas las capas que quedan debajo de este cristal, en el orden en que se ven
-    private fun drawBehind(c: Canvas) {
-        val chain = ArrayList<View>()
-        var view: View = this
-        chain.add(view)
-        while (view.id != android.R.id.content) { view = view.parent as? View ?: break; chain.add(view) }
-        chain.reverse()
-        val spot = IntArray(2); val base = IntArray(2)
-        getLocationInWindow(spot); view.getLocationInWindow(base)
-        c.translate((base[0] - spot[0]).toFloat(), (base[1] - spot[1]).toFloat())
-        for (i in 0 until chain.size - 1) {
-            val parent = chain[i] as ViewGroup
-            val next = chain[i + 1]
-            parent.background?.draw(c)
-            val layers = (0 until parent.childCount).map { parent.getChildAt(it) }.sortedBy { it.z }
-            for (child in layers) {
-                if (child === next) break
-                if (child.visibility != View.VISIBLE || child.alpha <= 0f) continue
-                val save = c.save()
-                c.translate((child.left - parent.scrollX).toFloat(), (child.top - parent.scrollY).toFloat())
-                c.concat(child.matrix)
-                if (child.alpha < 1f) c.saveLayerAlpha(0f, 0f, child.width.toFloat(), child.height.toFloat(), (child.alpha * 255).toInt())
-                c.translate(-child.scrollX.toFloat(), -child.scrollY.toFloat())
-                child.draw(c)
-                c.restoreToCount(save)
-            }
-            c.translate((next.left - parent.scrollX).toFloat(), (next.top - parent.scrollY).toFloat())
-            c.concat(next.matrix)
-        }
-    }
-
     override fun onDraw(c: Canvas) {
         val w = width.toFloat(); val h = height.toFloat()
         val rad = if (fade == 0) minOf(h / 2, corner * d) else 0f
@@ -312,7 +280,7 @@ class Glass(context: Context, private val source: View, private val dark: Boolea
             backdrop?.let { it.setBounds(-b[0], -b[1], rootView.width - b[0], rootView.height - b[1]); it.draw(r) }
             capturing++
             try {
-                if (source.rootView === rootView) drawBehind(r)
+                if (source.rootView === rootView) drawBehind(this, r)
                 else { r.translate((a[0] - b[0]).toFloat(), (a[1] - b[1]).toFloat()); source.draw(r) }
             } finally { capturing--; node.endRecording() }
             val radius = BLUR * d
@@ -645,6 +613,7 @@ class TapbackGlass(context: Context, private val bar: View, private val thought:
     private val dark: Boolean) : View(context) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val d = resources.displayMetrics.density
+    private val lens = Lente()
 
     // Lleva una figura al lugar, tamaño y escala que tiene su vista en este cuadro
     private fun place(shape: Path, v: View) = shape.apply {
@@ -659,7 +628,17 @@ class TapbackGlass(context: Context, private val bar: View, private val thought:
             addRoundRect(0f, 0f, bar.width.toFloat(), bar.height.toFloat(), 30 * d, 30 * d, Path.Direction.CW)
         }, bar)
         if (thought.joined) shape.op(place(thought.outline(), thought), Path.Op.UNION)
-        p.style = Paint.Style.FILL; p.color = glassTint(dark)
+        val box = RectF()
+        place(Path().apply { addRect(0f, 0f, bar.width.toFloat(), bar.height.toFloat(), Path.Direction.CW) }, bar)
+            .computeBounds(box, true)
+        val save = c.save()
+        c.clipPath(shape)
+        c.translate(box.left, box.top)
+        val bent = bar.alpha >= 0.99f &&
+            lens.draw(c, this, box.left, box.top, box.width(), box.height(), box.height() / 2, dark, 0f)
+        c.restoreToCount(save)
+        p.style = Paint.Style.FILL
+        p.color = if (bent) { if (dark) Color.argb(75, 40, 40, 45) else Color.argb(110, 250, 250, 252) } else glassTint(dark)
         p.alpha = (p.alpha * bar.alpha).toInt()
         c.drawPath(shape, p)
         glassFinish(c, shape, d, dark, bar.alpha)
@@ -1052,6 +1031,7 @@ class MainActivity : Activity() {
         if (!dark) window.decorView.systemUiVisibility =
             View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         chat = b?.getString("chat")
+        Lente.page = java.lang.ref.WeakReference(findViewById<View>(android.R.id.content))
         restoreMessages(this)
         Later.scheduleAll(this)
         if (b == null) read(intent)
@@ -2039,9 +2019,7 @@ class MainActivity : Activity() {
             canvasPanel = Efectos.panel(this, target, dark) { closePanel?.invoke() }.also {
                 effectsPanel = it
                 // El fondo sigue por debajo de la barra de navegación, de borde a borde
-                val round = dp(24).toFloat()
-                (it.background as? GradientDrawable)?.cornerRadii =
-                    floatArrayOf(round, round, round, round, 0f, 0f, 0f, 0f)
+                it.background = LiquidGlass(resources.displayMetrics.density, dark, 24, top = true)
                 it.setPadding(dp(14), dp(6), dp(14), dp(14) + nav)
                 slideUp(it)
                 dock.addView(it, LinearLayout.LayoutParams(-1, height + dp(6) + nav).apply {
@@ -2368,8 +2346,7 @@ class MainActivity : Activity() {
         lateinit var window: PopupWindow
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(12), dp(20), dp(8)); isClickable = true
-            background = GradientDrawable().apply { cornerRadius = dp(30).toFloat(); setColor(if (dark) Color.rgb(40, 40, 42) else Color.WHITE) }
-            elevation = dp(12).toFloat()
+            background = LiquidGlass(resources.displayMetrics.density, dark, 30)
         }
         val actions = LinearLayout(this)
         fun action(icon: String, name: String, enabled: Boolean, run: () -> Unit) {
@@ -3312,10 +3289,7 @@ class MainActivity : Activity() {
         val shade = FrameLayout(this).apply { setBackgroundColor(Color.argb(110, 0, 0, 0)); isClickable = true }
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; isClickable = true
-            background = GradientDrawable().apply {
-                setColor(if (dark) Color.rgb(22, 22, 24) else Color.WHITE)
-                val r = dp(36).toFloat(); cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
-            }
+            background = LiquidGlass(resources.displayMetrics.density, dark, 36, top = true)
         }
         val field2 = if (dark) Color.rgb(38, 38, 41) else Color.rgb(242, 242, 244)
         var closing = false
@@ -4380,11 +4354,7 @@ class MainActivity : Activity() {
 
         val menuCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(22), dp(12), dp(20), dp(12))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(34).toFloat()
-                setColor(if (dark) Color.argb(245, 36, 36, 38) else Color.argb(245, 246, 246, 248))
-                setStroke(1, if (dark) Color.argb(45, 255, 255, 255) else Color.argb(30, 0, 0, 0))
-            }
+            background = LiquidGlass(resources.displayMetrics.density, dark, 34)
             isClickable = true
         }
         fun item(icon: String, text: String, color: Int, run: () -> Unit) {
@@ -5025,10 +4995,7 @@ class MainActivity : Activity() {
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; isClickable = true
             setPadding(dp(8), 0, dp(8), navBottom + dp(6))
-            background = GradientDrawable().apply {
-                setColor(if (dark) Color.rgb(36, 36, 38) else Color.rgb(222, 223, 227))
-                val r = dp(30).toFloat(); cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
-            }
+            background = LiquidGlass(resources.displayMetrics.density, dark, 30, top = true)
         }
         val groups = emojiGroups()
         val names = listOf("FRECUENTES", "CARAS Y PERSONAS", "ANIMALES Y NATURALEZA", "COMIDA Y BEBIDA", "ACTIVIDAD",

@@ -58,10 +58,7 @@ object Gifs {
         // Solo se redondean las esquinas de arriba: abajo se une con la barra de navegación
         val body = FrameLayout(c).apply {
             val r = px(28).toFloat()
-            background = GradientDrawable().apply {
-                setColor(Color.rgb(28, 28, 30))
-                cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
-            }
+            background = LiquidGlass(c.resources.displayMetrics.density, true, 28, top = true)
             clipToOutline = true
         }
         screen.addView(body, FrameLayout.LayoutParams(-1, -1).apply { topMargin = px(40) })
@@ -163,10 +160,7 @@ object Gifs {
 
         val root = FrameLayout(c).apply {
             val r = px(24).toFloat()
-            background = GradientDrawable().apply {
-                setColor(Color.rgb(28, 28, 30))
-                cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
-            }
+            background = LiquidGlass(c.resources.displayMetrics.density, true, 24, top = true)
             clipToOutline = true
         }
         val grid = LinearLayout(c).apply {
