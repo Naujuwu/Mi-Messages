@@ -262,6 +262,7 @@ object CheckIn {
                         background = GradientDrawable().apply {
                             shape = GradientDrawable.OVAL; setColor(Color.argb(45, 10, 132, 255)); setStroke(dp(a, 2), blue)
                         }
+                        scaleY = 0.64f
                     }, FrameLayout.LayoutParams(dp(a, 110), dp(a, 110), Gravity.CENTER))
                     frame.addView(Icon(a, "mappin", Color.WHITE).apply {
                         background = shape(a, Color.rgb(255, 45, 85), 22); elevation = dp(a, 4).toFloat()

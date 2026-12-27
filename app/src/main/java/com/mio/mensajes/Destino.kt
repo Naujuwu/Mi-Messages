@@ -27,6 +27,10 @@ fun pickDestination(a: Activity, dark: Boolean, token: String, here: Location?, 
     val main = Handler(Looper.getMainLooper())
     val dialog = Dialog(a, android.R.style.Theme_DeviceDefault_NoActionBar)
     val web = WebView(a)
+    // Alto de la barra de navegación, para subir los créditos del mapa
+    val navBottom = if (android.os.Build.VERSION.SDK_INT >= 30)
+        a.window.decorView.rootWindowInsets?.getInsets(android.view.WindowInsets.Type.navigationBars())?.bottom ?: 0 else 0
+    val lift = 150 + (navBottom / d).toInt()
     web.settings.javaScriptEnabled = true
     web.settings.domStorageEnabled = true
 
@@ -43,7 +47,7 @@ fun pickDestination(a: Activity, dark: Boolean, token: String, here: Location?, 
 <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
 <link href="$base.css" rel="stylesheet">
 <style>html,body,#map{margin:0;height:100%}
-.mapboxgl-ctrl-bottom-left,.mapboxgl-ctrl-bottom-right{bottom:150px}
+.mapboxgl-ctrl-bottom-left,.mapboxgl-ctrl-bottom-right{bottom:${lift}px}
 .me{width:16px;height:16px;border-radius:50%;background:#0a84ff;border:4px solid #fff}</style></head><body><div id="map"></div>
 <script src="$base.js"></script>
 <script>
@@ -147,6 +151,41 @@ moved();
     }, FrameLayout.LayoutParams(px(46), px(46), Gravity.END or Gravity.CENTER_VERTICAL).apply { rightMargin = px(14) })
 
     dialog.setContentView(root)
+    // El mapa llega de borde a borde; solo los controles respetan las barras
+    dialog.window?.let { w ->
+        w.setLayout(-1, -1)
+        w.decorView.setPadding(0, 0, 0, 0)
+        w.addFlags(android.view.WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+        w.statusBarColor = Color.TRANSPARENT
+        w.navigationBarColor = Color.TRANSPARENT
+        w.attributes = w.attributes.apply {
+            layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+        var flags = android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+            android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+        if (!dark) flags = flags or android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or
+            android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        w.decorView.systemUiVisibility = flags
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            w.isStatusBarContrastEnforced = false
+            w.isNavigationBarContrastEnforced = false
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 30) w.setDecorFitsSystemWindows(false)
+    }
+    root.setOnApplyWindowInsetsListener { _, insets ->
+        val over: Int
+        val under: Int
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            val bars = insets.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.ime())
+            over = bars.top; under = bars.bottom
+        } else {
+            over = insets.systemWindowInsetTop; under = insets.systemWindowInsetBottom
+        }
+        (top.layoutParams as FrameLayout.LayoutParams).topMargin = over + px(14)
+        (card.layoutParams as FrameLayout.LayoutParams).bottomMargin = under + px(12)
+        top.requestLayout(); card.requestLayout()
+        insets
+    }
     dialog.setOnDismissListener { main.post { web.destroy() } }
     dialog.show()
     poll()

@@ -671,14 +671,14 @@ class TapbackGlass(context: Context, private val bar: View, private val thought:
             addRoundRect(0f, 0f, bar.width.toFloat(), bar.height.toFloat(), 30 * d, 30 * d, Path.Direction.CW)
         }, bar)
         if (thought.joined) shape.op(place(thought.outline(), thought), Path.Op.UNION)
+        // La captura cubre las dos piezas juntas, para que no se note ningún corte entre ellas
         val box = RectF()
-        place(Path().apply { addRect(0f, 0f, bar.width.toFloat(), bar.height.toFloat(), Path.Direction.CW) }, bar)
-            .computeBounds(box, true)
+        shape.computeBounds(box, true)
         val save = c.save()
         c.clipPath(shape)
         c.translate(box.left, box.top)
         val bent = bar.alpha >= 0.99f &&
-            lens.draw(c, this, box.left, box.top, box.width(), box.height(), box.height() / 2, dark, BLUR * d)
+            lens.draw(c, this, box.left, box.top, box.width(), box.height(), 0f, dark, BLUR * d, bend = false)
         c.restoreToCount(save)
         p.style = Paint.Style.FILL
         p.color = if (bent) { if (dark) Color.argb(75, 40, 40, 45) else Color.argb(110, 250, 250, 252) }
@@ -5195,6 +5195,7 @@ class MainActivity : Activity() {
         }
         val strip = HorizontalScrollView(this).apply {
             addView(emojis); isHorizontalScrollBarEnabled = false; clipToOutline = true
+            overScrollMode = View.OVER_SCROLL_NEVER
             // Solo recorta los emojis; el cristal lo pinta TapbackGlass
             background = round(Color.TRANSPARENT).apply { cornerRadius = dp(30).toFloat() }
         }

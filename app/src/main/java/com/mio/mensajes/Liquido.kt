@@ -6,6 +6,8 @@ import android.graphics.RenderNode
 import android.os.Build
 import android.view.View
 import android.view.ViewGroup
+import android.widget.HorizontalScrollView
+import android.widget.ScrollView
 import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.graphics.Shader
@@ -66,6 +68,26 @@ class Liquid {
 // Mayor que cero mientras un cristal graba lo que tiene detrás
 var capturing = 0
 
+// Las listas se copian sin su estiramiento de rebote: ese efecto deformaba toda la captura
+private fun drawView(v: View, c: Canvas) {
+    if ((v !is ScrollView && v !is HorizontalScrollView) || (v as ViewGroup).childCount != 1) { v.draw(c); return }
+    v.background?.let {
+        val save = c.save()
+        c.translate(v.scrollX.toFloat(), v.scrollY.toFloat())
+        it.draw(c)
+        c.restoreToCount(save)
+    }
+    val inner = v.getChildAt(0)
+    if (inner.visibility != View.VISIBLE || inner.alpha <= 0f) return
+    val save = c.save()
+    c.translate(inner.left.toFloat(), inner.top.toFloat())
+    c.concat(inner.matrix)
+    if (inner.alpha < 1f) c.saveLayerAlpha(0f, 0f, inner.width.toFloat(), inner.height.toFloat(), (inner.alpha * 255).toInt())
+    c.translate(-inner.scrollX.toFloat(), -inner.scrollY.toFloat())
+    inner.draw(c)
+    c.restoreToCount(save)
+}
+
 // Todas las capas que quedan debajo de este cristal, en el orden en que se ven
 fun drawBehind(target: View, c: Canvas) {
     val chain = ArrayList<View>()
@@ -89,7 +111,7 @@ fun drawBehind(target: View, c: Canvas) {
             c.concat(child.matrix)
             if (child.alpha < 1f) c.saveLayerAlpha(0f, 0f, child.width.toFloat(), child.height.toFloat(), (child.alpha * 255).toInt())
             c.translate(-child.scrollX.toFloat(), -child.scrollY.toFloat())
-            child.draw(c)
+            drawView(child, c)
             c.restoreToCount(save)
         }
         c.translate((next.left - parent.scrollX).toFloat(), (next.top - parent.scrollY).toFloat())
@@ -159,7 +181,7 @@ class Lente {
     // Dibuja en (0,0)-(w,h) lo que hay detrás de "view", curvado. "x" e "y" son la posición de esa zona dentro de la vista.
     // Devuelve false si no se puede (Android anterior al 13 o dibujo por software)
     fun draw(c: Canvas, view: View, x: Float, y: Float, w: Float, h: Float, radius: Float,
-        dark: Boolean, blur: Float): Boolean {
+        dark: Boolean, blur: Float, bend: Boolean = true): Boolean {
         if (Build.VERSION.SDK_INT < 33 || node == null || !c.isHardwareAccelerated || w < 1f || h < 1f ||
             Ahorro.on(view.context)) return false
         if (capturing > 0) {
@@ -187,7 +209,8 @@ class Lente {
         } finally { capturing--; node.endRecording() }
         val d = view.resources.displayMetrics.density
         val lens = liquid as? Liquid ?: Liquid().also { liquid = it }
-        node.setRenderEffect(lens.effect(w, h, radius, d, blur))
+        node.setRenderEffect(if (bend) lens.effect(w, h, radius, d, blur)
+            else RenderEffect.createBlurEffect(blur, blur, Shader.TileMode.CLAMP))
         c.drawRenderNode(node)
         return true
     }

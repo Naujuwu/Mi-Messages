@@ -67,15 +67,18 @@ object Lugar {
         }
     }
 
-    // Mapa con marcador para Check In
+    // Mapa para Check In: primero el plano y, apenas esté la captura, el 3D
     fun snapshot(c: Context, lat: Double, lon: Double, done: (Bitmap) -> Unit) {
         val app = c.applicationContext
-        pool.execute {
+        fun paint() = pool.execute {
             try {
-                val image = draw(app, lat, lon, 768, 384, 0)
+                val image = draw(app, lat, lon, 768, 512, 0)
                 main.post { done(image) }
             } catch (e: Exception) {}
         }
+        val ready = file3d(c, lat, lon).exists()
+        paint()
+        if (!ready) render3d(c, lat, lon) { ok -> if (ok) paint() }
     }
 
     // Burbuja de solicitud de ubicación
