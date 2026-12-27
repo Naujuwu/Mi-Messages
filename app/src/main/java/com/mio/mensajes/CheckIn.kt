@@ -164,7 +164,7 @@ object CheckIn {
         val head = FrameLayout(a)
         fun round(t: String, fill: Int, color: Int, side: Int, run: () -> Unit) = head.addView(
             text(a, t, 20f, color).apply {
-                gravity = Gravity.CENTER; background = shape(a, fill, 24); setOnClickListener { run() }
+                gravity = Gravity.CENTER; background = LiquidGlass(a.resources.displayMetrics.density, dark, 24, fill); setOnClickListener { run() }
             }, FrameLayout.LayoutParams(dp(a, 46), dp(a, 46), side))
         head.addView(text(a, "Check In", 18f, fg, true),
             FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
@@ -280,7 +280,7 @@ object CheckIn {
         }
 
         round("✕", cell, fg, Gravity.START) { dialog.dismiss() }
-        val ok = Icon(a, "check", Color.WHITE).apply { background = shape(a, blue, 24) }
+        val ok = Icon(a, "check", Color.WHITE).apply { background = LiquidGlass(a.resources.displayMetrics.density, dark, 24, blue) }
         head.addView(ok, FrameLayout.LayoutParams(dp(a, 46), dp(a, 46), Gravity.END))
         ok.setOnClickListener {
             val target = place

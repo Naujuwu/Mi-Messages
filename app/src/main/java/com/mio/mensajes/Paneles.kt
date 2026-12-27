@@ -402,7 +402,7 @@ fun iosAlert(c: Context, dark: Boolean, title: String, body: View?, choices: Lis
         card.addView(TextView(c).apply {
             text = choice.text; textSize = 17f; setTextColor(choice.color ?: fg)
             typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
-            background = shape(if (dark) Color.rgb(61, 61, 63) else Color.rgb(230, 230, 234), 24)
+            background = LiquidGlass(d, dark, 24, if (dark) Color.argb(150, 90, 92, 98) else Color.argb(170, 225, 225, 232))
             setOnClickListener { dialog.dismiss(); choice.run() }
         }, LinearLayout.LayoutParams(-1, px(48)).apply { topMargin = px(8) })
     }

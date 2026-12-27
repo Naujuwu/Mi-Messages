@@ -46,7 +46,7 @@ fun pickColor(a: Activity, dark: Boolean, initial: Int, done: (Int) -> Unit) {
 
     val head = FrameLayout(a)
     fun button(t: String, side: Int, run: () -> Unit) = head.addView(text(t, 16f).apply {
-        background = shape(soft, 20); setPadding(dp(14), 0, dp(14), 0); minWidth = dp(40)
+        background = LiquidGlass(d, dark, 20, soft); setPadding(dp(14), 0, dp(14), 0); minWidth = dp(40)
         setOnClickListener { run() }
     }, FrameLayout.LayoutParams(-2, dp(40), side))
     button("✕", Gravity.START) { dialog.dismiss() }
@@ -78,7 +78,7 @@ fun pickColor(a: Activity, dark: Boolean, initial: Int, done: (Int) -> Unit) {
 
     val pages = listOf<View>(grid, spectrum, sliders)
     val body = FrameLayout(a).apply { pages.forEach { addView(it, FrameLayout.LayoutParams(-1, -1)) } }
-    val tabs = LinearLayout(a).apply { background = shape(soft, 20); setPadding(dp(3), dp(3), dp(3), dp(3)) }
+    val tabs = LinearLayout(a).apply { background = LiquidGlass(d, dark, 20, soft); setPadding(dp(3), dp(3), dp(3), dp(3)) }
     fun select(n: Int) {
         pages.forEachIndexed { i, v -> v.visibility = if (i == n) View.VISIBLE else View.INVISIBLE }
         for (i in 0 until tabs.childCount) tabs.getChildAt(i).background =

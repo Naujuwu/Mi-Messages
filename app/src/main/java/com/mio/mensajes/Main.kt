@@ -302,16 +302,8 @@ class Glass(context: Context, private val source: View, private val dark: Boolea
         }
         c.restoreToCount(layer)
         if (fade != 0) return
-        paint.style = Paint.Style.STROKE; paint.strokeWidth = d
-        paint.color = Color.argb(if (dark) 55 else 200, 255, 255, 255)
-        run {
-            val hi = Color.argb(if (dark) 120 else 230, 255, 255, 255)
-            val lo = if (dark) Color.argb(30, 255, 255, 255) else Color.argb(35, 0, 0, 0)
-            paint.shader = LinearGradient(0f, 0f, w, h, intArrayOf(hi, lo, hi), null, Shader.TileMode.CLAMP)
-            paint.color = Color.WHITE
-        }
-        c.drawRoundRect(d / 2, d / 2, w - d / 2, h - d / 2, rad, rad, paint)
-        paint.shader = null
+        val rim = Path().apply { addRoundRect(1.3f * d, 1.3f * d, w - 1.3f * d, h - 1.3f * d, rad, rad, Path.Direction.CW) }
+        glassFinish(c, rim, d, dark)
     }
 }
 
@@ -584,8 +576,7 @@ class Thought(context: Context, private val mine: Boolean, private val dark: Boo
             val d = resources.displayMetrics.density
             val shape = outline()
             p.style = Paint.Style.FILL; p.color = glassTint(dark); c.drawPath(shape, p)
-            p.style = Paint.Style.STROKE; p.strokeWidth = maxOf(1, d.toInt()).toFloat()
-            p.color = Color.argb(if (dark) 55 else 200, 255, 255, 255); c.drawPath(shape, p)
+            glassFinish(c, shape, d, dark)
         }
         c.scale(width / 80f, height / 90f)
         p.style = Paint.Style.FILL
@@ -633,9 +624,7 @@ class TapbackGlass(context: Context, private val bar: View, private val thought:
         p.style = Paint.Style.FILL; p.color = glassTint(dark)
         p.alpha = (p.alpha * bar.alpha).toInt()
         c.drawPath(shape, p)
-        p.style = Paint.Style.STROKE; p.strokeWidth = maxOf(1, d.toInt()).toFloat()
-        p.color = Color.argb(((if (dark) 55 else 200) * bar.alpha).toInt(), 255, 255, 255)
-        c.drawPath(shape, p)
+        glassFinish(c, shape, d, dark, bar.alpha)
     }
 }
 
@@ -1111,7 +1100,7 @@ class MainActivity : Activity() {
     private fun label(t: String, size: Float, color: Int = fg) = TextView(this).apply { text = t; textSize = size; setTextColor(color) }
     private fun bold(t: String, size: Float) = label(t, size).apply { typeface = Typeface.DEFAULT_BOLD }
     private fun button(kind: String, color: Int, back: Int, action: () -> Unit) =
-        Icon(this, kind, color).apply { background = round(back); springy(this); setOnClickListener { action() } }
+        Icon(this, kind, color).apply { background = LiquidGlass(resources.displayMetrics.density, dark, 30, back); springy(this); setOnClickListener { action() } }
 
     private fun who(a: String) = people.getOrPut(a) {
         try {
@@ -5232,7 +5221,7 @@ class MainActivity : Activity() {
         }
 
         val thought = Thought(this, mine, dark).apply { emoji = current() }
-        val cross = Icon(this, "x", fg).apply { background = round(panelColor); visibility = View.GONE }
+        val cross = Icon(this, "x", fg).apply { background = glassShape(resources.displayMetrics.density, dark, 30); visibility = View.GONE }
 
         val screenW = root.width
         val screenH = root.height

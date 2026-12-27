@@ -111,13 +111,56 @@ object Frost {
 // Un solo nivel de desenfoque y un solo tono de cristal para toda la app
 const val BLUR = 7f
 
-fun glassTint(dark: Boolean) = if (dark) android.graphics.Color.argb(110, 40, 40, 43)
-    else android.graphics.Color.argb(130, 250, 250, 250)
+fun glassTint(dark: Boolean) = if (dark) android.graphics.Color.argb(115, 74, 80, 90)
+    else android.graphics.Color.argb(140, 250, 250, 252)
 
-fun glassShape(d: Float, dark: Boolean, radius: Int) = android.graphics.drawable.GradientDrawable().apply {
-    setColor(glassTint(dark)); cornerRadius = radius * d
-    setStroke(maxOf(1, d.toInt()), android.graphics.Color.argb(if (dark) 55 else 200, 255, 255, 255))
+// Acabado Liquid Glass para cualquier contorno: brillo superior, aro oscuro fino y filo de luz arriba y abajo
+fun glassFinish(c: Canvas, shape: Path, d: Float, dark: Boolean, alpha: Float = 1f) {
+    val box = RectF()
+    shape.computeBounds(box, true)
+    fun white(a: Int) = android.graphics.Color.argb((a * alpha).toInt(), 255, 255, 255)
+    val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    p.shader = android.graphics.LinearGradient(0f, box.top, 0f, box.top + box.height() * 0.55f,
+        white(if (dark) 22 else 70), white(0), Shader.TileMode.CLAMP)
+    c.drawPath(shape, p)
+    p.shader = null
+    p.style = Paint.Style.STROKE
+    p.strokeWidth = 2.6f * d
+    p.color = android.graphics.Color.argb(((if (dark) 80 else 24) * alpha).toInt(), 0, 0, 0)
+    c.drawPath(shape, p)
+    p.strokeWidth = 1.2f * d
+    p.color = android.graphics.Color.BLACK
+    p.shader = android.graphics.LinearGradient(0f, box.top, 0f, box.bottom,
+        intArrayOf(white(if (dark) 105 else 240), white(if (dark) 22 else 130), white(if (dark) 80 else 220)),
+        floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
+    c.drawPath(shape, p)
 }
+
+// Fondo de cristal para menús, barras y botones; "fill" permite botones de color
+class LiquidGlass(private val d: Float, private val dark: Boolean, private val radius: Int,
+    private val fill: Int = glassTint(dark)) : Drawable() {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var opacity = 255
+    private fun corner() = minOf(radius * d, bounds.width() / 2f, bounds.height() / 2f)
+
+    override fun draw(c: Canvas) {
+        val box = RectF(bounds)
+        box.inset(1.3f * d, 1.3f * d)
+        val r = maxOf(0f, corner() - 1.3f * d)
+        val shape = Path().apply { addRoundRect(box, r, r, Path.Direction.CW) }
+        paint.color = fill
+        paint.alpha = paint.alpha * opacity / 255
+        c.drawPath(shape, paint)
+        glassFinish(c, shape, d, dark, opacity / 255f)
+    }
+
+    override fun getOutline(o: android.graphics.Outline) { o.setRoundRect(bounds, corner()) }
+    override fun setAlpha(a: Int) { opacity = a; invalidateSelf() }
+    override fun setColorFilter(f: android.graphics.ColorFilter?) { paint.colorFilter = f }
+    @Deprecated("") override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
+}
+
+fun glassShape(d: Float, dark: Boolean, radius: Int) = LiquidGlass(d, dark, radius)
 
 // Desenfoca lo que queda detrás de una ventana (Android 12 o más; el ahorro de batería puede apagarlo)
 fun android.view.Window.frost(d: Float) {
