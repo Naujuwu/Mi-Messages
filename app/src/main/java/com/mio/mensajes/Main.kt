@@ -925,6 +925,7 @@ class MainActivity : Activity() {
     private var searching = false
     private var picked: HashSet<Long>? = null
     private var folder = 0
+    private val binChosen = HashSet<Long>() // conversaciones marcadas en Eliminados
     private var editing = false
     private var stage: FrameLayout? = null
     private var section = ""
@@ -1575,6 +1576,17 @@ class MainActivity : Activity() {
             }
         }
         screen.addView(bar, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+        if (folder == 2) {
+            bar.removeAllViews()
+            val recover = glass().apply { setOnClickListener { binAction(this@MainActivity, dark, binChosen, true) { show() } } }
+            recover.addView(label("Recuperar", 16f).apply { gravity = Gravity.CENTER; setPadding(dp(20), 0, dp(20), 0) },
+                FrameLayout.LayoutParams(-2, -1))
+            bar.addView(recover, LinearLayout.LayoutParams(-2, dp(44)))
+            bar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+            val trash = glass().apply { setOnClickListener { binAction(this@MainActivity, dark, binChosen, false) { show() } } }
+            trash.addView(Icon(this, "trash", fg), FrameLayout.LayoutParams(dp(44), dp(44)))
+            bar.addView(trash, LinearLayout.LayoutParams(dp(44), dp(44)))
+        }
 
         var top = 0
         var bottom = 0
@@ -2000,7 +2012,7 @@ class MainActivity : Activity() {
             val thread = android.provider.Telephony.Threads.getOrCreateThreadId(this, to).toString()
             bar.addView(tool("trash") {
                 confirmDelete(if (marks.size == 1) "Eliminar mensaje" else "Eliminar ${marks.size} mensajes", it) {
-                    marks.forEach { deleteAt(this, thread, it) }
+                    marks.forEach { softDelete(this, thread, it) }
                     picked = null; show()
                 }
             }, LinearLayout.LayoutParams(dp(48), dp(48)))
@@ -2719,7 +2731,7 @@ class MainActivity : Activity() {
             setOnClickListener { closeProfile(); run() }
         }, LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(8) })
         choice("Intentar de nuevo", fg) { retry(m) }
-        choice("Eliminar", Color.rgb(255, 69, 58)) { deleteAt(this, "${m.thread}", m.date); show() }
+        choice("Eliminar", Color.rgb(255, 69, 58)) { softDelete(this, "${m.thread}", m.date); show() }
         val spot = IntArray(2); val base = IntArray(2)
         anchor.getLocationInWindow(spot); root.getLocationInWindow(base)
         val top = (spot[1] - base[1] - dp(180)).coerceAtLeast(dp(80))
@@ -3994,6 +4006,10 @@ class MainActivity : Activity() {
             box.addView(bold(folderName(), 34f).apply {
                 setPadding(dp(16), 0, dp(16), dp(6)); includeFontPadding = false; visibility = View.INVISIBLE
             })
+        if (folder == 2) {
+            fillBin(this, box, dark, binChosen, { who(it).name }, { avatar(it, 48) }) { fill() }
+            return
+        }
         val all = load(null, null)
         val unread = all.filter { !it.read }.map { it.thread }.toSet()
         // Sin leer que están ocultos en "No deseados"
@@ -5311,7 +5327,7 @@ class MainActivity : Activity() {
         }
         // Las encuestas llevan su propio menú: detalles, responder, sticker y más
         val poll = Encuesta.parse(body)
-        if (poll != null) item("info_circle_fill", "Detalles de la encuesta") {
+        if (poll != null) item("info_circle", "Detalles de la encuesta") {
             Encuesta.details(this, m.date, poll, dark, who(m.address).name, pollFace(m))
         }
         item("reply", "Responder") { startReply(m) }

@@ -382,7 +382,7 @@ class Choice(val text: String, val color: Int? = null, val run: () -> Unit = {})
 
 // Cuadro centrado estilo iOS, en lugar de los diálogos de Android
 fun iosAlert(c: Context, dark: Boolean, title: String, body: View?, choices: List<Choice>,
-    dim: Boolean = false) { // dim: panel más oscuro cuando detrás hay colores vivos
+    dim: Boolean = true) { // dim: panel más oscuro cuando detrás hay colores vivos
     val d = c.resources.displayMetrics.density
     fun px(v: Int) = (v * d).toInt()
     fun shape(color: Int, radius: Int) = GradientDrawable().apply { setColor(color); cornerRadius = radius * d }
@@ -392,7 +392,8 @@ fun iosAlert(c: Context, dark: Boolean, title: String, body: View?, choices: Lis
     val card = LinearLayout(c).apply {
         orientation = LinearLayout.VERTICAL; setPadding(px(16), px(18), px(16), px(16))
         background = LiquidGlass(d, dark, 34,
-            if (dim && dark) Color.argb(225, 30, 31, 35) else glassTint(dark), blur = BLUR_PANEL)
+            if (!dim) glassTint(dark) else if (dark) Color.argb(225, 30, 31, 35)
+            else Color.argb(232, 246, 246, 248), blur = BLUR_PANEL)
     }
     card.addView(TextView(c).apply {
         text = title; textSize = 17f; setTextColor(fg); typeface = Typeface.DEFAULT_BOLD

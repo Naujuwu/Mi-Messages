@@ -463,13 +463,17 @@ private fun readSms(c: Context): List<Msg> {
 }
 
 // Filtra en memoria: no vuelve a consultar el teléfono
-fun loadMessages(c: Context, where: String?, args: Array<String>?): List<Msg> {
+fun loadMessages(c: Context, where: String?, args: Array<String>?, hidden: Boolean = false): List<Msg> {
     val data = snapshot ?: return emptyList()
     val thread = args?.firstOrNull()?.toLongOrNull()
     var list = if (where?.contains("thread_id=?") == true) data.threads[thread].orEmpty() else data.all
     if (where?.contains("thread_id!=?") == true) list = list.filter { it.thread != thread }
     if (where?.contains("type=1") == true) list = list.filter { it.type == 1 }
     else if (where?.contains("thread_id=?") != true) list = list.take(2000)
+    if (!hidden) {
+        val removed = gone(c).map { it.substringBeforeLast('|') }.toHashSet()
+        if (removed.isNotEmpty()) list = list.filterNot { "${it.thread}|${it.date}" in removed }
+    }
     val saved = prefs(c)
     val forced = saved.all.filterKeys { it.startsWith("unread_") }.values.toHashSet()
     return list.map {
