@@ -27,6 +27,32 @@ class TimeScroll(context: Context, private val color: Int) : ScrollView(context)
     private var allowed = false
     private var timing = false
     private var pull = 0f
+    var indicator = false
+    private var moved = 0L
+
+    override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
+        super.onScrollChanged(l, t, oldl, oldt)
+        if (indicator) { moved = android.os.SystemClock.uptimeMillis(); invalidate() }
+    }
+
+    // Pequeña píldora a la derecha que aparece al deslizar y luego se desvanece
+    private fun drawIndicator(c: Canvas) {
+        if (!indicator || moved == 0L) return
+        val content = getChildAt(0) ?: return
+        val range = content.height + paddingTop + paddingBottom - height
+        if (range <= 0) return
+        val idle = android.os.SystemClock.uptimeMillis() - moved
+        val alpha = (1f - (idle - 700) / 300f).coerceIn(0f, 1f)
+        if (alpha <= 0f) return
+        val top = maxOf(paddingTop.toFloat(), 100 * d)
+        val bottom = height - maxOf(paddingBottom.toFloat(), 80 * d)
+        val size = 36 * d
+        if (bottom - top <= size) return
+        val y = scrollY + top + (bottom - top - size) * (scrollY.toFloat() / range).coerceIn(0f, 1f)
+        paint.color = android.graphics.Color.argb((170 * alpha).toInt(), 142, 142, 147)
+        c.drawRoundRect(width - 6 * d, y, width - 3 * d, y + size, 1.5f * d, 1.5f * d, paint)
+        if (idle < 700) postInvalidateDelayed(700 - idle) else postInvalidateOnAnimation()
+    }
 
     // Las fotos apiladas y las tiras horizontales conservan su propio gesto
     private fun sideways(view: View, x: Int, y: Int): Boolean {
@@ -94,6 +120,7 @@ class TimeScroll(context: Context, private val color: Int) : ScrollView(context)
 
     override fun dispatchDraw(canvas: Canvas) {
         super.dispatchDraw(canvas)
+        drawIndicator(canvas)
         if (pull <= 0f) return
         paint.color = color
         paint.textSize = 12 * d

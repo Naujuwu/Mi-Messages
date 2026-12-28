@@ -285,7 +285,21 @@ class Glass(context: Context, private val source: View, private val dark: Boolea
         super.onDetachedFromWindow()
     }
 
+    // Difuminado de los bordes: oscuro en modo oscuro y claro en modo claro, sin desenfoque
+    private fun drawFade(c: Canvas) {
+        val h = height.toFloat()
+        val base = if (dark) 0 else 255
+        fun tone(a: Int) = Color.argb(a, base, base, base)
+        paint.style = Paint.Style.FILL
+        paint.color = Color.BLACK
+        paint.shader = LinearGradient(0f, if (fade > 0) 0f else h, 0f, if (fade > 0) h else 0f,
+            intArrayOf(tone(235), tone(185), tone(0)), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
+        c.drawRect(0f, 0f, width.toFloat(), h, paint)
+        paint.shader = null
+    }
+
     override fun onDraw(c: Canvas) {
+        if (fade != 0) { drawFade(c); return }
         val w = width.toFloat(); val h = height.toFloat()
         val rad = if (fade == 0) minOf(h / 2, corner * d) else 0f
         val shape = Path().apply { addRoundRect(0f, 0f, w, h, rad, rad, Path.Direction.CW) }
@@ -1456,6 +1470,7 @@ class MainActivity : Activity() {
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, dp(8)); clipChildren = false }
         scroll = TimeScroll(this, onWall()).apply {
             addView(list); isVerticalScrollBarEnabled = false
+            indicator = chat != null // barrita de desplazamiento solo dentro de los chats
             times = { rowTimes.entries.map { it.key to it.value } }
         }
         val to = chat
