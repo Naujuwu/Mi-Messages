@@ -164,16 +164,29 @@ class LiquidGlass(private val d: Float, private val dark: Boolean, private val r
         if (watching || !view.isAttachedToWindow) return
         watching = true
         last = behindState(view, spot)
-        view.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+        val observer = view.viewTreeObserver
+        val listener = object : ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
                 if (!view.isAttachedToWindow || view.background !== this@LiquidGlass) {
                     watching = false
-                    view.viewTreeObserver.removeOnPreDrawListener(this)
+                    if (observer.isAlive) observer.removeOnPreDrawListener(this)
                     return true
                 }
+                if (!view.isShown) return true
                 val now = behindState(view, spot)
                 if (now != last) { last = now; invalidateSelf() }
                 return true
+            }
+        }
+        observer.addOnPreDrawListener(listener)
+        // Al cerrarse la vista (menús, hojas) se suelta enseguida, para que no se acumulen
+        view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {}
+            override fun onViewDetachedFromWindow(v: View) {
+                if (observer.isAlive) observer.removeOnPreDrawListener(listener)
+                v.viewTreeObserver.removeOnPreDrawListener(listener)
+                watching = false
+                v.removeOnAttachStateChangeListener(this)
             }
         })
     }

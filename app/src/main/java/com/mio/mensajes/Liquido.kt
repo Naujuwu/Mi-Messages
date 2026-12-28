@@ -40,7 +40,51 @@ class Liquid {
         return if (blur > 0f) RenderEffect.createChainEffect(bent, soft) else bent
     }
 
+    private val union = try { RuntimeShader(UNION) } catch (e: Exception) { null }
+
+    // "bar" es izquierda, arriba, derecha, abajo; "circles" son tres grupos de x, y, radio
+    fun joined(bar: FloatArray, circles: FloatArray, d: Float, blur: Float): RenderEffect {
+        val soft = RenderEffect.createBlurEffect(blur, blur, Shader.TileMode.CLAMP)
+        val lens = union ?: return soft
+        val bezel = minOf(22 * d, (bar[3] - bar[1]) / 2)
+        lens.setFloatUniform("bar", bar[0], bar[1], bar[2], bar[3])
+        lens.setFloatUniform("one", circles[0], circles[1], circles[2])
+        lens.setFloatUniform("two", circles[3], circles[4], circles[5])
+        lens.setFloatUniform("three", circles[6], circles[7], circles[8])
+        lens.setFloatUniform("bezel", bezel)
+        lens.setFloatUniform("shift", bezel * 0.32f)
+        return RenderEffect.createChainEffect(RenderEffect.createRuntimeShaderEffect(lens, "content"), soft)
+    }
+
     private companion object {
+        const val UNION = """
+            uniform shader content;
+            uniform float4 bar;
+            uniform float3 one;
+            uniform float3 two;
+            uniform float3 three;
+            uniform float bezel;
+            uniform float shift;
+            float shape(float2 p) {
+                float2 half_ = (bar.zw - bar.xy) * 0.5;
+                float2 q = abs(p - (bar.xy + half_)) - (half_ - float2(half_.y));
+                float best = length(max(q, float2(0.0))) + min(max(q.x, q.y), 0.0) - half_.y;
+                best = min(best, length(p - one.xy) - one.z);
+                best = min(best, length(p - two.xy) - two.z);
+                return min(best, length(p - three.xy) - three.z);
+            }
+            half4 main(float2 p) {
+                float dist = shape(p);
+                float2 g = float2(shape(p + float2(1.0, 0.0)) - shape(p - float2(1.0, 0.0)),
+                    shape(p + float2(0.0, 1.0)) - shape(p - float2(0.0, 1.0)));
+                float2 n = g / max(length(g), 0.001);
+                float t = clamp(1.0 + dist / bezel, 0.0, 1.0);
+                half4 color = content.eval(p - n * (t * t * t * shift));
+                float side = dot(n, float2(-0.707, -0.707));
+                color.rgb += half3(pow(t, 5.0) * side * side * 0.14);
+                return color;
+            }
+        """
         const val CODE = """
             uniform shader content;
             uniform float2 size;
@@ -80,12 +124,23 @@ private fun drawView(v: View, c: Canvas) {
     val inner = v.getChildAt(0)
     if (inner.visibility != View.VISIBLE || inner.alpha <= 0f) return
     val save = c.save()
+    c.clipRect(v.scrollX, v.scrollY, v.scrollX + v.width, v.scrollY + v.height)
     c.translate(inner.left.toFloat(), inner.top.toFloat())
     c.concat(inner.matrix)
     if (inner.alpha < 1f) c.saveLayerAlpha(0f, 0f, inner.width.toFloat(), inner.height.toFloat(), (inner.alpha * 255).toInt())
     c.translate(-inner.scrollX.toFloat(), -inner.scrollY.toFloat())
     inner.draw(c)
     c.restoreToCount(save)
+}
+
+// Una fila deslizable que no pasa por debajo de la vista no tiene por qué entrar en su captura,
+// ni su desplazamiento o rebote mover lo que se ve dentro
+private fun apart(other: View, target: View): Boolean {
+    if (other !is HorizontalScrollView) return false
+    val a = IntArray(2); val b = IntArray(2)
+    other.getLocationOnScreen(a); target.getLocationOnScreen(b)
+    return a[0] >= b[0] + target.width || a[0] + other.width <= b[0] ||
+        a[1] >= b[1] + target.height || a[1] + other.height <= b[1]
 }
 
 // Todas las capas que quedan debajo de este cristal, en el orden en que se ven
@@ -105,7 +160,7 @@ fun drawBehind(target: View, c: Canvas) {
         val layers = (0 until parent.childCount).map { parent.getChildAt(it) }.sortedBy { it.z }
         for (child in layers) {
             if (child === next) break
-            if (child.visibility != View.VISIBLE || child.alpha <= 0f) continue
+            if (child.visibility != View.VISIBLE || child.alpha <= 0f || apart(child, target)) continue
             val save = c.save()
             c.translate((child.left - parent.scrollX).toFloat(), (child.top - parent.scrollY).toFloat())
             c.concat(child.matrix)
@@ -147,6 +202,17 @@ private fun mix(h: Int, v: View, depth: Int): Int {
     n = n * 31 + v.height
     n = n * 31 + v.scrollX
     n = n * 31 + v.scrollY
+    if (v is ScrollView && v.childCount == 1 && depth > 1) {
+        val inner = v.getChildAt(0) as? ViewGroup ?: return mix(n, v.getChildAt(0), depth - 1)
+        n = n * 31 + inner.height
+        n = n * 31 + inner.x.toBits()
+        val top = v.scrollY - inner.top
+        for (i in 0 until inner.childCount) {
+            val row = inner.getChildAt(i)
+            if (row.bottom + row.translationY > top && row.top + row.translationY < top + v.height) n = mix(n, row, depth - 2)
+        }
+        return n
+    }
     if (v is ViewGroup && depth > 0) for (i in 0 until v.childCount) n = mix(n, v.getChildAt(i), depth - 1)
     return n
 }
@@ -162,7 +228,8 @@ fun behindState(view: View, spot: IntArray): Int {
         val at = parent.indexOfChild(child)
         for (i in 0 until parent.childCount) {
             val other = parent.getChildAt(i)
-            if (other !== child && (other.z < child.z || (other.z == child.z && i < at))) n = mix(n, other, 3)
+            if (other !== child && !apart(other, view) && (other.z < child.z || (other.z == child.z && i < at)))
+                n = mix(n, other, 3)
         }
         child = parent
     }
@@ -181,7 +248,7 @@ class Lente {
     // Dibuja en (0,0)-(w,h) lo que hay detrás de "view", curvado. "x" e "y" son la posición de esa zona dentro de la vista.
     // Devuelve false si no se puede (Android anterior al 13 o dibujo por software)
     fun draw(c: Canvas, view: View, x: Float, y: Float, w: Float, h: Float, radius: Float,
-        dark: Boolean, blur: Float, bend: Boolean = true): Boolean {
+        dark: Boolean, blur: Float, custom: (() -> RenderEffect)? = null): Boolean {
         if (Build.VERSION.SDK_INT < 33 || node == null || !c.isHardwareAccelerated || w < 1f || h < 1f ||
             Ahorro.on(view.context)) return false
         if (capturing > 0) {
@@ -195,6 +262,7 @@ class Lente {
         r.drawColor(if (dark) Color.BLACK else Color.WHITE)
         capturing++
         try {
+            r.clipRect(0f, 0f, w, h)
             r.translate(-x, -y)
             val main = page?.get()
             if (main != null && main.isAttachedToWindow && main.rootView !== view.rootView) {
@@ -209,8 +277,7 @@ class Lente {
         } finally { capturing--; node.endRecording() }
         val d = view.resources.displayMetrics.density
         val lens = liquid as? Liquid ?: Liquid().also { liquid = it }
-        node.setRenderEffect(if (bend) lens.effect(w, h, radius, d, blur)
-            else RenderEffect.createBlurEffect(blur, blur, Shader.TileMode.CLAMP))
+        node.setRenderEffect(custom?.invoke() ?: lens.effect(w, h, radius, d, blur))
         c.drawRenderNode(node)
         return true
     }
