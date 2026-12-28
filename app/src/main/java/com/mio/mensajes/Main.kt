@@ -298,6 +298,7 @@ class Glass(context: Context, private val source: View, private val dark: Boolea
             source.getLocationInWindow(a); getLocationInWindow(b)
             node.setPosition(0, 0, width, height)
             val r = node.beginRecording()
+            r.clipRect(0, 0, width, height)
             r.drawColor(if (dark) Color.BLACK else Color.WHITE)
             backdrop?.let { it.setBounds(-b[0], -b[1], rootView.width - b[0], rootView.height - b[1]); it.draw(r) }
             capturing++
@@ -581,7 +582,7 @@ class SwipeRow(context: Context, private val front: View, private val pressed: I
 }
 
 // Burbuja de pensamiento con la carita o el emoji elegido
-class Thought(context: Context, private val mine: Boolean, private val dark: Boolean) : View(context) {
+class Thought(context: Context, val mine: Boolean, private val dark: Boolean) : View(context) {
     var emoji: String? = null
         set(value) { field = value; invalidate() }
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -637,6 +638,30 @@ class TapbackGlass(context: Context, private val bar: View, private val thought:
     private val d = resources.displayMetrics.density
     private val lens = Lente()
 
+    private val liquid by lazy { Liquid() }
+
+    // La barra y los tres círculos de la carita, medidos dentro de la zona capturada
+    private fun pieces(box: RectF): FloatArray {
+        val r = RectF()
+        place(Path().apply { addRect(0f, 0f, bar.width.toFloat(), bar.height.toFloat(), Path.Direction.CW) }, bar)
+            .computeBounds(r, true)
+        return floatArrayOf(r.left - box.left, r.top - box.top, r.right - box.left, r.bottom - box.top)
+    }
+    private fun circles(box: RectF): FloatArray {
+        val out = FloatArray(9) { -10000f }
+        out[2] = 0f; out[5] = 0f; out[8] = 0f
+        if (!thought.joined) return out
+        listOf(floatArrayOf(46f, 36f, 31f), floatArrayOf(21f, 64f, 10f), floatArrayOf(9f, 81f, 6f)).forEachIndexed { i, o ->
+            val x = (if (thought.mine) o[0] else 80f - o[0]) * thought.width / 80f
+            val point = floatArrayOf(x, o[1] * thought.height / 90f)
+            thought.matrix.mapPoints(point)
+            out[i * 3] = point[0] + thought.left - box.left
+            out[i * 3 + 1] = point[1] + thought.top - box.top
+            out[i * 3 + 2] = o[2] * thought.width / 80f * thought.scaleX
+        }
+        return out
+    }
+
     // Posición de la barra, la carita y todo lo que hay detrás
     private var last = 0
     private fun state(): Int {
@@ -678,7 +703,9 @@ class TapbackGlass(context: Context, private val bar: View, private val thought:
         c.clipPath(shape)
         c.translate(box.left, box.top)
         val bent = bar.alpha >= 0.99f &&
-            lens.draw(c, this, box.left, box.top, box.width(), box.height(), 0f, dark, BLUR * d, bend = false)
+            lens.draw(c, this, box.left, box.top, box.width(), box.height(), 0f, dark, BLUR * d) {
+                liquid.joined(pieces(box), circles(box), d, BLUR * d)
+            }
         c.restoreToCount(save)
         p.style = Paint.Style.FILL
         p.color = if (bent) { if (dark) Color.argb(75, 40, 40, 45) else Color.argb(110, 250, 250, 252) }
@@ -5195,7 +5222,6 @@ class MainActivity : Activity() {
         }
         val strip = HorizontalScrollView(this).apply {
             addView(emojis); isHorizontalScrollBarEnabled = false; clipToOutline = true
-            overScrollMode = View.OVER_SCROLL_NEVER
             // Solo recorta los emojis; el cristal lo pinta TapbackGlass
             background = round(Color.TRANSPARENT).apply { cornerRadius = dp(30).toFloat() }
         }
