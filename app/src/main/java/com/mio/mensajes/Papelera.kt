@@ -81,8 +81,7 @@ fun fillBin(c: Context, box: LinearLayout, dark: Boolean, chosen: HashSet<Long>,
             if (on) setBackgroundColor(Color.argb(60, 142, 142, 147))
             setOnClickListener { if (!chosen.remove(bin.thread)) chosen.add(bin.thread); redraw() }
         }
-        row.addView(text(if (on) "✓" else "", 14f, Color.WHITE).apply {
-            gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD
+        row.addView(Icon(c, "check", if (on) Color.WHITE else Color.TRANSPARENT).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 if (on) setColor(Color.rgb(10, 132, 255)) else setStroke(px(2), dim)

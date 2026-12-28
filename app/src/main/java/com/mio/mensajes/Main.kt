@@ -4040,8 +4040,8 @@ class MainActivity : Activity() {
             }
             val face = FrameLayout(this)
             face.addView(avatar(m.address, 92), FrameLayout.LayoutParams(dp(92), dp(92), Gravity.CENTER))
-            if (editing) face.addView(label("−", 20f, Color.WHITE).apply {
-                gravity = Gravity.CENTER; includeFontPadding = false; background = round(Color.rgb(120, 120, 128))
+            if (editing) face.addView(Icon(this, "minus", Color.WHITE).apply {
+                background = round(Color.rgb(120, 120, 128))
             }, FrameLayout.LayoutParams(dp(30), dp(30), Gravity.TOP or Gravity.START).apply { leftMargin = dp(2); topMargin = dp(2) })
             val fresh = all.firstOrNull { it.thread == m.thread && !it.read && it.type == Sms.MESSAGE_TYPE_INBOX }
             if (fresh != null && !editing) {
@@ -4113,7 +4113,7 @@ class MainActivity : Activity() {
             col.addView(View(this).apply { setBackgroundColor(line) }, LinearLayout.LayoutParams(-1, 1).apply { topMargin = dp(9) })
             row.addView(col, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(12) })
             if (editing) {
-                col.setPadding(0, dp(9), 0, 0)
+                col.setPadding(0, dp(9), dp(14), 0)
                 row.addView(button("pushpin", Color.WHITE, Color.rgb(255, 204, 0)) { pin(m); show() },
                     LinearLayout.LayoutParams(dp(34), dp(34)).apply { gravity = Gravity.CENTER_VERTICAL; rightMargin = dp(16) })
             }
