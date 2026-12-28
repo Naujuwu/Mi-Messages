@@ -391,7 +391,7 @@ fun iosAlert(c: Context, dark: Boolean, title: String, body: View?, choices: Lis
     dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
     val card = LinearLayout(c).apply {
         orientation = LinearLayout.VERTICAL; setPadding(px(16), px(18), px(16), px(16))
-        background = glassShape(d, dark, 34)
+        background = LiquidGlass(d, dark, 34, blur = BLUR_PANEL)
     }
     card.addView(TextView(c).apply {
         text = title; textSize = 17f; setTextColor(fg); typeface = Typeface.DEFAULT_BOLD

@@ -250,6 +250,7 @@ class Glass(context: Context, private val source: View, private val dark: Boolea
     private val corner: Int = 24) : FrameLayout(context) {
     var backdrop: Drawable? = null // fondo del chat que debe verse a través del cristal
     private val d = resources.displayMetrics.density
+    var strength = BLUR // cuánto desenfoca
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val node = if (Build.VERSION.SDK_INT >= 31) RenderNode("glass") else null
     private var liquid: Any? = null
@@ -306,7 +307,7 @@ class Glass(context: Context, private val source: View, private val dark: Boolea
                 if (source.rootView === rootView) drawBehind(this, r)
                 else { r.translate((a[0] - b[0]).toFloat(), (a[1] - b[1]).toFloat()); drawView(source, r) }
             } finally { capturing--; node.endRecording() }
-            val radius = BLUR * d
+            val radius = strength * d
             // El mismo desenfoque suave en todo; los cristales además refractan
             node.setRenderEffect(if (Build.VERSION.SDK_INT >= 33 && fade == 0) {
                 val lens = liquid as? Liquid ?: Liquid().also { liquid = it }
@@ -316,7 +317,7 @@ class Glass(context: Context, private val source: View, private val dark: Boolea
         if (Build.VERSION.SDK_INT >= 31 && node != null && blur && capturing == 0 && node.hasDisplayList()) c.drawRenderNode(node)
         paint.style = Paint.Style.FILL
         val refracts = Build.VERSION.SDK_INT >= 33 && fade == 0
-        paint.color = if (blur && refracts) { if (dark) Color.argb(75, 40, 40, 45) else Color.argb(110, 250, 250, 252) }
+        paint.color = if (blur && refracts && strength == BLUR) { if (dark) Color.argb(75, 40, 40, 45) else Color.argb(110, 250, 250, 252) }
             else if (blur) glassTint(dark)
             else if (dark) Color.argb(240, 40, 40, 43) else Color.argb(240, 250, 250, 250)
         // Arriba y abajo solo desenfoque, sin velo blanco ni negro
@@ -1985,6 +1986,7 @@ class MainActivity : Activity() {
 
         // Ruedas de fecha y hora
         val panel = Glass(this, content, dark, 0, 32).also {
+            it.strength = BLUR_PANEL
             if (colored) it.backdrop = Fondos.drawable(this, key(to), dark)
             glasses.add(it); it.visibility = View.GONE
         }
@@ -2020,6 +2022,7 @@ class MainActivity : Activity() {
         stickerPanel = stickers
         stickers.visibility = View.GONE
         val stickerGlass = Glass(this, content, dark, 0, 34).apply {
+            strength = BLUR_PANEL
             addView(stickers, FrameLayout.LayoutParams(-1, minOf(dp(360), resources.displayMetrics.heightPixels / 2)))
             clipToOutline = true
         }
@@ -2679,7 +2682,7 @@ class MainActivity : Activity() {
         show()
         // También se desenfoca la pantalla anterior que aún se está desvaneciendo
         if (Build.VERSION.SDK_INT >= 31) for (i in 0 until root.childCount)
-            root.getChildAt(i).setRenderEffect(RenderEffect.createBlurEffect(BLUR * resources.displayMetrics.density, BLUR * resources.displayMetrics.density, Shader.TileMode.CLAMP))
+            root.getChildAt(i).setRenderEffect(RenderEffect.createBlurEffect(BLUR_PANEL * resources.displayMetrics.density, BLUR_PANEL * resources.displayMetrics.density, Shader.TileMode.CLAMP))
         root.addView(holder)
         sheet = holder
         dismiss = null
@@ -2695,7 +2698,7 @@ class MainActivity : Activity() {
         val back = root.getChildAt(0)
         if (frozen && gone != null) root.post { thaw() }
         if (gone == null) { if (Build.VERSION.SDK_INT >= 31) back?.setRenderEffect(null); return }
-        if (gone.tag is ScrollView && Build.VERSION.SDK_INT >= 31) ValueAnimator.ofFloat(BLUR * resources.displayMetrics.density, 0f).apply {
+        if (gone.tag is ScrollView && Build.VERSION.SDK_INT >= 31) ValueAnimator.ofFloat(BLUR_PANEL * resources.displayMetrics.density, 0f).apply {
             duration = 200
             addUpdateListener {
                 val radius = it.animatedValue as Float
@@ -2744,7 +2747,7 @@ class MainActivity : Activity() {
         val root = findViewById<FrameLayout>(android.R.id.content)
         getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(root.windowToken, 0)
         if (reuse == null && Build.VERSION.SDK_INT >= 31)
-            root.getChildAt(0)?.setRenderEffect(RenderEffect.createBlurEffect(BLUR * resources.displayMetrics.density, BLUR * resources.displayMetrics.density, Shader.TileMode.CLAMP))
+            root.getChildAt(0)?.setRenderEffect(RenderEffect.createBlurEffect(BLUR_PANEL * resources.displayMetrics.density, BLUR_PANEL * resources.displayMetrics.density, Shader.TileMode.CLAMP))
         val people = members(to)
         val group = people.size > 1
         var contactId: Long? = null
@@ -2777,7 +2780,8 @@ class MainActivity : Activity() {
         top.addView(avatar(to, 90), FrameLayout.LayoutParams(dp(90), dp(90), Gravity.CENTER_HORIZONTAL))
         top.addView(button("back", fg, card) { closeProfile() }, FrameLayout.LayoutParams(dp(44), dp(44)))
         top.addView(label("Editar", 16f).apply {
-            gravity = Gravity.CENTER; background = round(card); setPadding(dp(18), 0, dp(18), 0)
+            gravity = Gravity.CENTER; setPadding(dp(18), 0, dp(18), 0)
+            background = LiquidGlass(resources.displayMetrics.density, dark, 22, card, blur = BLUR_PANEL)
             setOnClickListener {
                 if (group) {
                     val name = EditText(this@MainActivity).apply {
@@ -2823,7 +2827,9 @@ class MainActivity : Activity() {
         listOf("Datos", "Fondos", "Fotos", "Enlaces").forEachIndexed { i, text ->
             tabs.addView(bold(text, 15f).apply {
                 gravity = Gravity.CENTER; setPadding(dp(14), 0, dp(14), 0)
-                if (i == tab) background = round(if (dark) Color.rgb(72, 72, 76) else Color.WHITE) else setTextColor(dim)
+                if (i == tab) background = LiquidGlass(resources.displayMetrics.density, dark, 17,
+                    if (dark) Color.argb(170, 90, 90, 96) else Color.argb(220, 255, 255, 255), blur = BLUR_PANEL)
+                else setTextColor(dim)
                 setOnClickListener { if (i != tab) profile(to, i, (box.parent as View).scrollY) }
             }, LinearLayout.LayoutParams(-2, dp(34)).apply { leftMargin = dp(4); rightMargin = dp(4) })
         }
@@ -3078,6 +3084,7 @@ class MainActivity : Activity() {
         }
         val page = FrameLayout(this).apply { addView(view) }
         val veil = Glass(this, page, dark, 1).apply {
+            strength = BLUR_PANEL
             blurredChat()?.let { backdrop = android.graphics.drawable.BitmapDrawable(resources, it) }
         }
         val holder = FrameLayout(this).apply { addView(page); addView(veil, FrameLayout.LayoutParams(-1, 0, Gravity.TOP)) }
@@ -4176,7 +4183,7 @@ class MainActivity : Activity() {
         val screen = stage ?: return
         val source = list ?: return
         val shade = FrameLayout(this)
-        val card = Glass(this, source, dark, 0, 32)
+        val card = Glass(this, source, dark, 0, 32).apply { strength = BLUR_PANEL }
         var fromX = 0.3f
         var fromY = 0.2f
         var leaving = false
@@ -4426,7 +4433,7 @@ class MainActivity : Activity() {
 
         val menuCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(22), dp(12), dp(20), dp(12))
-            background = LiquidGlass(resources.displayMetrics.density, dark, 34)
+            background = LiquidGlass(resources.displayMetrics.density, dark, 34, blur = BLUR_PANEL)
             isClickable = true
         }
         fun item(icon: String, text: String, color: Int, run: () -> Unit) {
@@ -4562,6 +4569,7 @@ class MainActivity : Activity() {
             isClippingEnabled = false
         }
         val panel = Glass(this, behind ?: root, dark, 0, 40).apply {
+            strength = BLUR_PANEL
             clipToOutline = true; isClickable = true
             // El mismo fondo que ven la barra y los botones; sin él el menú salía negro
             if (behind == null) backdrop = glasses.firstNotNullOfOrNull { it.backdrop }
@@ -5269,7 +5277,7 @@ class MainActivity : Activity() {
 
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(8), dp(14), dp(8))
-            background = glassShape(resources.displayMetrics.density, dark, 28)
+            background = LiquidGlass(resources.displayMetrics.density, dark, 28, blur = BLUR_PANEL)
         }
         fun item(icon: String, text: String, run: () -> Unit) {
             val row = LinearLayout(this).apply {
@@ -5947,7 +5955,7 @@ class MainActivity : Activity() {
                     }, LinearLayout.LayoutParams(dp(24), dp(24)).apply { leftMargin = dp(8); bottomMargin = dp(6) })
                 }
                 val face = threaded && !mine && showFaces()
-                val item = SwipeReply(this, blue) { startReply(m) }
+                val item = SwipeReply(this, blue, dark) { startReply(m) }
                 item.addView(if (!face) content else withFace(content, m.address))
                 rowTimes[item] = m.date
                 target.addView(item, LinearLayout.LayoutParams(-2, -2).apply {

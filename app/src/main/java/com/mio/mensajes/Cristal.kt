@@ -112,6 +112,8 @@ object Frost {
 
 // Un solo nivel de desenfoque y un solo tono de cristal para toda la app
 const val BLUR = 3.5f
+// Paneles, diálogos y la ficha del contacto llevan más desenfoque
+const val BLUR_PANEL = 9f
 
 fun glassTint(dark: Boolean) = if (dark) android.graphics.Color.argb(115, 74, 80, 90)
     else android.graphics.Color.argb(140, 250, 250, 252)
@@ -150,7 +152,8 @@ fun glassFinish(c: Canvas, shape: Path, d: Float, dark: Boolean, alpha: Float = 
 // Fondo de cristal para menús, barras y botones; "fill" permite botones de color.
 // "top" redondea solo las esquinas de arriba (paneles que salen desde abajo)
 class LiquidGlass(private val d: Float, private val dark: Boolean, private val radius: Int,
-    private val fill: Int = glassTint(dark), private val top: Boolean = false) : Drawable() {
+    private val fill: Int = glassTint(dark), private val top: Boolean = false,
+    private val blur: Float = if (top) BLUR_PANEL else BLUR) : Drawable() {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val lens = Lente()
     private var opacity = 255
@@ -208,7 +211,7 @@ class LiquidGlass(private val d: Float, private val dark: Boolean, private val r
             c.clipPath(Path().apply { addRoundRect(box.left + 1.3f * d, box.top + 1.3f * d, box.right - 1.3f * d,
                 box.bottom - 1.3f * d, r - 1.3f * d, r - 1.3f * d, Path.Direction.CW) })
             c.translate(box.left, box.top)
-            bent = lens.draw(c, view, box.left, box.top, box.width(), box.height(), r, dark, BLUR * d)
+            bent = lens.draw(c, view, box.left, box.top, box.width(), box.height(), r, dark, blur * d)
             c.restoreToCount(inner)
         }
         box.inset(1.3f * d, 1.3f * d)
@@ -217,7 +220,7 @@ class LiquidGlass(private val d: Float, private val dark: Boolean, private val r
         // Con ahorro de batería no hay efecto: fondo casi macizo para que se lea
         paint.color = if (fill == glassTint(dark) && view != null && Ahorro.on(view.context)) {
             if (dark) Color.argb(240, 40, 40, 43) else Color.argb(240, 250, 250, 250)
-        } else if (bent && fill == glassTint(dark) && bounds.height() <= 260 * d) {
+        } else if (bent && blur == BLUR && fill == glassTint(dark) && bounds.height() <= 260 * d) {
             if (dark) Color.argb(75, 40, 40, 45) else Color.argb(110, 250, 250, 252)
         } else fill
         c.drawPath(shape, paint)
@@ -242,5 +245,5 @@ fun glassShape(d: Float, dark: Boolean, radius: Int) = LiquidGlass(d, dark, radi
 fun android.view.Window.frost(d: Float) {
     if (android.os.Build.VERSION.SDK_INT < 31) return
     addFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-    attributes = attributes.apply { blurBehindRadius = (BLUR * d).toInt() }
+    attributes = attributes.apply { blurBehindRadius = (BLUR_PANEL * d).toInt() }
 }

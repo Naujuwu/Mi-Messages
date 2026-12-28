@@ -34,7 +34,7 @@ fun pickColor(a: Activity, dark: Boolean, initial: Int, done: (Int) -> Unit) {
     val dialog = Dialog(a)
     val panel = LinearLayout(a).apply {
         orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(14), dp(16), dp(20))
-        background = glassShape(d, dark, 32)
+        background = LiquidGlass(d, dark, 32, blur = BLUR_PANEL)
     }
     val preview = View(a)
     val refresh = ArrayList<() -> Unit>()

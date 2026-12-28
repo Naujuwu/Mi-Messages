@@ -154,7 +154,7 @@ object Lugar {
             paint.color = Color.argb(60, 10, 132, 255); canvas.drawCircle(cx, cy, 56f, paint)
             paint.color = Color.WHITE; canvas.drawCircle(cx, cy, 22f, paint)
             paint.color = Color.rgb(10, 132, 255); canvas.drawCircle(cx, cy, 16f, paint)
-        } else if (mark == 2) pin(canvas, cx, cy, 1.6f)
+        } else if (mark == 2) pin(c, canvas, cx, cy, 1.6f)
         // La imagen de Mapbox ya trae su atribución
         if (mapbox != null) {
             if (solid != null) {
@@ -175,14 +175,17 @@ object Lugar {
         return image
     }
 
-    // Marcador rojo cuya punta queda en (x, y)
-    private fun pin(canvas: Canvas, x: Float, y: Float, k: Float) {
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        paint.color = Color.rgb(255, 59, 48)
-        paint.strokeWidth = 5 * k
-        canvas.drawLine(x, y, x, y - 30 * k, paint)
-        canvas.drawCircle(x, y - 46 * k, 24 * k, paint)
-        paint.color = Color.WHITE; canvas.drawCircle(x, y - 46 * k, 8 * k, paint)
+    // Marcador rojo (mappin.xml) cuya punta queda en (x, y)
+    private fun pin(c: Context, canvas: Canvas, x: Float, y: Float, k: Float) {
+        val icon = c.getDrawable(R.drawable.mappin)?.mutate() ?: return
+        icon.setTint(Color.rgb(255, 59, 48))
+        val tall = 72 * k
+        val wide = tall * 8.082f / 21.9613f
+        // La punta del dibujo está un poco antes del borde inferior del XML
+        val top = y - tall * 21.084f / 21.9613f
+        icon.setBounds((x - wide / 2).toInt(), top.toInt(), (x + wide / 2).toInt(), (top + tall).toInt())
+        // Dos pasadas: el XML viene un poco transparente
+        repeat(2) { icon.draw(canvas) }
     }
 
     private const val PITCH = 50
@@ -437,7 +440,7 @@ new mapboxgl.Marker({element: me}).setLngLat($point).addTo(map);
         // Marcador: se queda al centro y se mueve el mapa debajo
         val needle = object : View(c) {
             override fun onDraw(canvas: Canvas) {
-                pin(canvas, width / 2f, height / 2f, c.resources.displayMetrics.density * 0.7f)
+                pin(c, canvas, width / 2f, height / 2f, c.resources.displayMetrics.density * 0.7f)
             }
         }.apply { visibility = View.GONE }
         root.addView(needle, 1, FrameLayout.LayoutParams(-1, -1))
@@ -463,8 +466,7 @@ new mapboxgl.Marker({element: me}).setLngLat($point).addTo(map);
             }
             true
         }
-        val drop = TextView(c).apply {
-            text = "📍"; textSize = 20f; gravity = Gravity.CENTER
+        val drop = Icon(c, "mappin", Color.WHITE).apply {
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.argb(170, 90, 90, 94)) }
             setOnClickListener {
                 val here = found ?: return@setOnClickListener

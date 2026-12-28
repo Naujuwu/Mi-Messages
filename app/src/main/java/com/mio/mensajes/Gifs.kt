@@ -89,13 +89,13 @@ object Gifs {
         val clear = Icon(c, "xmark_circle", Color.WHITE).apply { visibility = View.GONE; setOnClickListener { input.setText("") } }
         val pill = LinearLayout(c).apply {
             gravity = Gravity.CENTER_VERTICAL; setPadding(px(16), 0, px(10), 0)
-            background = box(Color.argb(240, 58, 58, 60), 26)
+            background = glassShape(c.resources.displayMetrics.density, true, 26)
             addView(Icon(c, "search", Color.WHITE), LinearLayout.LayoutParams(px(26), px(26)))
             addView(input, LinearLayout.LayoutParams(0, -1, 1f).apply { leftMargin = px(10) })
             addView(clear, LinearLayout.LayoutParams(px(30), px(30)))
         }
         val out = FrameLayout(c).apply {
-            background = box(Color.argb(240, 58, 58, 60), 26)
+            background = glassShape(c.resources.displayMetrics.density, true, 26)
             addView(Icon(c, "x", Color.WHITE), FrameLayout.LayoutParams(px(46), px(46), Gravity.CENTER))
             setOnClickListener { dialog.dismiss() }
         }
@@ -139,6 +139,24 @@ object Gifs {
             })
         }
 
+        // Solo los controles respetan las barras del sistema y el teclado
+        screen.setOnApplyWindowInsetsListener { _, insets ->
+            val over: Int
+            val under: Int
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                val bars = insets.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.ime())
+                over = bars.top; under = bars.bottom
+            } else {
+                over = insets.systemWindowInsetTop
+                under = insets.systemWindowInsetBottom
+            }
+            (body.layoutParams as FrameLayout.LayoutParams).topMargin = over + px(40)
+            (bottom.layoutParams as FrameLayout.LayoutParams).bottomMargin = under + px(12)
+            list.setPadding(px(20), px(10), px(20), px(90) + under)
+            results.setPadding(0, 0, 0, under)
+            body.requestLayout()
+            insets
+        }
         dialog.setContentView(screen)
         dialog.window?.apply {
             setLayout(-1, -1)
@@ -146,8 +164,17 @@ object Gifs {
             // La barra de navegación toma el color de la hoja en vez del negro del tema
             clearFlags(android.view.WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION)
             addFlags(android.view.WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
-            navigationBarColor = Color.rgb(28, 28, 30)
-            statusBarColor = Color.argb(150, 0, 0, 0)
+            // La hoja llega hasta el borde inferior, sin franja aparte
+            navigationBarColor = Color.TRANSPARENT
+            statusBarColor = Color.TRANSPARENT
+            decorView.setPadding(0, 0, 0, 0)
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                isNavigationBarContrastEnforced = false
+                isStatusBarContrastEnforced = false
+            }
+            if (android.os.Build.VERSION.SDK_INT >= 30) setDecorFitsSystemWindows(false)
+            else decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
         }
         dialog.window?.setWindowAnimations(R.style.Suave)
         dialog.show()
@@ -181,7 +208,7 @@ object Gifs {
 
         val search = LinearLayout(c).apply {
             gravity = Gravity.CENTER_VERTICAL; setPadding(px(16), 0, px(18), 0)
-            background = box(Color.argb(225, 58, 58, 60), 26)
+            background = glassShape(c.resources.displayMetrics.density, true, 26)
             addView(Icon(c, "search", Color.rgb(190, 190, 195)), LinearLayout.LayoutParams(px(26), px(26)))
             addView(TextView(c).apply { text = "Buscar imágenes"; textSize = 18f; setTextColor(Color.rgb(190, 190, 195)) },
                 LinearLayout.LayoutParams(-2, -2).apply { leftMargin = px(10) })

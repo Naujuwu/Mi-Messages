@@ -88,7 +88,7 @@ class GalleryPanel(c: Context, private val picks: MutableList<String>, private v
 
     init {
         orientation = VERTICAL
-        background = LiquidGlass(c.resources.displayMetrics.density, true, 34)
+        background = LiquidGlass(c.resources.displayMetrics.density, true, 34, blur = BLUR_PANEL)
         clipToOutline = true
         val handle = FrameLayout(c)
         handle.addView(View(c).apply {

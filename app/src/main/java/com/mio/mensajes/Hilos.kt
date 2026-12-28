@@ -42,7 +42,8 @@ class ThreadBox(context: Context, color: Int) : LinearLayout(context) {
 }
 
 // Deslizar un mensaje hacia la derecha para responderlo, como en iMessage
-class SwipeReply(context: Context, private val color: Int, private val reply: () -> Unit) : android.widget.FrameLayout(context) {
+class SwipeReply(context: Context, private val color: Int, private val dark: Boolean,
+    private val reply: () -> Unit) : android.widget.FrameLayout(context) {
     private val d = resources.displayMetrics.density
     private val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -88,13 +89,25 @@ class SwipeReply(context: Context, private val color: Int, private val reply: ()
         return true
     }
 
+    private val lens = Lente()
+
     override fun onDraw(c: Canvas) {
         if (pull <= 0) return
         val shown = minOf(1f, pull / (48 * d))
         val x = pull / 2
         val y = height / 2f
-        paint.color = Color.argb((70 * shown).toInt(), 142, 142, 147)
-        c.drawCircle(x, y, 17 * d * shown, paint)
+        // Círculo de Liquid Glass: desenfoca y curva lo que tiene detrás
+        val r = 17 * d * shown
+        if (r < 1f) return
+        val circle = android.graphics.Path().apply { addCircle(x, y, r, android.graphics.Path.Direction.CW) }
+        val save = c.save()
+        c.clipPath(circle)
+        c.translate(x - r, y - r)
+        val bent = lens.draw(c, this, x - r, y - r, 2 * r, 2 * r, r, dark, BLUR * d)
+        c.restoreToCount(save)
+        paint.color = if (!bent) glassTint(dark) else if (dark) Color.argb(75, 40, 40, 45) else Color.argb(110, 250, 250, 252)
+        c.drawPath(circle, paint)
+        glassFinish(c, circle, d, dark, shown)
         val tint = Color.argb((255 * shown).toInt(), Color.red(color), Color.green(color), Color.blue(color))
         Glifos.draw(context, c, "reply_fill", x, y, 19 * d * shown, tint)
     }

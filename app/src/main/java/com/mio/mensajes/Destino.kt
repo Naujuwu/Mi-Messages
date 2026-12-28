@@ -43,11 +43,14 @@ fun pickDestination(a: Activity, dark: Boolean, token: String, here: Location?, 
     val me = here?.let { String.format(Locale.US, "[%.6f,%.6f]", it.longitude, it.latitude) } ?: "null"
     val base = "https://api.mapbox.com/mapbox-gl-js/v3.35.3/mapbox-gl"
     val point = String.format(Locale.US, "[%.6f,%.6f]", lon, lat)
+    // El mismo dibujo de res/drawable/mappin.xml, en rojo
+    val needle = "<svg width=\"20\" height=\"52\" viewBox=\"0 0 8.082 21.084\"><path fill=\"#ff3b30\" d=\"M7.72069 3.87675C7.72069 5.66229 6.51893 7.16737 4.87616 7.60194L4.87616 16.7857C4.87616 19.4566 4.2664 21.0842 3.85546 21.0842C3.45429 21.0842 2.83476 19.4469 2.83476 16.7857L2.83476 7.60194C1.19375 7.1576 0 5.66229 0 3.87675C0 1.74629 1.71699 0 3.85546 0C6.00546 0 7.72069 1.74629 7.72069 3.87675ZM1.43652 2.76308C1.43652 3.48183 2.0541 4.09765 2.76132 4.09765C3.48359 4.09765 4.07812 3.48183 4.07812 2.76308C4.07812 2.05234 3.48359 1.44629 2.76132 1.44629C2.0541 1.44629 1.43652 2.05234 1.43652 2.76308Z\"/></svg>"
     val html = """<!doctype html><html><head>
 <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
 <link href="$base.css" rel="stylesheet">
 <style>html,body,#map{margin:0;height:100%}
 .mapboxgl-ctrl-bottom-left,.mapboxgl-ctrl-bottom-right{bottom:${lift}px}
+.pin{width:20px;height:52px}
 .me{width:16px;height:16px;border-radius:50%;background:#0a84ff;border:4px solid #fff}</style></head><body><div id="map"></div>
 <script src="$base.js"></script>
 <script>
@@ -58,7 +61,8 @@ var map = new mapboxgl.Map({container: 'map', style: 'mapbox://styles/mapbox/sta
 var me = $me;
 if (me) { var dot = document.createElement('div'); dot.className = 'me';
   new mapboxgl.Marker({element: dot}).setLngLat(me).addTo(map); }
-var pin = new mapboxgl.Marker({color: '#ff3b30', draggable: true}).setLngLat($point).addTo(map);
+var el = document.createElement('div'); el.className = 'pin'; el.innerHTML = '$needle';
+var pin = new mapboxgl.Marker({element: el, anchor: 'bottom', draggable: true}).setLngLat($point).addTo(map);
 // Zona de llegada: círculo de 100 m alrededor del marcador
 function ring(p) { var c = [];
   for (var i = 0; i <= 64; i++) { var t = i / 64 * 2 * Math.PI;
