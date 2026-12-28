@@ -1,5 +1,6 @@
 package com.mio.mensajes
 
+import android.app.Activity
 import android.app.Dialog
 import android.content.Context
 import android.graphics.*
@@ -20,6 +21,9 @@ private class Lienzo(c: Context, private val back: Int) : View(c) {
     var color = if (back == Color.WHITE) Color.BLACK else Color.WHITE
     var level = 1f
     var changed: () -> Unit = {}
+    // Los cristales de encima vuelven a capturar el lienzo cuando se pinta algo
+    var moved: () -> Unit = {}
+    private fun redraw() { invalidate(); moved() }
     private val done = ArrayList<Any>()
     private val undone = ArrayList<Any>()
     private var drawing: Stroke? = null
@@ -40,10 +44,10 @@ private class Lienzo(c: Context, private val back: Int) : View(c) {
 
     fun empty() = done.isEmpty()
     fun canRedo() = undone.isNotEmpty()
-    fun undo() { done.removeLastOrNull()?.let { undone.add(it) }; invalidate(); changed() }
-    fun redo() { undone.removeLastOrNull()?.let { done.add(it) }; invalidate(); changed() }
+    fun undo() { done.removeLastOrNull()?.let { undone.add(it) }; redraw(); changed() }
+    fun redo() { undone.removeLastOrNull()?.let { done.add(it) }; redraw(); changed() }
     private fun push(a: Any) { done.add(a); undone.clear(); changed() }
-    fun add(image: Bitmap?, type: Int = 0) { push(Item(type, image, width / 2f, height / 2f)); invalidate() }
+    fun add(image: Bitmap?, type: Int = 0) { push(Item(type, image, width / 2f, height / 2f)); redraw() }
 
     private fun stroke(c: Canvas, s: Stroke) {
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -130,7 +134,7 @@ private class Lienzo(c: Context, private val back: Int) : View(c) {
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { drawing?.let { push(it) }; drawing = null; held = null }
         }
         if (held != null) zoom.onTouchEvent(e)
-        invalidate()
+        redraw()
         return true
     }
 
@@ -170,7 +174,7 @@ private class Pluma(c: Context, private val kind: Int, private val dark: Boolean
     }
 }
 
-fun drawingScreen(c: Context, dark: Boolean, done: (Bitmap) -> Unit) {
+fun drawingScreen(c: Activity, dark: Boolean, done: (Bitmap) -> Unit) {
     val d = c.resources.displayMetrics.density
     fun px(v: Int) = (v * d).toInt()
     val fg = if (dark) Color.WHITE else Color.BLACK
@@ -180,7 +184,8 @@ fun drawingScreen(c: Context, dark: Boolean, done: (Bitmap) -> Unit) {
     fun text(t: String, size: Float, color: Int = fg) = TextView(c).apply {
         text = t; textSize = size; setTextColor(color); gravity = Gravity.CENTER
     }
-    val root = FrameLayout(c).apply { fitsSystemWindows = true }
+    val root = FrameLayout(c)
+    var under = 0 // alto de la barra de navegación
     root.addView(pad, FrameLayout.LayoutParams(-1, -1))
 
     // Barra superior: cerrar, deshacer, rehacer y listo
@@ -195,10 +200,10 @@ fun drawingScreen(c: Context, dark: Boolean, done: (Bitmap) -> Unit) {
     history.addView(redo, LinearLayout.LayoutParams(px(48), px(44)))
     top.addView(history)
     val ok = Icon(c, "check", Color.WHITE, 22f).apply {
-        background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.rgb(10, 132, 255)) }
+        background = LiquidGlass(d, dark, 22, Color.argb(205, 10, 132, 255))
         setOnClickListener { if (!pad.empty()) done(pad.result()); dialog.dismiss() }
     }
-    top.addView(ok, LinearLayout.LayoutParams(px(48), px(48)).apply { leftMargin = px(8) })
+    top.addView(ok, LinearLayout.LayoutParams(px(44), px(44)).apply { leftMargin = px(8) })
     root.addView(top, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
     pad.changed = { undo.alpha = if (pad.empty()) 0.3f else 1f; redo.alpha = if (pad.canRedo()) 1f else 0.3f }
     pad.changed()
@@ -208,7 +213,7 @@ fun drawingScreen(c: Context, dark: Boolean, done: (Bitmap) -> Unit) {
         content.background = LiquidGlass(d, dark, 28, if (dark) Color.argb(165, 40, 40, 43) else Color.argb(185, 248, 248, 250))
         return PopupWindow(content, width, -2, true).apply {
             elevation = 12 * d
-            showAtLocation(root, Gravity.BOTTOM or Gravity.END, px(16), px(150))
+            showAtLocation(root, Gravity.BOTTOM or Gravity.END, px(16), under + px(114))
         }
     }
 
@@ -235,16 +240,7 @@ fun drawingScreen(c: Context, dark: Boolean, done: (Bitmap) -> Unit) {
         }
     }
     wheel.setOnClickListener {
-        val grid = GridLayout(c).apply { columnCount = 4; setPadding(px(10), px(10), px(10), px(10)) }
-        var window: PopupWindow? = null
-        listOf("#000000", "#FFFFFF", "#8E8E93", "#A2845E", "#FF3B30", "#FF9500", "#FFCC00", "#34C759",
-            "#00C7BE", "#0A84FF", "#AF52DE", "#FF2D55").forEach { hex ->
-            grid.addView(View(c).apply {
-                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor(hex)); setStroke(px(1), Color.GRAY) }
-                setOnClickListener { pad.color = Color.parseColor(hex); refresh(); window?.dismiss() }
-            }, GridLayout.LayoutParams().apply { width = px(38); height = px(38); setMargins(px(6), px(6), px(6), px(6)) })
-        }
-        window = popup(grid, -2)
+        pickColor(c, dark, pad.color and 0xFFFFFF) { pad.color = it or (0xFF shl 24); refresh() }
     }
     tray.addView(wheel, LinearLayout.LayoutParams(px(32), px(32)).apply { leftMargin = px(8) })
 
@@ -297,7 +293,7 @@ fun drawingScreen(c: Context, dark: Boolean, done: (Bitmap) -> Unit) {
         Choice("Cancelar")))
 
     val plus = Icon(c, "plus", fg, 22f).apply {
-        background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.argb(50, 142, 142, 147)) }
+        background = glass(20)
     }
     plus.setOnClickListener {
         val list = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setPadding(px(8), px(8), px(8), px(8)) }
@@ -324,7 +320,39 @@ fun drawingScreen(c: Context, dark: Boolean, done: (Bitmap) -> Unit) {
     dialog.setContentView(root)
     dialog.window?.setLayout(-1, -1)
     dialog.window?.setWindowAnimations(R.style.Suave)
-    dialog.window?.statusBarColor = if (dark) Color.BLACK else Color.WHITE
+    // El lienzo llega de borde a borde; solo los controles respetan las barras
+    dialog.window?.let { w ->
+        w.decorView.setPadding(0, 0, 0, 0)
+        w.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS or WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION)
+        w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+        w.statusBarColor = Color.TRANSPARENT
+        w.navigationBarColor = Color.TRANSPARENT
+        w.isStatusBarContrastEnforced = false
+        w.isNavigationBarContrastEnforced = false
+        w.attributes = w.attributes.apply {
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+        var flags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+            View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+        if (!dark) flags = flags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        w.decorView.systemUiVisibility = flags
+        if (android.os.Build.VERSION.SDK_INT >= 30) w.setDecorFitsSystemWindows(false)
+    }
+    root.setOnApplyWindowInsetsListener { _, insets ->
+        val over: Int
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            over = bars.top; under = bars.bottom
+        } else {
+            over = insets.systemWindowInsetTop; under = insets.systemWindowInsetBottom
+        }
+        (top.layoutParams as FrameLayout.LayoutParams).topMargin = over
+        (tray.layoutParams as FrameLayout.LayoutParams).bottomMargin = under + px(10)
+        top.requestLayout(); tray.requestLayout()
+        insets
+    }
+    val glasses = listOf(close, history, ok, tray, plus)
+    pad.moved = { glasses.forEach { it.background?.invalidateSelf() } }
     val behind = Lente.page
     Lente.page = java.lang.ref.WeakReference<View>(root)
     dialog.setOnDismissListener { Lente.page = behind }
