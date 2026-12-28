@@ -1453,7 +1453,7 @@ class MainActivity : Activity() {
         VoicePlayer.stop()
         seenThread = null; riseStart = 0L; dotsAfter = 0L; dotsFor = null
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, dp(8)); clipChildren = false }
-        scroll = TimeScroll(this, dim).apply {
+        scroll = TimeScroll(this, onWall()).apply {
             addView(list); isVerticalScrollBarEnabled = false
             times = { rowTimes.entries.map { it.key to it.value } }
         }
@@ -2384,7 +2384,7 @@ class MainActivity : Activity() {
         name.addView(bold(chatTitle(to), 17f).apply {
             isSingleLine = true; maxWidth = dp(200); ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
         })
-        name.addView(Icon(this, "chevron", dim), LinearLayout.LayoutParams(dp(24), dp(24)).apply { leftMargin = dp(-7) })
+        name.addView(Icon(this, "chevron", onWall()), LinearLayout.LayoutParams(dp(24), dp(24)).apply { leftMargin = dp(-7) })
         pill.addView(name, FrameLayout.LayoutParams(-2, -1))
         frame.addView(pill, FrameLayout.LayoutParams(-2, dp(33), Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(61) })
         frame.addView(avatar(to, 60).apply {
@@ -2525,7 +2525,8 @@ class MainActivity : Activity() {
         val row = LinearLayout(this@MainActivity).apply { gravity = Gravity.CENTER_VERTICAL }
         row.addView(image, LinearLayout.LayoutParams(wide, dp(220)))
         if (!mine && picked == null && Build.VERSION.SDK_INT >= 29)
-            row.addView(button("save", blue, soft) { saveMedia(uri) }, LinearLayout.LayoutParams(dp(36), dp(36)).apply { leftMargin = dp(8) })
+            row.addView(button("save", if (!wallOn()) blue else if (dark) Color.WHITE else Color.BLACK,
+                glassTint(dark)) { saveMedia(uri) }, LinearLayout.LayoutParams(dp(40), dp(40)).apply { leftMargin = dp(8) })
         addView(row, LinearLayout.LayoutParams(-2, -2))
         if (picked == null) {
             image.setOnClickListener { view(uri) }
@@ -5736,6 +5737,31 @@ class MainActivity : Activity() {
     // ¿El chat abierto tiene un fondo distinto al predeterminado?
     private fun wallOn() = chat?.let { Fondos.has(this, key(it)) } == true
 
+    // Textos e iconos que van directo sobre el fondo: blancos u oscuros según lo claro que sea
+    private var wallTone: Pair<String, Boolean>? = null
+
+    private fun lightWall(): Boolean {
+        val id = chat?.let { key(it) } ?: return false
+        val state = "$id/${Fondos.current(this, id)}/$dark/${Fondos.photoFile(this, id).lastModified()}"
+        wallTone?.let { if (it.first == state) return it.second }
+        val art = Fondos.drawable(this, id, dark) ?: return false
+        val small = android.graphics.Bitmap.createBitmap(18, 36, android.graphics.Bitmap.Config.ARGB_8888)
+        art.setBounds(0, 0, 18, 36); art.draw(Canvas(small))
+        var sum = 0.0
+        for (x in 0 until 18) for (y in 0 until 36) sum += Color.luminance(small.getPixel(x, y))
+        return (sum / (18 * 36) > 0.55).also { wallTone = state to it }
+    }
+
+    // Sin fondo se queda el color de siempre
+    private fun onWall(normal: Int = dim) = if (!wallOn()) normal
+        else if (lightWall()) Color.argb(185, 0, 0, 0) else Color.argb(240, 255, 255, 255)
+
+    // Sombra suave para que el blanco no se pierda en las zonas claras
+    private fun <T : TextView> T.readable(): T = apply {
+        if (wallOn() && !lightWall()) setShadowLayer(3 * resources.displayMetrics.density, 0f,
+            resources.displayMetrics.density, Color.argb(90, 0, 0, 0))
+    }
+
     private fun skin(mine: Boolean, tail: Boolean): Bubble {
         val density = resources.displayMetrics.density
         return if (mine) Bubble(blue, true, tail, density)
@@ -5813,12 +5839,12 @@ class MainActivity : Activity() {
         if (jump != 0L) limit = maxOf(limit, visible.count { it.date >= jump } + 5)
         val msgs = visible.takeLast(limit)
         val hour = DateUtils.HOUR_IN_MILLIS
-        box.addView(label(service(to), 12f, dim).apply {
+        box.addView(label(service(to), 12f, onWall()).readable().apply {
             gravity = Gravity.CENTER; includeFontPadding = false; setPadding(0, dp(8), 0, 0)
         })
         val secure = LinearLayout(this).apply { gravity = Gravity.CENTER }
-        secure.addView(Icon(this, "lock", dim), LinearLayout.LayoutParams(dp(16), dp(16)))
-        secure.addView(label("Encrypted", 12f, dim).apply { includeFontPadding = false; setPadding(dp(2), 0, 0, 0) })
+        secure.addView(Icon(this, "lock", onWall()), LinearLayout.LayoutParams(dp(16), dp(16)))
+        secure.addView(label("Encrypted", 12f, onWall()).readable().apply { includeFontPadding = false; setPadding(dp(2), 0, 0, 0) })
         box.addView(secure)
         hasOlder = visible.size > msgs.size
         if (hasOlder) box.addView(Skeleton(this, dark, true, 3))
@@ -5840,7 +5866,7 @@ class MainActivity : Activity() {
             else { jump = date; fill() } // es anterior a lo cargado
         }
         fun talkOf(original: Msg) = listOf(original) + loaded.filter { parents[it.date]?.date == original.date }
-        fun counter(original: Msg, count: Int) = label(if (count == 1) "1 respuesta" else "$count respuestas", 12f, blue).apply {
+        fun counter(original: Msg, count: Int) = label(if (count == 1) "1 respuesta" else "$count respuestas", 12f, onWall(blue)).readable().apply {
             typeface = Typeface.DEFAULT_BOLD; setPadding(dp(8), dp(6), dp(8), dp(6))
             setOnClickListener { showThread(talkOf(original)) }
         }
@@ -5862,7 +5888,7 @@ class MainActivity : Activity() {
             val next = msgs.getOrNull(i + group.size)
             val end = group.last()
             if (prev == null || m.date - prev.date > hour)
-                box.addView(label("", 13f).apply {
+                box.addView(label("", 13f, onWall(fg)).readable().apply {
                     text = stamp(m.date)
                     gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(6))
                 })
@@ -5923,11 +5949,11 @@ class MainActivity : Activity() {
                 val ghost: View = if (quoted != null) linkCard(quoted, !theirs, false,
                     !theirs || who(to).name != to, dp(240)).apply {
                     alpha = 0.6f; setOnClickListener { showThread(talkOf(original!!)) }
-                } else label(shortText(answer!!.first), 13f, if (theirs) dim else blue).apply {
+                } else label(shortText(answer!!.first), 13f, onWall(if (theirs) dim else blue)).apply {
                     maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
                     maxWidth = resources.displayMetrics.widthPixels * 2 / 3
                     setPadding(dp(13), dp(6), dp(13), dp(6))
-                    background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setStroke(dp(1), if (theirs) dim else blue) }
+                    background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setStroke(dp(1), onWall(if (theirs) dim else blue)) }
                     if (wallOn() && theirs) background = skin(false, false)
                     if (original != null) setOnClickListener { showThread(talkOf(original)) }
                 }
@@ -5971,7 +5997,7 @@ class MainActivity : Activity() {
                 fun paint() {
                     check.background = GradientDrawable().apply {
                         shape = GradientDrawable.OVAL
-                        if (m.date in marks) setColor(blue) else setStroke(dp(2), dim)
+                        if (m.date in marks) setColor(blue) else setStroke(dp(2), onWall())
                     }
                     check.color = if (m.date in marks) Color.WHITE else Color.TRANSPARENT
                     check.invalidate()
@@ -5999,7 +6025,7 @@ class MainActivity : Activity() {
                 mine && next == null -> receipt(m.date)
                 else -> null
             }
-            if (status != null) box.addView(label(status, 11f, if (status == "No enviado") Color.RED else dim).apply {
+            if (status != null) box.addView(label(status, 11f, if (status == "No enviado") Color.RED else onWall()).readable().apply {
                 gravity = Gravity.END; setPadding(0, 0, dp(18), 0)
                 if (status == "No enviado") typeface = Typeface.DEFAULT_BOLD
             })
