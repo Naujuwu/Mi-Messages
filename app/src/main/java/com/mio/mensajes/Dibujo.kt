@@ -185,16 +185,16 @@ fun drawingScreen(c: Context, dark: Boolean, done: (Bitmap) -> Unit) {
 
     // Barra superior: cerrar, deshacer, rehacer y listo
     val top = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(px(16), px(10), px(16), 0) }
-    val close = text("✕", 20f).apply { background = glass(22); setOnClickListener { dialog.dismiss() } }
+    val close = Icon(c, "x", fg, 20f).apply { background = glass(22); setOnClickListener { dialog.dismiss() } }
     top.addView(close, LinearLayout.LayoutParams(px(44), px(44)))
     top.addView(View(c), LinearLayout.LayoutParams(0, 1, 1f))
     val history = LinearLayout(c).apply { background = glass(22) }
-    val undo = text("↶", 24f).apply { setOnClickListener { pad.undo() } }
-    val redo = text("↷", 24f).apply { setOnClickListener { pad.redo() } }
+    val undo = Icon(c, "arrow_uturn_left", fg, 22f).apply { setOnClickListener { pad.undo() } }
+    val redo = Icon(c, "arrow_uturn_forward", fg, 22f).apply { setOnClickListener { pad.redo() } }
     history.addView(undo, LinearLayout.LayoutParams(px(48), px(44)))
     history.addView(redo, LinearLayout.LayoutParams(px(48), px(44)))
     top.addView(history)
-    val ok = text("✓", 24f, Color.WHITE).apply {
+    val ok = Icon(c, "check", Color.WHITE, 22f).apply {
         background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.rgb(10, 132, 255)) }
         setOnClickListener { if (!pad.empty()) done(pad.result()); dialog.dismiss() }
     }
@@ -205,7 +205,7 @@ fun drawingScreen(c: Context, dark: Boolean, done: (Bitmap) -> Unit) {
 
     // Menú flotante de cristal sobre la bandeja
     fun popup(content: View, width: Int): PopupWindow {
-        content.background = LiquidGlass(d, dark, 28, if (dark) Color.argb(235, 40, 40, 43) else Color.argb(240, 248, 248, 250))
+        content.background = LiquidGlass(d, dark, 28, if (dark) Color.argb(165, 40, 40, 43) else Color.argb(185, 248, 248, 250))
         return PopupWindow(content, width, -2, true).apply {
             elevation = 12 * d
             showAtLocation(root, Gravity.BOTTOM or Gravity.END, px(16), px(150))
@@ -296,18 +296,21 @@ fun drawingScreen(c: Context, dark: Boolean, done: (Bitmap) -> Unit) {
             k.drawLine(156 * d, 20 * d, 138 * d, 6 * d, p); k.drawLine(156 * d, 20 * d, 138 * d, 34 * d, p) }) },
         Choice("Cancelar")))
 
-    val plus = text("+", 26f).apply {
+    val plus = Icon(c, "plus", fg, 22f).apply {
         background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.argb(50, 142, 142, 147)) }
-        includeFontPadding = false
     }
     plus.setOnClickListener {
         val list = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setPadding(px(8), px(8), px(8), px(8)) }
         var window: PopupWindow? = null
-        listOf<Pair<String, () -> Unit>>("Agregar sticker" to { stickers() }, "Agregar texto" to { write() },
-            "Agregar firma" to { sign() }, "Agregar figura" to { shapes() }, "Agregar lupa" to { pad.add(null, 1) }
-        ).forEach { (name, run) ->
-            list.addView(text(name, 17f).apply {
-                gravity = Gravity.CENTER_VERTICAL; setPadding(px(18), 0, px(18), 0)
+        listOf<Triple<String, String, () -> Unit>>(
+            Triple("sticker", "Agregar sticker") { stickers() }, Triple("character_textbox", "Agregar texto") { write() },
+            Triple("signature", "Agregar firma") { sign() }, Triple("square_on_circle", "Agregar figura") { shapes() },
+            Triple("character_magnify", "Agregar lupa") { pad.add(null, 1) }
+        ).forEach { (icon, name, run) ->
+            list.addView(LinearLayout(c).apply {
+                gravity = Gravity.CENTER_VERTICAL; setPadding(px(10), 0, px(14), 0)
+                addView(Icon(c, icon, fg), LinearLayout.LayoutParams(px(40), px(40)))
+                addView(text(name, 17f).apply { setPadding(px(10), 0, 0, 0) })
                 setOnClickListener { window?.dismiss(); run() }
             }, LinearLayout.LayoutParams(-1, px(48)))
         }
@@ -321,5 +324,9 @@ fun drawingScreen(c: Context, dark: Boolean, done: (Bitmap) -> Unit) {
     dialog.setContentView(root)
     dialog.window?.setLayout(-1, -1)
     dialog.window?.setWindowAnimations(R.style.Suave)
+    dialog.window?.statusBarColor = if (dark) Color.BLACK else Color.WHITE
+    val behind = Lente.page
+    Lente.page = java.lang.ref.WeakReference<View>(root)
+    dialog.setOnDismissListener { Lente.page = behind }
     dialog.show()
 }

@@ -14,6 +14,15 @@ object Glifos {
     private const val REFERENCIA = 20.5381f
 
     private val glifos = mapOf(
+        "arrow_uturn_forward" to Glifo(R.drawable.arrow_uturn_forward, 19.0609f, 18.5945f),
+        "arrow_uturn_left" to Glifo(R.drawable.arrow_uturn_left, 19.0609f, 18.5945f),
+        "character_magnify" to Glifo(R.drawable.character_magnify, 24.1646f, 19.1957f),
+        "character_textbox" to Glifo(R.drawable.character_textbox, 24.373f, 18.2476f),
+        "info_circle" to Glifo(R.drawable.info_circle, 20.5381f, 20.1848f),
+        "line_3_horizontal" to Glifo(R.drawable.line_3_horizontal, 20.3721f, 10.6023f),
+        "minus" to Glifo(R.drawable.minus, 16.6908f, 2.2035f),
+        "signature" to Glifo(R.drawable.signature, 30.1183f, 25.5406f),
+        "square_on_circle" to Glifo(R.drawable.square_on_circle, 23.7439f, 22.8457f),
         "memoji" to Glifo(R.drawable.memoji, 18.1844f, 22.6000f),
         "car_fill" to Glifo(R.drawable.car_fill, 23.9045f, 18.7238f),
         "tram_fill" to Glifo(R.drawable.tram_fill, 17.5886f, 25.1847f),

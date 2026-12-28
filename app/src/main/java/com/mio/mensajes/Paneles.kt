@@ -93,7 +93,7 @@ class StickerPanel(
             if (value.startsWith("/")) return FrameLayout(c).apply {
                 layoutParams = AbsListView.LayoutParams(-1, c.px(76))
                 addView(ImageView(c).apply { setImageBitmap(BitmapFactory.decodeFile(value)) }, FrameLayout.LayoutParams(-1, -1))
-                if (editing) addView(Icon(c, "x", Color.WHITE).apply { background = c.shape(Color.GRAY, 11) },
+                if (editing) addView(Icon(c, "minus", Color.WHITE).apply { background = c.shape(Color.GRAY, 11) },
                     FrameLayout.LayoutParams(c.px(22), c.px(22), Gravity.TOP or Gravity.END))
             }
             // El botón + usa vistas propias: nunca toca una casilla reciclada
@@ -149,7 +149,7 @@ class StickerPanel(
             val row = LinearLayout(c).apply { tag = i; gravity = Gravity.CENTER_VERTICAL; setPadding(c.px(14), 0, c.px(14), 0) }
             row.addView(TabIcon(c, i, fg), LayoutParams(c.px(40), c.px(40)))
             row.addView(c.text(names[i], 17f, fg).apply { gravity = Gravity.START; setPadding(c.px(10), 0, 0, 0) }, LayoutParams(0, -2, 1f))
-            row.addView(c.text("≡", 24f, dim))
+            row.addView(Icon(c, "line_3_horizontal", dim, 20f), LayoutParams(c.px(32), c.px(32)))
             var start = 0f
             row.setOnTouchListener { v, e ->
                 when (e.actionMasked) {
