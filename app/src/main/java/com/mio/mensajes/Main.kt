@@ -304,7 +304,7 @@ class Glass(context: Context, private val source: View, private val dark: Boolea
             capturing++
             try {
                 if (source.rootView === rootView) drawBehind(this, r)
-                else { r.translate((a[0] - b[0]).toFloat(), (a[1] - b[1]).toFloat()); source.draw(r) }
+                else { r.translate((a[0] - b[0]).toFloat(), (a[1] - b[1]).toFloat()); drawView(source, r) }
             } finally { capturing--; node.endRecording() }
             val radius = BLUR * d
             // El mismo desenfoque suave en todo; los cristales además refractan
@@ -313,7 +313,7 @@ class Glass(context: Context, private val source: View, private val dark: Boolea
                 lens.effect(w, h, rad, d, radius)
             } else soft ?: RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP).also { soft = it })
         }
-        if (Build.VERSION.SDK_INT >= 31 && node != null && blur && node.hasDisplayList()) c.drawRenderNode(node)
+        if (Build.VERSION.SDK_INT >= 31 && node != null && blur && capturing == 0 && node.hasDisplayList()) c.drawRenderNode(node)
         paint.style = Paint.Style.FILL
         val refracts = Build.VERSION.SDK_INT >= 33 && fade == 0
         paint.color = if (blur && refracts) { if (dark) Color.argb(75, 40, 40, 45) else Color.argb(110, 250, 250, 252) }

@@ -112,25 +112,45 @@ class Liquid {
 // Mayor que cero mientras un cristal graba lo que tiene detrás
 var capturing = 0
 
-// Las listas se copian sin su estiramiento de rebote: ese efecto deformaba toda la captura
-private fun drawView(v: View, c: Canvas) {
-    if ((v !is ScrollView && v !is HorizontalScrollView) || (v as ViewGroup).childCount != 1) { v.draw(c); return }
+// Un cristal nunca copia el efecto de otro cristal: si no, cada uno repite el trabajo de todos
+// los anteriores (se duplica con cada elemento) y la app se congela
+private fun isGlass(v: View) = v is Glass || v is TapbackGlass || v.background is LiquidGlass
+private fun hasGlass(v: View): Boolean {
+    if (isGlass(v)) return true
+    if (v is ViewGroup) for (i in 0 until v.childCount) if (hasGlass(v.getChildAt(i))) return true
+    return false
+}
+
+// Copia una vista y lo que contiene. Las listas van sin su estiramiento de rebote, que deformaba la captura
+fun drawView(v: View, c: Canvas) {
+    val list = v is ScrollView || v is HorizontalScrollView
+    if (!list && !hasGlass(v)) { v.draw(c); return }
+    // El fondo se pinta directamente: durante una captura los cristales salen planos, solo con su tinte
     v.background?.let {
         val save = c.save()
         c.translate(v.scrollX.toFloat(), v.scrollY.toFloat())
+        it.setBounds(0, 0, v.width, v.height)
         it.draw(c)
         c.restoreToCount(save)
     }
-    val inner = v.getChildAt(0)
-    if (inner.visibility != View.VISIBLE || inner.alpha <= 0f) return
-    val save = c.save()
-    c.clipRect(v.scrollX, v.scrollY, v.scrollX + v.width, v.scrollY + v.height)
-    c.translate(inner.left.toFloat(), inner.top.toFloat())
-    c.concat(inner.matrix)
-    if (inner.alpha < 1f) c.saveLayerAlpha(0f, 0f, inner.width.toFloat(), inner.height.toFloat(), (inner.alpha * 255).toInt())
-    c.translate(-inner.scrollX.toFloat(), -inner.scrollY.toFloat())
-    inner.draw(c)
-    c.restoreToCount(save)
+    val group = v as? ViewGroup ?: return
+    val outer = c.save()
+    if (list || group.clipChildren) c.clipRect(v.scrollX, v.scrollY, v.scrollX + v.width, v.scrollY + v.height)
+    for (i in 0 until group.childCount) {
+        val child = group.getChildAt(i)
+        if (child.visibility != View.VISIBLE || child.alpha <= 0f) continue
+        val save = c.save()
+        c.translate(child.left.toFloat(), child.top.toFloat())
+        c.concat(child.matrix)
+        // Lo que queda fuera de la zona capturada no se dibuja
+        if (!c.quickReject(0f, 0f, child.width.toFloat(), child.height.toFloat(), Canvas.EdgeType.BW)) {
+            if (child.alpha < 1f) c.saveLayerAlpha(0f, 0f, child.width.toFloat(), child.height.toFloat(), (child.alpha * 255).toInt())
+            c.translate(-child.scrollX.toFloat(), -child.scrollY.toFloat())
+            drawView(child, c)
+        }
+        c.restoreToCount(save)
+    }
+    c.restoreToCount(outer)
 }
 
 // Una fila deslizable que no pasa por debajo de la vista no tiene por qué entrar en su captura,
@@ -251,12 +271,8 @@ class Lente {
         dark: Boolean, blur: Float, custom: (() -> RenderEffect)? = null): Boolean {
         if (Build.VERSION.SDK_INT < 33 || node == null || !c.isHardwareAccelerated || w < 1f || h < 1f ||
             Ahorro.on(view.context)) return false
-        if (capturing > 0) {
-            // Dentro de otra captura se reutiliza lo ya grabado
-            if (!node.hasDisplayList()) { view.post { view.invalidate() }; return false }
-            c.drawRenderNode(node)
-            return true
-        }
+        // Dentro de otra captura no hay efecto (ver drawView)
+        if (capturing > 0) return false
         node.setPosition(0, 0, w.toInt(), h.toInt())
         val r = node.beginRecording()
         r.drawColor(if (dark) Color.BLACK else Color.WHITE)
@@ -270,7 +286,7 @@ class Lente {
                 main.getLocationOnScreen(from); view.getLocationOnScreen(to)
                 val save = r.save()
                 r.translate((from[0] - to[0]).toFloat(), (from[1] - to[1]).toFloat())
-                main.draw(r)
+                drawView(main, r)
                 r.restoreToCount(save)
             }
             drawBehind(view, r)
