@@ -2169,12 +2169,7 @@ class MainActivity : Activity() {
         openDrawing = {
             closePanel?.invoke(); panel.visibility = View.GONE
             getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(input.windowToken, 0)
-            canvasPanel = drawingPad().also {
-                slideUp(it)
-                dock.addView(it, LinearLayout.LayoutParams(-1, -2).apply {
-                    leftMargin = dp(6); rightMargin = dp(6); bottomMargin = dp(6)
-                })
-            }
+            drawingScreen(this, dark) { attachImage(it, true) }
         }
         openTouch = {
             closePanel?.invoke(); panel.visibility = View.GONE
@@ -4917,64 +4912,6 @@ class MainActivity : Activity() {
             if (Build.VERSION.SDK_INT >= 30) manager.getCurrentLocation(provider, null, mainExecutor) { put(it) }
             else put(manager.getLastKnownLocation(provider))
         } catch (e: SecurityException) { toast("Activa el permiso de ubicación precisa") }
-    }
-
-    private fun drawingPad(): View {
-        val strokes = ArrayList<Pair<Path, Int>>()
-        var color = blue
-        val brush = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE; strokeWidth = dp(4).toFloat(); strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
-        }
-        fun paint(c: Canvas) = strokes.forEach { brush.color = it.second; c.drawPath(it.first, brush) }
-        val pad = object : View(this) {
-            override fun onDraw(c: Canvas) = paint(c)
-            override fun onTouchEvent(e: MotionEvent): Boolean {
-                parent.requestDisallowInterceptTouchEvent(true)
-                if (e.actionMasked == MotionEvent.ACTION_DOWN)
-                    strokes.add(Path().apply { moveTo(e.x, e.y); lineTo(e.x + 0.1f, e.y) } to color)
-                else if (e.actionMasked == MotionEvent.ACTION_MOVE) strokes.lastOrNull()?.first?.lineTo(e.x, e.y)
-                invalidate()
-                return true
-            }
-        }.apply { background = round(Color.BLACK).apply { cornerRadius = dp(20).toFloat() } }
-
-        val panel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; isClickable = true
-            setPadding(dp(16), dp(8), dp(16), dp(10))
-            background = round(if (dark) Color.rgb(36, 36, 38) else Color.rgb(222, 223, 227))
-        }
-        val tools = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        fun tool(t: String, run: () -> Unit) = tools.addView(label(t, 16f, blue).apply {
-            setPadding(dp(8), dp(8), dp(8), dp(8)); setOnClickListener { run() }
-        })
-        tool("Cerrar") { closePanel?.invoke() }
-        tools.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-        tool("Deshacer") { strokes.removeLastOrNull(); pad.invalidate() }
-        tool("Adjuntar") {
-            if (strokes.isNotEmpty() && pad.width > 0) {
-                val image = Bitmap.createBitmap(pad.width, pad.height, Bitmap.Config.ARGB_8888)
-                Canvas(image).apply { drawColor(Color.BLACK); paint(this) }
-                closePanel?.invoke()
-                attachImage(Bitmap.createScaledBitmap(image, 720, 720 * image.height / image.width, true), false)
-            }
-        }
-        // Asa para estirar el lienzo
-        val handle = FrameLayout(this)
-        handle.addView(View(this).apply { background = round(Color.argb(110, 142, 142, 147)) },
-            FrameLayout.LayoutParams(dp(38), dp(5), Gravity.CENTER))
-        stretchable(pad, handle, resources.displayMetrics.heightPixels * 55 / 100) { closePanel?.invoke() }
-        panel.addView(handle, LinearLayout.LayoutParams(-1, dp(22)))
-        panel.addView(tools)
-        panel.addView(pad, LinearLayout.LayoutParams(-1, minOf(dp(240), resources.displayMetrics.heightPixels / 3)))
-        val colors = LinearLayout(this).apply { gravity = Gravity.CENTER }
-        listOf("#0A84FF", "#FF3B30", "#FF9500", "#FFCC00", "#34C759", "#FF2DF7", "#FFFFFF").forEach { hex ->
-            colors.addView(View(this).apply {
-                background = round(Color.parseColor(hex)); setOnClickListener { color = Color.parseColor(hex) }
-            }, LinearLayout.LayoutParams(dp(30), dp(30)).apply { leftMargin = dp(6); rightMargin = dp(6) })
-        }
-        panel.addView(colors, LinearLayout.LayoutParams(-1, dp(52)))
-
-        return panel
     }
 
     private fun closeSearch() {
