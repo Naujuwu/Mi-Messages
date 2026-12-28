@@ -5169,16 +5169,20 @@ class MainActivity : Activity() {
         val mine = m.type != Sms.MESSAGE_TYPE_INBOX
         val poll = Encuesta.parse(body)
         if (poll != null) return Encuesta.card(this, m.date, poll, mine, dark, who(to).name,
-            { theirs -> if (theirs) avatar(m.address, 32) else label("Tú", 12f, Color.WHITE).apply {
-                gravity = Gravity.CENTER
-                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(blue) }
-            } },
+            pollFace(m),
             { kind, value -> Red.mark(this, m, kind, value) }, { fill() }, { actions(m) },
             { current -> openChoice?.invoke(m, current) })
         val place = Lugar.find(body)
         if (place != null) return Lugar.card(this, place.first, place.second, Lugar.note(words), Lugar.isPin(body), dark)
         if (body.trim() == Lugar.ASK) return Lugar.request(this, mine, who(to).name, dark) { shareLocation() }
         return null
+    }
+
+    private fun pollFace(m: Msg): (Boolean) -> View = { theirs ->
+        if (theirs) avatar(m.address, 32) else label("Tú", 12f, Color.WHITE).apply {
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(blue) }
+        }
     }
 
     // Copia solo para mirar: los toques no llegan a la tarjeta
@@ -5288,15 +5292,20 @@ class MainActivity : Activity() {
             row.addView(label(text, 17f).apply { setPadding(dp(12), 0, 0, 0) })
             card.addView(row, LinearLayout.LayoutParams(-1, dp(46)))
         }
+        // Las encuestas llevan su propio menú: detalles, responder, sticker y más
+        val poll = Encuesta.parse(body)
+        if (poll != null) item("info_circle_fill", "Detalles de la encuesta") {
+            Encuesta.details(this, m.date, poll, dark, who(m.address).name, pollFace(m))
+        }
         item("reply", "Responder") { startReply(m) }
         item("sticker", "Añadir sticker") { openPanel?.let { it(1); stickerTarget = m } }
         card.addView(View(this).apply { setBackgroundColor(Color.argb(60, 142, 142, 147)) },
             LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(4); bottomMargin = dp(4) })
-        item("copy", "Copiar") {
+        if (poll == null) item("copy", "Copiar") {
             getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("mensaje", body))
         }
-        item("translate", "Traducir") { open(Intent(Intent.ACTION_TRANSLATE).putExtra(Intent.EXTRA_TEXT, body)) }
-        item("select", "Seleccionar texto") {
+        if (poll == null) item("translate", "Traducir") { open(Intent(Intent.ACTION_TRANSLATE).putExtra(Intent.EXTRA_TEXT, body)) }
+        if (poll == null) item("select", "Seleccionar texto") {
             val text = label(body, 17f).apply { setTextIsSelectable(true); setPadding(dp(24), dp(12), dp(24), 0) }
             iosAlert(this, dark, "Seleccionar texto", ScrollView(this).apply { addView(text) }, listOf(Choice("Listo", blue)))
         }

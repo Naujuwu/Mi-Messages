@@ -66,7 +66,11 @@ object Encuesta {
         val wide = px(c, 240)
         val my = list(c, "vote_$date")
         val their = list(c, "vote_in_$date")
-        options(c, date, poll).forEach { option ->
+        // Como en iOS: la más votada ocupa todo el ancho y las demás en proporción; sin votos quedan cortas
+        fun votes(option: String) = (if (option in my) 1 else 0) + (if (option in their) 1 else 0)
+        val all = options(c, date, poll)
+        val most = all.maxOfOrNull { votes(it) } ?: 0
+        all.forEach { option ->
             val chosen = option in my
             val row = LinearLayout(c).apply {
                 gravity = Gravity.CENTER_VERTICAL
@@ -82,8 +86,8 @@ object Encuesta {
                     redraw()
                 }
             }
-            row.addView(words(c, option, 17f, if (chosen) Color.WHITE else orange, true),
-                LinearLayout.LayoutParams(0, -2, 1f))
+            val name = words(c, option, 17f, if (chosen) Color.WHITE else orange, true)
+            row.addView(name, LinearLayout.LayoutParams(0, -2, 1f))
             // Como en iOS: fotos encimadas; primero la otra persona y la mía (o el círculo) al final
             val back = if (chosen) orange else gray(dark)
             var placed = 0
@@ -102,7 +106,11 @@ object Encuesta {
             else stack(View(c).apply {
                 background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setStroke(px(c, 2), orange) }
             }, 1)
-            box.addView(row, LinearLayout.LayoutParams(wide, -2).apply { bottomMargin = px(c, 6) })
+            // Texto, márgenes y círculo; nunca menos que la píldora corta ni más que el límite
+            val natural = name.paint.measureText(option).toInt() + px(c, 22 + 6 + 32 + 14 + 2)
+            val short = natural.coerceIn(px(c, 140), wide)
+            val width = if (most == 0) short else short + (wide - short) * votes(option) / most
+            box.addView(row, LinearLayout.LayoutParams(width, -2).apply { bottomMargin = px(c, 6) })
         }
         val links = LinearLayout(c)
         fun link(value: String, tap: () -> Unit) = links.addView(words(c, value, 13f, orange, true).apply {
@@ -129,7 +137,7 @@ object Encuesta {
     }
 
     // Pantalla "Detalles de la encuesta"
-    private fun details(c: Context, date: Long, poll: Poll, dark: Boolean, name: String, face: (Boolean) -> View) {
+    fun details(c: Context, date: Long, poll: Poll, dark: Boolean, name: String, face: (Boolean) -> View) {
         val ink = if (dark) Color.WHITE else Color.BLACK
         val panel = if (dark) Color.rgb(28, 28, 30) else Color.WHITE
         val dialog = Dialog(c, if (dark) android.R.style.Theme_DeviceDefault_NoActionBar
@@ -158,7 +166,7 @@ object Encuesta {
         val top = FrameLayout(c)
         top.addView(Icon(c, "back", ink).apply {
             contentDescription = "Atrás"
-            background = shape(c, panel, 22)
+            background = LiquidGlass(c.resources.displayMetrics.density, dark, 22)
             setOnClickListener { dialog.dismiss() }
         }, FrameLayout.LayoutParams(px(c, 44), px(c, 44), Gravity.START or Gravity.CENTER_VERTICAL))
         top.addView(words(c, "Detalles de la encuesta", 17f, ink, true),
