@@ -174,6 +174,7 @@ object Efectos {
             found = prefs(view.context).getString(entry(key(m.address), text.trim()), null)?.split(";")
                 ?.map { part -> part.split(",").map { it.toInt() }.toIntArray() } ?: emptyList()
         paintText(view, found, base, shift)
+        Detectar.apply(view, m.date)
     }
 
     private fun paintText(view: TextView, found: List<IntArray>, base: CharSequence, shift: Int) {

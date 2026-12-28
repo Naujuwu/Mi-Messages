@@ -1553,15 +1553,15 @@ class MainActivity : Activity() {
         pill.addView(search, FrameLayout.LayoutParams(-1, -1))
         pill.addView(Icon(this, "search", dim), FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER_VERTICAL).apply { leftMargin = dp(4) })
         pill.addView(clear, FrameLayout.LayoutParams(dp(40), dp(40), Gravity.END or Gravity.CENTER_VERTICAL).apply { rightMargin = dp(4) })
-        bar.addView(pill, LinearLayout.LayoutParams(0, dp(46), 1f))
+        bar.addView(pill, LinearLayout.LayoutParams(0, dp(44), 1f))
         val write = glass().apply { setOnClickListener { if (searching) closeSearch() else compose() } }
         fun mode() {
             head.visibility = if (searching) View.GONE else View.VISIBLE
             write.removeAllViews()
-            write.addView(Icon(this, if (searching) "x" else "compose", fg), FrameLayout.LayoutParams(dp(46), dp(46)))
+            write.addView(Icon(this, if (searching) "x" else "compose", fg), FrameLayout.LayoutParams(dp(44), dp(44)))
         }
         mode()
-        bar.addView(write, LinearLayout.LayoutParams(dp(46), dp(46)).apply { leftMargin = dp(10) })
+        bar.addView(write, LinearLayout.LayoutParams(dp(44), dp(44)).apply { leftMargin = dp(10) })
         screen.isFocusableInTouchMode = true
         search.setOnFocusChangeListener { _, focus ->
             if (focus && !searching) {
@@ -1573,12 +1573,18 @@ class MainActivity : Activity() {
 
         var top = 0
         var bottom = 0
+        val rule = View(this).apply {
+            setBackgroundColor(if (dark) Color.argb(40, 255, 255, 255) else Color.argb(30, 0, 0, 0)); alpha = 0f
+        }
+        screen.addView(rule, FrameLayout.LayoutParams(-1, maxOf(1, dp(1) / 2), Gravity.TOP))
         val morph = bold(folderName(), 34f).apply { includeFontPadding = false; pivotX = 0f; pivotY = 0f }
         screen.addView(morph, FrameLayout.LayoutParams(-2, -2))
         fun place() {
             morph.visibility = if (compact || searching) View.GONE else View.VISIBLE
             val y = scroll?.scrollY ?: 0
             val t = (y / dp(40).toFloat()).coerceIn(0f, 1f)
+            rule.translationY = (top + dp(64)).toFloat()
+            rule.alpha = if (searching) 0f else t
             val scale = 1f - 0.5f * t
             morph.scaleX = scale; morph.scaleY = scale
             val w = if (morph.width > 0) morph.width else morph.paint.measureText(morph.text.toString()).toInt()
@@ -1598,7 +1604,7 @@ class MainActivity : Activity() {
         setContentView(screen)
         insets(screen) { t, b ->
             top = t; bottom = b
-            head.setPadding(0, t + dp(12), 0, 0); bar.setPadding(dp(16), dp(8), dp(16), b + dp(10))
+            head.setPadding(0, t + dp(12), 0, 0); bar.setPadding(dp(24), dp(8), dp(24), b + dp(10))
             topFade.layoutParams = topFade.layoutParams.apply { height = t + dp(86) }
             bottomFade.layoutParams = bottomFade.layoutParams.apply { height = b + dp(64) }
             content.setPadding(0, top + dp(if (searching) 12 else 60), 0, bottom + dp(72))
@@ -1710,14 +1716,14 @@ class MainActivity : Activity() {
 
         val bar = LinearLayout(this).apply { gravity = Gravity.BOTTOM; clipToPadding = false }
         val plus = glass().apply { clear = true; setOnClickListener { attachments(anchor = (this as ViewGroup).getChildAt(0)) } }
-        plus.addView(Icon(this, "plus", fg), FrameLayout.LayoutParams(dp(40), dp(40)))
-        bar.addView(plus, LinearLayout.LayoutParams(dp(40), dp(40)).apply { rightMargin = dp(12); bottomMargin = dp(2) })
+        plus.addView(Icon(this, "plus", fg), FrameLayout.LayoutParams(dp(42), dp(42)))
+        bar.addView(plus, LinearLayout.LayoutParams(dp(42), dp(42)).apply { rightMargin = dp(12) })
         val pill = glass().apply { clear = true; clipToOutline = true }
         val faint = if (dark) Color.argb(150, 235, 235, 245) else dim
         val input = EditText(this).apply {
             iosEdit(this)
             hint = service(to); setText(draft); textSize = 17f; setTextColor(fg); setHintTextColor(faint)
-            background = null; minHeight = dp(44); gravity = Gravity.CENTER_VERTICAL; setPadding(dp(18), dp(9), dp(56), dp(9))
+            background = null; minHeight = dp(42); gravity = Gravity.CENTER_VERTICAL; setPadding(dp(18), dp(9), dp(56), dp(9))
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
                 android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
         }
@@ -1870,9 +1876,9 @@ class MainActivity : Activity() {
         clearPreview = composerPreview(stack, input, linked, linkSlot) { linked = it; toggle(); attachSketch?.invoke() }
         val line = FrameLayout(this)
         line.addView(input, FrameLayout.LayoutParams(-1, -2))
-        line.addView(wave, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.END or Gravity.BOTTOM))
+        line.addView(wave, FrameLayout.LayoutParams(dp(42), dp(42), Gravity.END or Gravity.BOTTOM))
         line.addView(up, FrameLayout.LayoutParams(dp(42), dp(32), Gravity.END or Gravity.BOTTOM).apply {
-            rightMargin = dp(6); bottomMargin = dp(6)
+            rightMargin = dp(5); bottomMargin = dp(5)
         })
         val pollSlot = FrameLayout(this)
         stack.addView(pollSlot)
@@ -2346,7 +2352,7 @@ class MainActivity : Activity() {
         content.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> scroll?.post { redraw() } }
         setContentView(screen)
         insets(screen) { t, b ->
-            top = t; head.setPadding(0, t + dp(8), 0, 0); bar.setPadding(dp(16), dp(8), dp(16), dp(10)); dock.setPadding(0, 0, 0, b)
+            top = t; head.setPadding(0, t + dp(8), 0, 0); bar.setPadding(dp(24), dp(8), dp(24), dp(10)); dock.setPadding(0, 0, 0, b)
             val keyboard = b > dp(180)
             if (keyboard) prefs(this).edit().putInt("keyboard", b).apply()
             if (keyboard && !typing) { panel.visibility = View.GONE; closePanel?.invoke() }
@@ -5943,6 +5949,7 @@ class MainActivity : Activity() {
                 }
             } else Efectos.show(bubble, m, text)
             val marks = picked
+            Detectar.locked = marks != null
             val url = if (stacked) null else Links.first(body)
             val card = url?.let { linkCard(it, mine, tail, mine || who(to).name != to) }
             val onlyLink = card != null && (text.isEmpty() || body.trim() == url)
