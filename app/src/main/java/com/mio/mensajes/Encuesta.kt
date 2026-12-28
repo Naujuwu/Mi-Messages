@@ -223,11 +223,11 @@ object Encuesta {
                 hint = "Opción ${index + 1}"; setText(values[index]); textSize = 17f; isSingleLine = true
                 inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
                 imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_NEXT
-                setTextColor(ink); setHintTextColor(Color.GRAY); background = null
+                setTextColor(ink); setHintTextColor(Color.argb(170, Color.red(ink), Color.green(ink), Color.blue(ink))); background = null
                 setPadding(0, px(c, 12), 0, px(c, 12))
             }
             // Las opciones que ya existen se ven, pero no se editan
-            if (index < locked) { input.isEnabled = false; input.setTextColor(Color.GRAY) }
+            if (index < locked) { input.isEnabled = false; input.setTextColor(Color.argb(170, Color.red(ink), Color.green(ink), Color.blue(ink))) }
             rows.addView(input, LinearLayout.LayoutParams(-1, -2))
             rows.addView(View(c).apply { setBackgroundColor(line) }, LinearLayout.LayoutParams(-1, maxOf(1, px(c, 1) / 2)))
             input.addTextChangedListener(object : TextWatcher {
@@ -254,7 +254,7 @@ object Encuesta {
         val box = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL; setPadding(px(c, 18), px(c, 4), px(c, 8), 0)
         }
-        box.addView(words(c, "✕", 16f, Color.GRAY).apply {
+        box.addView(words(c, "✕", 16f, Color.argb(210, Color.red(ink), Color.green(ink), Color.blue(ink))).apply {
             setPadding(px(c, 10), px(c, 6), px(c, 6), px(c, 2))
             setOnClickListener { close() }
         }, LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.END })

@@ -62,7 +62,7 @@ class StickerPanel(
     private val addSticker: () -> Unit,
     private val close: () -> Unit
 ) : LinearLayout(c) {
-    private val dim = Color.rgb(142, 142, 147)
+    private val dim = if (dark) Color.argb(190, 255, 255, 255) else Color.argb(170, 0, 0, 0)
     private val fg = if (dark) Color.WHITE else Color.BLACK
     private var items: List<String> = emptyList()
     private var tab = 2

@@ -301,7 +301,7 @@ class Glass(context: Context, private val source: View, private val dark: Boolea
     }
 
     override fun onDraw(c: Canvas) {
-        if (fade != 0) { drawFade(c); return }
+        if (fade == 1 || fade == -1) { drawFade(c); return }
         val w = width.toFloat(); val h = height.toFloat()
         val rad = if (fade == 0) minOf(h / 2, corner * d) else 0f
         val shape = Path().apply { addRoundRect(0f, 0f, w, h, rad, rad, Path.Direction.CW) }
@@ -324,7 +324,7 @@ class Glass(context: Context, private val source: View, private val dark: Boolea
                 if (source.rootView === rootView) drawBehind(this, r)
                 else { r.translate((a[0] - b[0]).toFloat(), (a[1] - b[1]).toFloat()); drawView(source, r) }
             } finally { capturing--; node.endRecording() }
-            val radius = strength * d
+            val radius = (if (fade == 2) BLUR_PANEL else strength) * d
             // El mismo desenfoque suave en todo; los cristales además refractan
             node.setRenderEffect(if (Build.VERSION.SDK_INT >= 33 && fade == 0) {
                 val lens = liquid as? Liquid ?: Liquid().also { liquid = it }
@@ -338,8 +338,10 @@ class Glass(context: Context, private val source: View, private val dark: Boolea
             else if (blur) glassTint(dark)
             else if (dark) Color.argb(240, 40, 40, 43) else Color.argb(240, 250, 250, 250)
         // Arriba y abajo solo desenfoque, sin velo blanco ni negro
-        if (fade == 0) c.drawPaint(paint)
-        if (fade != 0) {
+        if (fade == 2) paint.color = if (!blur) paint.color
+            else if (dark) Color.argb(140, 0, 0, 0) else Color.argb(160, 255, 255, 255)
+        if (fade == 0 || fade == 2) c.drawPaint(paint)
+        if (fade == 1 || fade == -1) {
             val mask = Paint().apply {
                 shader = LinearGradient(0f, if (fade > 0) h * 0.3f else h * 0.7f, 0f, if (fade > 0) h else 0f,
                     Color.BLACK, Color.TRANSPARENT, Shader.TileMode.CLAMP)
@@ -1102,7 +1104,8 @@ class MainActivity : Activity() {
     private val fg get() = if (dark) Color.WHITE else Color.BLACK
     private val soft get() = if (dark) Color.rgb(38, 38, 41) else Color.rgb(233, 233, 235)
     private val line get() = if (dark) Color.rgb(44, 44, 46) else Color.rgb(220, 220, 222)
-    private val dim = Color.rgb(142, 142, 147)
+    private val dim: Int get() = if (!wallOn()) Color.rgb(142, 142, 147)
+        else if (dark) Color.argb(190, 255, 255, 255) else Color.argb(170, 0, 0, 0)
     private val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
         override fun onChange(self: Boolean) {
             refreshMessages(this@MainActivity) { fill() }
@@ -1490,7 +1493,7 @@ class MainActivity : Activity() {
         screen.addView(scroll, FrameLayout.LayoutParams(-1, -1))
         scroll!!.clipToPadding = false
         fun glass(fade: Int = 0) = Glass(this, content, dark, fade).also { glasses.add(it); springy(it) }
-        val topFade = glass(1)
+        val topFade = glass(2)
         val bottomFade = glass(-1)
         screen.addView(topFade, FrameLayout.LayoutParams(-1, dp(90), Gravity.TOP))
         screen.addView(bottomFade, FrameLayout.LayoutParams(-1, dp(80), Gravity.BOTTOM))
@@ -1587,6 +1590,7 @@ class MainActivity : Activity() {
             val t = (y / dp(40).toFloat()).coerceIn(0f, 1f)
             rule.translationY = (top + dp(64)).toFloat()
             rule.alpha = if (searching) 0f else t
+            topFade.alpha = rule.alpha
             val scale = 1f - 0.5f * t
             morph.scaleX = scale; morph.scaleY = scale
             val w = if (morph.width > 0) morph.width else morph.paint.measureText(morph.text.toString()).toInt()
@@ -1607,7 +1611,7 @@ class MainActivity : Activity() {
         insets(screen) { t, b ->
             top = t; bottom = b
             head.setPadding(0, t + dp(12), 0, 0); bar.setPadding(dp(24), dp(8), dp(24), b + dp(10))
-            topFade.layoutParams = topFade.layoutParams.apply { height = t + dp(86) }
+            topFade.layoutParams = topFade.layoutParams.apply { height = t + dp(64) }
             bottomFade.layoutParams = bottomFade.layoutParams.apply { height = b + dp(64) }
             content.setPadding(0, top + dp(if (searching) 12 else 60), 0, bottom + dp(72))
             place()
@@ -1854,13 +1858,14 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL; visibility = View.GONE; setPadding(dp(12), 0, dp(4), 0)
             background = GradientDrawable().apply {
                 cornerRadius = dp(18).toFloat(); setColor(Color.argb(20, 10, 132, 255))
-                setStroke(dp(1), blue, dp(5).toFloat(), dp(4).toFloat())
+                setStroke(dp(1), if (wallOn()) fg else blue, dp(5).toFloat(), dp(4).toFloat())
             }
         }
-        val chipText = label("", 15f, blue)
-        chip.addView(Icon(this, "clock_fill", blue), LinearLayout.LayoutParams(sp(24), sp(24)).apply { rightMargin = dp(4) })
+        val tint = if (wallOn()) fg else blue // el azul se pierde sobre fondos de color
+        val chipText = label("", 15f, tint)
+        chip.addView(Icon(this, "clock_fill", tint), LinearLayout.LayoutParams(sp(24), sp(24)).apply { rightMargin = dp(4) })
         chip.addView(chipText, LinearLayout.LayoutParams(0, -2, 1f))
-        val chipClose = Icon(this, "x", blue)
+        val chipClose = Icon(this, "x", tint)
         chip.addView(chipClose, LinearLayout.LayoutParams(dp(34), dp(34)))
         stack.addView(chip, LinearLayout.LayoutParams(-1, dp(34)).apply { leftMargin = dp(8); rightMargin = dp(8); topMargin = dp(8) })
         replying?.takeIf { focus == null && key(it.first) == key(to) }?.let { quoted ->
@@ -6222,7 +6227,7 @@ class Wheel(context: Context, private val items: List<String>, private val loop:
             val y = cy + radius * Math.sin(angle.toDouble()).toFloat()
             val flat = Math.cos(angle.toDouble()).toFloat()
             paint.color = if (Math.abs(k) < 0.5f) on else off
-            paint.alpha = (255 * flat).toInt()
+            paint.alpha = (Color.alpha(paint.color) * flat).toInt() // respeta la transparencia del tono
             c.save(); c.scale(1f, flat, x, y)
             c.drawText(items[Math.floorMod(i, items.size)], x, y - (paint.ascent() + paint.descent()) / 2, paint)
             c.restore()
