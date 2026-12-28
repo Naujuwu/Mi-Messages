@@ -209,7 +209,8 @@ class PhotoView(context: Context, private val mine: Boolean, private val tail: B
     }
 }
 
-class Icon(context: Context, private val kind: String, var color: Int) : View(context) {
+class Icon(context: Context, private val kind: String, var color: Int,
+    private val fixed: Float? = null) : View(context) { // fixed: tamaño a medida para igualar iconos
     private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
     }
@@ -219,7 +220,7 @@ class Icon(context: Context, private val kind: String, var color: Int) : View(co
         if (kind == "up") c.translate((width - 44 * u) / 2, (height - 44 * u) / 2)
         c.scale(u, u)
         // La x y la flecha de detalle conservan su peso visual dentro del botón
-        val size = when (kind) {
+        val size = fixed ?: when (kind) {
             "x" -> 19f
             "compose" -> 18.5f
             "filter" -> 22f
@@ -2424,26 +2425,26 @@ class MainActivity : Activity() {
             background = LiquidGlass(resources.displayMetrics.density, dark, 30)
         }
         val actions = LinearLayout(this)
-        fun action(icon: String, name: String, enabled: Boolean, run: () -> Unit) {
+        fun action(icon: String, size: Float, name: String, enabled: Boolean, run: () -> Unit) {
             actions.addView(LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(0, dp(6), 0, dp(10))
                 alpha = if (enabled) 1f else 0.3f
-                addView(Icon(this@MainActivity, icon, fg), LinearLayout.LayoutParams(dp(30), dp(30)))
+                addView(Icon(this@MainActivity, icon, fg, size), LinearLayout.LayoutParams(dp(30), dp(30)))
                 addView(label(name, 13f, fg).apply { gravity = Gravity.CENTER })
                 if (enabled) setOnClickListener { window.dismiss(); run() }
             }, LinearLayout.LayoutParams(0, -2, 1f))
         }
         val dial = Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", to, null))
         val mail = mailOf(to)
-        action("phone", "Llamar", true) { open(dial) }
-        action("video", "Video", true) { open(Intent(dial).putExtra("android.telecom.extra.START_CALL_WITH_VIDEO_STATE", 3)) }
-        action("mail", "Correo", mail != null) { open(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:$mail"))) }
+        action("phone", 22.3f, "Llamar", true) { open(dial) }
+        action("video", 20.8f, "Video", true) { open(Intent(dial).putExtra("android.telecom.extra.START_CALL_WITH_VIDEO_STATE", 3)) }
+        action("mail", 21.6f, "Correo", mail != null) { open(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:$mail"))) }
         card.addView(actions, LinearLayout.LayoutParams(-1, -2))
         card.addView(View(this).apply { setBackgroundColor(line) }, LinearLayout.LayoutParams(-1, dp(1)))
         card.addView(label(to, 15f, dim).apply { setPadding(dp(4), dp(12), 0, dp(4)) })
         card.addView(LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL; setPadding(dp(4), dp(10), 0, dp(10))
-            addView(Icon(this@MainActivity, "copy", fg), LinearLayout.LayoutParams(dp(28), dp(28)))
+            addView(Icon(this@MainActivity, "copy", fg, 19.5f), LinearLayout.LayoutParams(dp(30), dp(30)))
             addView(label("Copiar", 18f, fg).apply { setPadding(dp(16), 0, 0, 0) })
             setOnClickListener {
                 getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("número", to))

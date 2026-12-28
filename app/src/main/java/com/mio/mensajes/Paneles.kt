@@ -32,15 +32,14 @@ private fun Context.text(value: String, size: Float, color: Int) = TextView(this
 // Tarjeta flotante de confirmación, abajo a la izquierda, como en iOS
 fun deleteCard(c: Context, dark: Boolean, title: String, delete: () -> Unit): View {
     val card = FrameLayout(c).apply {
-        isClickable = true; elevation = c.px(12).toFloat()
+        isClickable = true
         setPadding(c.px(16), c.px(16), c.px(16), c.px(16))
-        background = c.shape(if (dark) Color.rgb(32, 32, 33) else Color.rgb(245, 245, 247), 40).apply {
-            setStroke(c.px(1), if (dark) Color.argb(35, 255, 255, 255) else Color.argb(25, 0, 0, 0))
-        }
+        background = LiquidGlass(c.resources.displayMetrics.density, dark, 40, blur = BLUR_PANEL)
     }
     val button = c.text(title, 17f, if (dark) Color.rgb(255, 105, 97) else Color.rgb(255, 59, 48)).apply {
         typeface = Typeface.DEFAULT_BOLD
-        background = c.shape(if (dark) Color.rgb(61, 61, 62) else Color.rgb(228, 228, 232), 26)
+        background = LiquidGlass(c.resources.displayMetrics.density, dark, 26,
+            if (dark) Color.argb(150, 90, 92, 98) else Color.argb(170, 225, 225, 232))
         setOnClickListener { delete() }
     }
     card.addView(button, FrameLayout.LayoutParams(-1, c.px(50)))
@@ -220,7 +219,7 @@ class StickerPanel(
                 val path = held
                 if (still && e.actionMasked == MotionEvent.ACTION_UP && path.startsWith("/"))
                     iosAlert(c, dark, "¿Borrar este sticker?", null, listOf(
-                        Choice("Borrar", Color.rgb(255, 69, 58)) { File(path).delete(); select(1) }, Choice("Cancelar")))
+                        Choice("Borrar", Color.rgb(255, 69, 58)) { File(path).delete(); select(1) }, Choice("Cancelar")), dim = true)
             }
             true
         }
@@ -382,7 +381,8 @@ class TabIcon(c: Context, private val kind: Int, private val color: Int) : View(
 class Choice(val text: String, val color: Int? = null, val run: () -> Unit = {})
 
 // Cuadro centrado estilo iOS, en lugar de los diálogos de Android
-fun iosAlert(c: Context, dark: Boolean, title: String, body: View?, choices: List<Choice>) {
+fun iosAlert(c: Context, dark: Boolean, title: String, body: View?, choices: List<Choice>,
+    dim: Boolean = false) { // dim: panel más oscuro cuando detrás hay colores vivos
     val d = c.resources.displayMetrics.density
     fun px(v: Int) = (v * d).toInt()
     fun shape(color: Int, radius: Int) = GradientDrawable().apply { setColor(color); cornerRadius = radius * d }
@@ -391,7 +391,8 @@ fun iosAlert(c: Context, dark: Boolean, title: String, body: View?, choices: Lis
     dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
     val card = LinearLayout(c).apply {
         orientation = LinearLayout.VERTICAL; setPadding(px(16), px(18), px(16), px(16))
-        background = LiquidGlass(d, dark, 34, blur = BLUR_PANEL)
+        background = LiquidGlass(d, dark, 34,
+            if (dim && dark) Color.argb(225, 30, 31, 35) else glassTint(dark), blur = BLUR_PANEL)
     }
     card.addView(TextView(c).apply {
         text = title; textSize = 17f; setTextColor(fg); typeface = Typeface.DEFAULT_BOLD
@@ -402,7 +403,8 @@ fun iosAlert(c: Context, dark: Boolean, title: String, body: View?, choices: Lis
         card.addView(TextView(c).apply {
             text = choice.text; textSize = 17f; setTextColor(choice.color ?: fg)
             typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
-            background = LiquidGlass(d, dark, 24, if (dark) Color.argb(150, 90, 92, 98) else Color.argb(170, 225, 225, 232))
+            background = LiquidGlass(d, dark, 24, if (dim && dark) Color.argb(110, 80, 82, 88)
+                else if (dark) Color.argb(150, 90, 92, 98) else Color.argb(170, 225, 225, 232))
             setOnClickListener { dialog.dismiss(); choice.run() }
         }, LinearLayout.LayoutParams(-1, px(48)).apply { topMargin = px(8) })
     }
