@@ -289,11 +289,13 @@ class Glass(context: Context, private val source: View, private val dark: Boolea
     private fun drawFade(c: Canvas) {
         val h = height.toFloat()
         val base = if (dark) 0 else 255
-        fun tone(a: Int) = Color.argb(a, base, base, base)
+        val strength = if (backdrop != null) 0.65f else 1f // con fondo de chat, más ligero
+        fun tone(a: Int) = Color.argb((a * strength).toInt(), base, base, base)
         paint.style = Paint.Style.FILL
         paint.color = Color.BLACK
         paint.shader = LinearGradient(0f, if (fade > 0) 0f else h, 0f, if (fade > 0) h else 0f,
-            intArrayOf(tone(235), tone(185), tone(0)), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
+            intArrayOf(tone(215), tone(165), tone(95), tone(35), tone(0)),
+            floatArrayOf(0f, 0.3f, 0.55f, 0.8f, 1f), Shader.TileMode.CLAMP)
         c.drawRect(0f, 0f, width.toFloat(), h, paint)
         paint.shader = null
     }
@@ -1720,7 +1722,7 @@ class MainActivity : Activity() {
         bar.addView(plus, LinearLayout.LayoutParams(dp(42), dp(42)).apply { rightMargin = dp(12) })
         val pill = glass().apply { clear = true; clipToOutline = true }
         val faint = if (dark) Color.argb(150, 235, 235, 245) else dim
-        val input = EditText(this).apply {
+        val input = Entrada(this) { takeImage(it) }.apply {
             iosEdit(this)
             hint = service(to); setText(draft); textSize = 17f; setTextColor(fg); setHintTextColor(faint)
             background = null; minHeight = dp(42); gravity = Gravity.CENTER_VERTICAL; setPadding(dp(18), dp(9), dp(56), dp(9))
@@ -1845,6 +1847,7 @@ class MainActivity : Activity() {
         })
         toggle()
         field = input
+        dropTarget(input); dropTarget(screen)
         val stack = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutTransition = smooth(true) }
         // Cabecera punteada con la hora programada
         val chip = LinearLayout(this).apply {
@@ -2316,6 +2319,10 @@ class MainActivity : Activity() {
         var top = 0
         var typing = false
         fun pad() { content.setPadding(0, top + dp(116), 0, dock.height + dp(4)) }
+        screen.viewTreeObserver.addOnPreDrawListener {
+            if (dock.height > 0 && dock.layoutTransition?.isRunning != true && content.paddingBottom != dock.height + dp(4)) pad()
+            true
+        }
         dock.addOnLayoutChangeListener { _, _, t, _, b, _, oldT, _, oldB ->
             // El cajón parte de donde estaba y se desliza a su nuevo alto, sin saltos
             val moved = if (animateDock && oldB > oldT) (b - t) - (oldB - oldT) else 0
@@ -2329,7 +2336,7 @@ class MainActivity : Activity() {
             if (b - t != oldB - oldT) beforeDraw(dock) {
                 val keep = gapNow()
                 pad()
-                bottomFade.layoutParams = bottomFade.layoutParams.apply { height = dock.height }
+                bottomFade.layoutParams = bottomFade.layoutParams.apply { height = dock.paddingBottom + dp(70) }
                 if (jump == 0L && holder == null) hold(keep)
                 // Los mensajes se mueven junto con el cajón
                 val messages = list
@@ -2499,6 +2506,52 @@ class MainActivity : Activity() {
                 .putExtra(android.provider.MediaStore.EXTRA_OUTPUT, pduUri("camera.jpg"))
                 .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION), 51)
         } catch (e: Exception) { Toast.makeText(this, "No hay app de cámara", Toast.LENGTH_SHORT).show() }
+    }
+
+    // Imagen que llega del teclado, del portapapeles o arrastrada: queda en la barra
+    private fun takeImage(uri: Uri) {
+        val to = chat ?: return
+        try {
+            if (contentResolver.getType(uri) == "image/gif") {
+                contentResolver.openInputStream(uri)!!.use { attachClip(to, it.readBytes(), "image/gif") }
+                return
+            }
+            var sticker = false
+            val image = ImageDecoder.decodeBitmap(ImageDecoder.createSource(contentResolver, uri)) { decoder, info, _ ->
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                val w = info.size.width; val h = info.size.height
+                // Pequeñas o webp son stickers: van sin fondo
+                sticker = info.mimeType == "image/webp" || maxOf(w, h) <= 768
+                val k = minOf(1f, (if (sticker) 320f else 2560f) / maxOf(w, h))
+                decoder.setTargetSize(maxOf(1, (w * k).toInt()), maxOf(1, (h * k).toInt()))
+            }
+            if (!sticker) return attachImage(image, true)
+            val square = Bitmap.createBitmap(320, 320, Bitmap.Config.ARGB_8888)
+            val k = 320f / maxOf(image.width, image.height)
+            val w = image.width * k; val h = image.height * k
+            android.graphics.Canvas(square).drawBitmap(image, null,
+                RectF((320 - w) / 2, (320 - h) / 2, (320 + w) / 2, (320 + h) / 2), Paint(Paint.FILTER_BITMAP_FLAG))
+            attachImage(square, false)
+        } catch (e: Exception) { Toast.makeText(this, "No se pudo abrir la imagen", Toast.LENGTH_SHORT).show() }
+    }
+
+    private fun dropTarget(view: View) {
+        view.setOnDragListener { _, e ->
+            val image = e.clipDescription?.hasMimeType("image/*") == true
+            when {
+                e.action == android.view.DragEvent.ACTION_DRAG_STARTED -> image
+                e.action != android.view.DragEvent.ACTION_DROP -> false
+                else -> {
+                    val uri = e.clipData?.getItemAt(0)?.uri
+                    if (uri != null) {
+                        val permission = requestDragAndDropPermissions(e)
+                        takeImage(uri)
+                        permission?.release()
+                    }
+                    uri != null
+                }
+            }
+        }
     }
 
     private fun received(code: Int, data: Intent?) {
@@ -4345,7 +4398,7 @@ class MainActivity : Activity() {
         }
         chatBox.addView(caption(service(m.address)))
         val secure = LinearLayout(this).apply { gravity = Gravity.CENTER }
-        secure.addView(Icon(this, "lock", dim), LinearLayout.LayoutParams(dp(15), dp(15)))
+        secure.addView(Icon(this, "lock", dim, 29f), LinearLayout.LayoutParams(sp(16), sp(16)))
         secure.addView(label("Encrypted", 12f, dim).apply { includeFontPadding = false; setPadding(dp(2), 0, 0, 0) })
         chatBox.addView(secure)
         msgs.firstOrNull()?.let {
@@ -5874,7 +5927,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER; includeFontPadding = false; setPadding(0, dp(8), 0, 0)
         })
         val secure = LinearLayout(this).apply { gravity = Gravity.CENTER }
-        secure.addView(Icon(this, "lock", onWall()), LinearLayout.LayoutParams(dp(16), dp(16)))
+        secure.addView(Icon(this, "lock", onWall(), 29f), LinearLayout.LayoutParams(sp(16), sp(16)))
         secure.addView(label("Encrypted", 12f, onWall()).readable().apply { includeFontPadding = false; setPadding(dp(2), 0, 0, 0) })
         box.addView(secure)
         hasOlder = visible.size > msgs.size
