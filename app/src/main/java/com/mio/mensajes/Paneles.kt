@@ -97,9 +97,8 @@ class StickerPanel(
             // El botón + usa vistas propias: nunca toca una casilla reciclada
             if (value == "＋") return FrameLayout(c).apply {
                 layoutParams = AbsListView.LayoutParams(-1, c.px(76))
-                addView(View(c).apply { background = c.shape(if (dark) Color.rgb(58, 58, 60) else Color.rgb(222, 222, 227), 32) },
-                    FrameLayout.LayoutParams(c.px(64), c.px(64), Gravity.CENTER))
-                addView(Icon(c, "plus", fg), FrameLayout.LayoutParams(c.px(44), c.px(44), Gravity.CENTER))
+                addView(AddSign(c), FrameLayout.LayoutParams(c.px(68), c.px(68), Gravity.CENTER))
+                getChildAt(0).background = c.shape(Color.argb(if (dark) 70 else 30, 120, 120, 128), 22)
             }
             val view = old as? TextView ?: c.text("", 34f, Color.BLACK)
             view.text = value
@@ -134,9 +133,18 @@ class StickerPanel(
         tabs.removeAllViews()
         order().forEach { i ->
             tabs.addView(TabIcon(c, i, fg).apply { tag = i; setOnClickListener { editing = false; select(i) } },
-                LayoutParams(c.px(46), c.px(42)).apply { rightMargin = c.px(4) })
+                LayoutParams(c.px(44), c.px(44)).apply { rightMargin = c.px(6) })
         }
         tabs.addView(editButton, LayoutParams(c.px(72), c.px(28)).apply { leftMargin = c.px(4) })
+        mark()
+    }
+
+    // La sección elegida lleva el icono en negro (blanco en modo oscuro) sobre un cuadro gris
+    private fun mark() {
+        for (i in 0 until 4) tabs.getChildAt(i)?.let {
+            it.isSelected = it.tag == tab
+            it.background = if (it.isSelected) c.shape(Color.argb(if (dark) 80 else 36, 120, 120, 128), 14) else null
+        }
     }
 
     // Lista para cambiar el orden arrastrando cada fila
@@ -145,7 +153,7 @@ class StickerPanel(
         val h = c.px(56)
         order().forEach { i ->
             val row = LinearLayout(c).apply { tag = i; gravity = Gravity.CENTER_VERTICAL; setPadding(c.px(14), 0, c.px(14), 0) }
-            row.addView(TabIcon(c, i, fg), LayoutParams(c.px(40), c.px(40)))
+            row.addView(TabIcon(c, i, fg).apply { isSelected = true }, LayoutParams(c.px(40), c.px(40)))
             row.addView(c.text(names[i], 17f, fg).apply { gravity = Gravity.START; setPadding(c.px(10), 0, 0, 0) }, LayoutParams(0, -2, 1f))
             row.addView(Icon(c, "line_3_horizontal", dim, 20f), LayoutParams(c.px(32), c.px(32)))
             var start = 0f
@@ -250,8 +258,7 @@ class StickerPanel(
         title.text = listOf("FRECUENTES", "STICKERS", "EMOJIS", "MEMOJIS")[n]
         grid.numColumns = if (n == 1 || n == 3) 4 else 5
         editButton.text = "EDITAR"
-        for (i in 0 until 4) tabs.getChildAt(i).background =
-            if (tabs.getChildAt(i).tag == n) c.shape(Color.argb(60, 142, 142, 147), 14) else null
+        mark()
         grid.adapter = adapter
     }
 }
@@ -363,16 +370,33 @@ class TabIcon(c: Context, private val kind: Int, private val color: Int) : View(
     override fun onDraw(c: android.graphics.Canvas) {
         val u = minOf(width, height) / 40f
         c.translate((width - 40 * u) / 2, (height - 40 * u) / 2); c.scale(u, u)
-        p.color = color; p.alpha = 190; p.style = line
+        // Negro (o blanco) solo si está seleccionado; los demás en gris
+        val tone = if (isSelected) color else Color.rgb(142, 142, 147)
+        p.color = tone; p.style = line
         when (kind) {
-            0 -> Glifos.draw(context, c, "clock", 20f, 20f, 24f, color)
+            0 -> Glifos.draw(context, c, "clock", 20f, 20f, 24f, tone)
             1 -> c.drawPath(android.graphics.Path().apply {
                 moveTo(32f, 20f); arcTo(8f, 8f, 32f, 32f, 0f, -270f, false)
                 cubicTo(21f, 24f, 25f, 20f, 32f, 20f); lineTo(20f, 32f)
             }, p)
-            2 -> Glifos.draw(context, c, "face_smiling", 20f, 20f, 24f, color)
-            else -> Glifos.draw(context, c, "memoji", 20f, 20f, 24f, color)
+            2 -> Glifos.draw(context, c, "face_smiling", 20f, 20f, 24f, tone)
+            else -> Glifos.draw(context, c, "memoji", 20f, 20f, 24f, tone)
         }
+    }
+}
+
+// Signo "+" fino y gris del botón para añadir stickers
+private class AddSign(c: Context) : View(c) {
+    private val d = resources.displayMetrics.density
+    private val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(142, 142, 147); strokeWidth = 2.6f * d; strokeCap = android.graphics.Paint.Cap.ROUND
+    }
+    override fun onDraw(c: android.graphics.Canvas) {
+        val x = width / 2f
+        val y = height / 2f
+        val half = 13 * d
+        c.drawLine(x - half, y, x + half, y, p)
+        c.drawLine(x, y - half, x, y + half, p)
     }
 }
 
