@@ -1365,6 +1365,7 @@ class MainActivity : Activity() {
         val root = findViewById<FrameLayout>(android.R.id.content)
         val page = pageView
         val behind = homePage
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) BarraTexto.touched(e.rawX, e.rawY)
         if (swallow) {
             if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) swallow = false
             return true
@@ -5131,7 +5132,7 @@ class MainActivity : Activity() {
         BarraTexto.attach(text)
         if (m.type != 1) text.highlightColor = Color.argb(90, 255, 255, 255)
         // Al terminar, el globo recupera sus toques normales
-        BarraTexto.onEnd = { window.decorView.post { fill() } }
+        BarraTexto.whenDone(text) { window.decorView.post { fill() } }
         text.post {
             text.requestFocus()
             text.performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_SELECTION,
@@ -5924,6 +5925,15 @@ class MainActivity : Activity() {
         val free = ArrayList<Pair<View, Placed>>()
         val wrap = object : FrameLayout(this) {
             private var extra = 0
+            // En cualquier lista o vista previa, los contenedores no deben cortar el sticker
+            override fun onAttachedToWindow() {
+                super.onAttachedToWindow()
+                var up = parent
+                var level = 0
+                while (up is ViewGroup && up !is android.widget.ScrollView && level++ < 4) {
+                    up.clipChildren = false; up.clipToPadding = false; up = up.parent
+                }
+            }
             // La fila crece para que un sticker que sobresale por abajo no se recorte
             override fun onMeasure(w: Int, h: Int) {
                 super.onMeasure(w, h)

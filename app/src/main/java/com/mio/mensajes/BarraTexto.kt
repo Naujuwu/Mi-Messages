@@ -41,7 +41,18 @@ object BarraTexto {
 
     var extras: (TextView) -> List<Pair<String, () -> Unit>> = { emptyList() }
     var blocked: () -> Boolean = { false }
-    var onEnd: (() -> Unit)? = null
+    private var current: Modo? = null
+
+    /** Se llama al terminar la selección de este texto. */
+    fun whenDone(text: TextView, run: () -> Unit) { (text.customSelectionActionModeCallback as? Modo)?.done = run }
+
+    /** Un toque fuera del texto seleccionado cierra la barra y sus tiradores. */
+    fun touched(x: Float, y: Float) {
+        val modo = current ?: return
+        val at = IntArray(2)
+        modo.text.getLocationOnScreen(at)
+        if (x < at[0] || x > at[0] + modo.text.width || y < at[1] || y > at[1] + modo.text.height) modo.dismiss()
+    }
     /** Negrita, cursiva, subrayado y tachado (0..3); null si el campo no admite formato. */
     var format: (TextView) -> ((Int) -> Unit)? = { null }
 
@@ -80,6 +91,11 @@ object BarraTexto {
         val modo = Modo(text)
         text.customSelectionActionModeCallback = modo
         text.customInsertionActionModeCallback = modo
+        // Si el texto desaparece de la pantalla, sus ventanas se van con él
+        text.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {}
+            override fun onViewDetachedFromWindow(v: View) = modo.dismiss()
+        })
         selectors(text)
     }
 
@@ -116,6 +132,21 @@ object BarraTexto {
         private var bar: PopupWindow? = null
         private var mode: ActionMode? = null
         private var open = false
+        var done: (() -> Unit)? = null
+
+        fun dismiss() {
+            if (current === this) current = null
+            clear()
+            val running = mode ?: return
+            (text.text as? Spannable)?.let { Selection.setSelection(it, to().coerceAtMost(it.length)) }
+            running.finish()
+        }
+
+        private fun clear() {
+            text.removeCallbacks(show)
+            text.viewTreeObserver.removeOnPreDrawListener(watcher)
+            hide(); first.hide(); second.hide(); lens?.dismiss()
+        }
         private var right = 0
         private var last = Triple(-1, -1, 0)
         private val show = Runnable { draw() }
@@ -149,7 +180,11 @@ object BarraTexto {
         private fun dp(v: Int) = (v * c.resources.displayMetrics.density).toInt()
 
         override fun onCreateActionMode(m: ActionMode, menu: Menu): Boolean {
+            // Solo una barra a la vez en toda la app
+            current?.let { if (it !== this) it.dismiss() }
+            current = this
             mode = m; open = false; menu.clear()
+            text.viewTreeObserver.removeOnPreDrawListener(watcher)
             last = state()
             text.viewTreeObserver.addOnPreDrawListener(watcher)
             later()
@@ -166,11 +201,10 @@ object BarraTexto {
         override fun onActionItemClicked(m: ActionMode, item: MenuItem) = false
 
         override fun onDestroyActionMode(m: ActionMode) {
-            mode = null; hide()
-            text.removeCallbacks(show)
-            first.hide(); second.hide(); lens?.dismiss()
-            text.viewTreeObserver.removeOnPreDrawListener(watcher)
-            onEnd?.also { onEnd = null; it() }
+            mode = null
+            if (current === this) current = null
+            clear()
+            done?.also { done = null; it() }
         }
 
         private fun hide() { bar?.dismiss(); bar = null }
@@ -322,7 +356,7 @@ object BarraTexto {
 
         private fun draw() {
             hide()
-            if (mode == null || !text.isAttachedToWindow || text.layout == null || blocked()) return
+            if (mode == null || current !== this || !text.isAttachedToWindow || text.layout == null || blocked()) return
             val edit = text is EditText
             val selected = from() != to()
             val s = if (selected) chosen() else ""
@@ -350,7 +384,7 @@ object BarraTexto {
                 }
                 more.addAll(apps(s))
             }
-            if (edit) {
+            if (edit && text.length() > 0) {
                 more.add(system("Deshacer", null, android.R.id.undo, keep = true))
                 more.add(system("Rehacer", null, android.R.id.redo, keep = true))
             }
@@ -365,8 +399,8 @@ object BarraTexto {
             val layout = text.layout
             val top = at[1] + text.totalPaddingTop - text.scrollY + layout.getLineTop(layout.getLineForOffset(from()))
             val bottom = at[1] + text.totalPaddingTop - text.scrollY + layout.getLineBottom(layout.getLineForOffset(to()))
-            var y = top - height - dp(10)
-            if (y < dp(40)) y = minOf(bottom + dp(36), screen.heightPixels - height - dp(40)).coerceAtLeast(dp(40))
+            var y = top - height - dp(30) // deja libre el tirador de arriba
+            if (y < dp(40)) y = minOf(bottom + dp(40), screen.heightPixels - height - dp(40)).coerceAtLeast(dp(40))
             // La píldora se centra en la selección; el menú sale desde su lado derecho
             val line = layout.getLineForOffset(from())
             val end = if (layout.getLineForOffset(to()) == line) layout.getPrimaryHorizontal(to()) else layout.getLineRight(line)

@@ -70,6 +70,7 @@ class StickerPanel(
     var dragFactory: ((String, Int?) -> StickerDrag)? = null
     var used: (String) -> Unit = {}
     private var moving: String? = null
+    private var closeEditor: (() -> Unit)? = null
     private val editButton = c.text("EDITAR", 13f, dim).apply {
         typeface = Typeface.DEFAULT_BOLD
         background = c.shape(Color.argb(50, 142, 142, 147), 14)
@@ -302,7 +303,6 @@ class StickerPanel(
         val names = listOf("Original", "Contorno", "Cómic", "Inflado", "Brillante")
         val results = names.map { effect(source, it) }
         var chosen = 0
-        lateinit var window: android.widget.PopupWindow
         val preview = ImageView(c).apply { setImageBitmap(source) }
         val cells = LinearLayout(c)
         fun mark() {
@@ -321,16 +321,16 @@ class StickerPanel(
             }, LayoutParams(c.px(76), -2))
         }
         mark()
-        fun button(name: String, run: () -> Unit) = c.text(name, 17f, Color.WHITE).apply {
-            setPadding(c.px(22), c.px(14), c.px(22), c.px(14)); setOnClickListener { run() }
+        fun button(name: String, run: () -> Unit) = c.text(name, 16f, Color.WHITE).apply {
+            setPadding(c.px(16), c.px(4), c.px(16), c.px(8)); setOnClickListener { run() }
         }
         val screen = LinearLayout(c).apply {
-            orientation = VERTICAL; setBackgroundColor(Color.rgb(16, 16, 18)); isClickable = true
+            orientation = VERTICAL; isClickable = true
             addView(LinearLayout(c).apply {
-                addView(button("Cancelar") { window.dismiss() })
+                addView(button("Cancelar") { closeEditor?.invoke() })
                 addView(View(c), LayoutParams(0, 1, 1f))
                 addView(button("Listo") {
-                    window.dismiss()
+                    closeEditor?.invoke()
                     if (chosen != 0) {
                         File(File(c.filesDir, "stickers"), "${System.currentTimeMillis()}.png").outputStream()
                             .use { results[chosen].compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
@@ -338,12 +338,19 @@ class StickerPanel(
                     }
                 })
             }, LayoutParams(-1, -2))
-            addView(preview, LayoutParams(-1, 0, 1f).apply { setMargins(c.px(56), c.px(24), c.px(56), c.px(24)) })
+            addView(preview, LayoutParams(-1, 0, 1f).apply { setMargins(c.px(24), c.px(4), c.px(24), c.px(8)) })
             addView(android.widget.HorizontalScrollView(c).apply { isFillViewport = true; addView(cells.apply { gravity = Gravity.CENTER }) },
-                LayoutParams(-1, -2).apply { bottomMargin = c.px(36) })
+                LayoutParams(-1, -2).apply { bottomMargin = c.px(10) })
         }
-        window = android.widget.PopupWindow(screen, -1, -1, true)
-        window.showAtLocation(this, Gravity.NO_GRAVITY, 0, 0)
+        // El editor ocupa el propio panel, en lugar de la lista de stickers
+        val hidden = (0 until childCount).map { getChildAt(it) }.map { it to it.visibility }
+        hidden.forEach { (view, _) -> if (view !== getChildAt(0)) view.visibility = View.GONE }
+        addView(screen, LayoutParams(-1, 0, 1f))
+        closeEditor = {
+            closeEditor = null
+            removeView(screen)
+            hidden.forEach { (view, was) -> view.visibility = was }
+        }
     }
 
     private fun effect(source: android.graphics.Bitmap, name: String): android.graphics.Bitmap {
@@ -403,6 +410,7 @@ class StickerPanel(
     }
 
     fun select(n: Int) {
+        closeEditor?.invoke()
         tab = n; editing = false
         list.visibility = View.GONE; grid.visibility = View.VISIBLE
         val all = groups()
