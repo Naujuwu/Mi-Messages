@@ -115,8 +115,8 @@ const val BLUR = 3.5f
 // Paneles, diálogos y la ficha del contacto llevan más desenfoque
 const val BLUR_PANEL = 9f
 
-fun glassTint(dark: Boolean) = if (dark) android.graphics.Color.argb(115, 74, 80, 90)
-    else android.graphics.Color.argb(140, 250, 250, 252)
+fun glassTint(dark: Boolean) = if (dark) android.graphics.Color.argb(130, 34, 36, 42)
+    else android.graphics.Color.argb(120, 238, 238, 242)
 
 // Acabado Liquid Glass para cualquier contorno: brillo superior, aro oscuro fino y filo de luz arriba y abajo
 fun glassFinish(c: Canvas, shape: Path, d: Float, dark: Boolean, alpha: Float = 1f) {

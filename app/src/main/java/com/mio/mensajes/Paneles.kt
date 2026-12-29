@@ -39,7 +39,7 @@ fun deleteCard(c: Context, dark: Boolean, title: String, delete: () -> Unit): Vi
     val button = c.text(title, 17f, if (dark) Color.rgb(255, 105, 97) else Color.rgb(255, 59, 48)).apply {
         typeface = Typeface.DEFAULT_BOLD
         background = LiquidGlass(c.resources.displayMetrics.density, dark, 26,
-            if (dark) Color.argb(150, 90, 92, 98) else Color.argb(170, 225, 225, 232))
+            if (dark) Color.argb(150, 58, 60, 66) else Color.argb(170, 225, 225, 232))
         setOnClickListener { delete() }
     }
     card.addView(button, FrameLayout.LayoutParams(-1, c.px(50)))
@@ -74,8 +74,6 @@ class StickerPanel(
         setOnClickListener { editing = !editing; if (editing) showOrder() else select(tab) }
     }
 
-    private val stickers = ("❤️ 😍 🥰 😘 😂 🤣 🥳 😎 🤩 😭 🥺 😡 👍 👎 👏 🙏 💪 🔥 🎉 🎂 🌹 💐 ⭐ 💯 " +
-        "💔 💕 ✨ 🎁 🍕 ☕ 🌈 ☀️").split(" ")
     private val memojis = ("🐵 🐶 🐱 🐭 🐰 🦊 🐻 🐼 🐨 🐯 🦁 🐮 🐷 🐸 🐔 🐧 🦄 🐙 🦖 🦈 🦉 🐺 " +
         "👽 🤖 👻 💀 💩 🤠 🥷 🧙 🧑‍🚀 🦸").split(" ")
 
@@ -245,7 +243,7 @@ class StickerPanel(
         val all = groups()
         items = when (n) {
             0 -> all[0].second
-            1 -> listOf("＋") + mine() + stickers
+            1 -> listOf("＋") + mine()
             2 -> all.drop(1).flatMap { it.second }
             else -> memojis
         }
@@ -404,8 +402,8 @@ fun iosAlert(c: Context, dark: Boolean, title: String, body: View?, choices: Lis
         card.addView(TextView(c).apply {
             text = choice.text; textSize = 17f; setTextColor(choice.color ?: fg)
             typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
-            background = LiquidGlass(d, dark, 24, if (dim && dark) Color.argb(110, 80, 82, 88)
-                else if (dark) Color.argb(150, 90, 92, 98) else Color.argb(170, 225, 225, 232))
+            background = LiquidGlass(d, dark, 24, if (dim && dark) Color.argb(110, 52, 54, 60)
+                else if (dark) Color.argb(150, 58, 60, 66) else Color.argb(170, 225, 225, 232))
             setOnClickListener { dialog.dismiss(); choice.run() }
         }, LinearLayout.LayoutParams(-1, px(48)).apply { topMargin = px(8) })
     }

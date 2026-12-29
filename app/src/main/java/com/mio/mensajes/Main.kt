@@ -929,6 +929,8 @@ class MainActivity : Activity() {
     private var editing = false
     private var stage: FrameLayout? = null
     private var section = ""
+    private var mediaFilter = 0 // Fotos del contacto: 0 todo, 1 fotos, 2 videos, 3 capturas
+    private val screenshots = HashMap<String, Boolean>()
     private var jump = 0L
     private val expanded = HashSet<Long>()
     private var list: LinearLayout? = null
@@ -2831,7 +2833,7 @@ class MainActivity : Activity() {
     private fun profile(to: String, tab: Int = 0, at: Int = -1, palette: Boolean = false) {
         // Si el perfil ya está abierto se reutiliza la misma pantalla
         val reuse = if (at < 0) null else (sheet as? FrameLayout)?.takeIf { it.tag is ScrollView && it.isAttachedToWindow }
-        if (reuse == null) closeProfile()
+        if (reuse == null) { closeProfile(); mediaFilter = 0 }
         val root = findViewById<FrameLayout>(android.R.id.content)
         getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(root.windowToken, 0)
         if (reuse == null && Build.VERSION.SDK_INT >= 31)
@@ -2928,7 +2930,7 @@ class MainActivity : Activity() {
         val width = resources.displayMetrics.widthPixels - dp(32)
         fun shared(limit: Int, photos: Boolean) {
             val media = if (!photos) emptyList() else
-                all.filter { it.image != null && !it.image.endsWith("#audio") }.take(limit)
+                all.filter { it.image != null && !it.image.endsWith("#audio") && passes(it.image) }.take(limit)
             val links = if (photos) emptyList() else
                 all.mapNotNull { m -> Links.first(m.body)?.let { it to m } }.distinctBy { it.first }.take(limit)
             if (media.isNotEmpty()) {
@@ -2957,7 +2959,7 @@ class MainActivity : Activity() {
                 }
                 box.addView(grid)
             }
-            if (media.isEmpty() && links.isEmpty()) box.addView(label(if (photos) "Aún no hay fotos" else "Aún no hay enlaces", 15f, dim).apply {
+            if (media.isEmpty() && links.isEmpty()) box.addView(label(if (!photos) "Aún no hay enlaces" else listOf("Aún no hay fotos", "No hay fotos", "No hay videos", "No hay capturas de pantalla")[mediaFilter], 15f, dim).apply {
                 gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(4))
             })
         }
@@ -3164,6 +3166,7 @@ class MainActivity : Activity() {
             val scroller = reuse.tag as ScrollView
             scroller.removeAllViews()
             scroller.addView(box)
+            mediaButton(reuse, to, tab)
             return
         }
         val view = ScrollView(this).apply {
@@ -3190,8 +3193,79 @@ class MainActivity : Activity() {
         root.addView(holder)
         insets(holder) { t, b -> fit(t, b) }
         holder.tag = view
+        mediaButton(holder, to, tab)
         if (at < 0) slideUp(holder) else view.post { view.scrollTo(0, at) }
         sheet = holder
+    }
+
+    private fun isScreenshot(uri: String) = screenshots.getOrPut(uri) {
+        if (uri.contains('#')) return@getOrPut false
+        val source = Uri.parse(uri)
+        val name = try {
+            contentResolver.query(source, null, null, null, null)?.use {
+                if (!it.moveToFirst()) null
+                else listOf("cl", "name", "fn", "_display_name").joinToString(" ") { column ->
+                    val i = it.getColumnIndex(column)
+                    if (i < 0) "" else it.getString(i) ?: ""
+                }
+            }
+        } catch (e: Exception) { null } ?: ""
+        val size = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        try { contentResolver.openInputStream(source)?.use { android.graphics.BitmapFactory.decodeStream(it, null, size) } }
+        catch (_: Exception) {}
+        // Por el nombre, o por tener la forma alargada de una pantalla de teléfono
+        name.contains("screenshot", true) || name.contains("captura", true) ||
+            (size.outWidth > 0 && size.outHeight >= size.outWidth * 1.9f)
+    }
+
+    private fun passes(uri: String) = when (mediaFilter) {
+        1 -> !uri.endsWith("#video") && !isScreenshot(uri)
+        2 -> uri.endsWith("#video")
+        3 -> isScreenshot(uri)
+        else -> true
+    }
+
+    // Botón flotante de filtro, solo en la pestaña Fotos
+    private fun mediaButton(holder: FrameLayout, to: String, tab: Int) {
+        holder.findViewWithTag<View>("filtro")?.let { holder.removeView(it) }
+        if (tab != 2) return
+        val bar = if (Build.VERSION.SDK_INT >= 30)
+            holder.rootView.rootWindowInsets?.getInsets(WindowInsets.Type.systemBars())?.bottom
+                ?: window.decorView.rootWindowInsets?.getInsets(WindowInsets.Type.systemBars())?.bottom ?: 0
+        else window.decorView.rootWindowInsets?.systemWindowInsetBottom ?: 0
+        val button = button("filter", fg, glassTint(dark)) {}.apply {
+            this.tag = "filtro"; contentDescription = "Filtrar"
+            setOnClickListener { mediaMenu(it, to) }
+        }
+        holder.addView(button, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.BOTTOM or Gravity.START).apply {
+            leftMargin = dp(20); bottomMargin = bar + dp(14)
+        })
+    }
+
+    private fun mediaMenu(anchor: View, to: String) {
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(0, dp(8), 0, dp(8))
+            background = LiquidGlass(resources.displayMetrics.density, dark, 28, blur = BLUR_PANEL)
+        }
+        val window = android.widget.PopupWindow(list, dp(270), -2, true)
+        listOf(Triple(3, "screenshot", "Capturas de pantalla"), Triple(2, "video", "Videos"),
+            Triple(1, "photo", "Fotos"), Triple(0, "photos", "Todo")).forEach { (value, icon, name) ->
+            val row = LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL; setPadding(dp(14), 0, dp(14), 0)
+                setOnClickListener {
+                    window.dismiss(); mediaFilter = value
+                    profile(to, 2, ((sheet as? FrameLayout)?.tag as? ScrollView)?.scrollY ?: 0)
+                }
+            }
+            row.addView(Icon(this, "check", fg).apply { visibility = if (mediaFilter == value) View.VISIBLE else View.INVISIBLE },
+                LinearLayout.LayoutParams(dp(30), dp(30)))
+            row.addView(Icon(this, icon, fg), LinearLayout.LayoutParams(dp(34), dp(34)))
+            row.addView(label(name, 17f).apply { setPadding(dp(10), 0, 0, 0); isSingleLine = true })
+            list.addView(row, LinearLayout.LayoutParams(-1, dp(46)))
+        }
+        // Se abre justo encima del botón
+        val at = IntArray(2); anchor.getLocationInWindow(at)
+        window.showAtLocation(anchor, Gravity.TOP or Gravity.START, at[0], at[1] - dp(4 * 46 + 16 + 8))
     }
 
     override fun onDestroy() { intro?.close(); popup?.dismiss(); super.onDestroy() }
