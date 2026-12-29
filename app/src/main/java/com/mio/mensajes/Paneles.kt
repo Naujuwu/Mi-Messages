@@ -68,6 +68,7 @@ class StickerPanel(
     private var tab = 2
     private var editing = false
     var dragFactory: ((String, Int?) -> StickerDrag)? = null
+    var used: (String) -> Unit = {}
     private val editButton = c.text("EDITAR", 13f, dim).apply {
         typeface = Typeface.DEFAULT_BOLD
         background = c.shape(Color.argb(50, 142, 142, 147), 14)
@@ -88,10 +89,20 @@ class StickerPanel(
         override fun getItemId(i: Int) = i.toLong()
         override fun getView(i: Int, old: View?, parent: ViewGroup): View {
             val value = items[i]
+            // Encabezado de sección y huecos que completan sus filas
+            if (value.startsWith("§") || value == "") return object : View(c) {
+                private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    color = dim; typeface = Typeface.DEFAULT_BOLD
+                    textSize = 13f * resources.displayMetrics.scaledDensity
+                }
+                override fun onDraw(canvas: android.graphics.Canvas) {
+                    if (value != "") canvas.drawText(value.drop(1), c.px(10).toFloat(), height - c.px(10).toFloat(), paint)
+                }
+            }.apply { layoutParams = AbsListView.LayoutParams(-1, c.px(36)) }
             if (value.startsWith("/")) return FrameLayout(c).apply {
-                layoutParams = AbsListView.LayoutParams(-1, c.px(76))
+                layoutParams = AbsListView.LayoutParams(-1, c.px(if (tab == 0) 58 else 76))
                 addView(ImageView(c).apply { setImageBitmap(BitmapFactory.decodeFile(value)) }, FrameLayout.LayoutParams(-1, -1))
-                if (editing) addView(Icon(c, "minus", Color.WHITE).apply { background = c.shape(Color.GRAY, 11) },
+                if (editing && tab == 1) addView(Icon(c, "minus", Color.WHITE).apply { background = c.shape(Color.GRAY, 11) },
                     FrameLayout.LayoutParams(c.px(22), c.px(22), Gravity.TOP or Gravity.END))
             }
             // El botón + usa vistas propias: nunca toca una casilla reciclada
@@ -113,14 +124,18 @@ class StickerPanel(
     private val grid = GridView(c).apply {
         adapter = this@StickerPanel.adapter; isVerticalScrollBarEnabled = false
         verticalSpacing = c.px(4); horizontalSpacing = c.px(4)
+        clipChildren = false // los encabezados ocupan toda la fila
         setOnItemClickListener { _, _, i, _ ->
             val value = items[i]
+            if (value == "" || value.startsWith("§")) return@setOnItemClickListener
             if (value == "＋") addSticker()
-            else if (tab == 1 || tab == 3) sendSticker(value, if (tab == 3) circle(i) else null)
+            else if (tab == 1 || tab == 3 || value.startsWith("/")) sendSticker(value, if (tab == 3) circle(i) else null)
             else insert(value)
         }
     }
 
+    private val sections = listOf("SMILEYS Y PERSONAS", "ANIMALES Y NATURALEZA", "COMIDA Y BEBIDA",
+        "ACTIVIDAD", "VIAJES Y LUGARES", "OBJETOS", "SÍMBOLOS", "BANDERAS")
     private val names = listOf("Recientes", "Stickers", "Emojis", "Memojis")
     private val list = LinearLayout(c).apply { orientation = VERTICAL; visibility = View.GONE }
 
@@ -184,6 +199,7 @@ class StickerPanel(
             list.addView(row, LayoutParams(-1, h))
         }
         title.text = "ORDEN DE LAS SECCIONES"
+        title.visibility = View.VISIBLE
         editButton.text = "LISTO"
         grid.visibility = View.GONE; list.visibility = View.VISIBLE
     }
@@ -221,9 +237,11 @@ class StickerPanel(
                     ViewConfiguration.get(c).scaledTouchSlop * 2
                 val at = IntArray(2); getLocationOnScreen(at)
                 // Soltar sin mover o dentro del panel no pone nada
-                d.end(x, y, still || y >= at[1] || e.actionMasked == MotionEvent.ACTION_CANCEL)
+                val cancelled = still || y >= at[1] || e.actionMasked == MotionEvent.ACTION_CANCEL
+                d.end(x, y, cancelled)
+                if (!cancelled) used(held)
                 val path = held
-                if (still && e.actionMasked == MotionEvent.ACTION_UP && path.startsWith("/"))
+                if (still && e.actionMasked == MotionEvent.ACTION_UP && path.startsWith("/") && tab == 1)
                     iosAlert(c, dark, "¿Borrar este sticker?", null, listOf(
                         Choice("Borrar", Color.rgb(255, 69, 58)) { File(path).delete(); select(1) }, Choice("Cancelar")), dim = true)
             }
@@ -232,7 +250,7 @@ class StickerPanel(
         grid.setOnItemLongClickListener { _, _, i, _ ->
             val value = items[i]
             val begin = dragFactory
-            if (value == "＋" || begin == null) false
+            if (value == "＋" || value == "" || value.startsWith("§") || begin == null) false
             else {
                 grid.parent.requestDisallowInterceptTouchEvent(true)
                 held = value; fromX = x; fromY = y
@@ -250,12 +268,17 @@ class StickerPanel(
         list.visibility = View.GONE; grid.visibility = View.VISIBLE
         val all = groups()
         items = when (n) {
-            0 -> all[0].second
+            0 -> prefs(c).getString("recent", null)?.split(" ")
+                ?.filter { it.isNotEmpty() && (!it.startsWith("/") || File(it).exists()) } ?: all[0].second
             1 -> listOf("＋") + mine()
-            2 -> all.drop(1).flatMap { it.second }
+            2 -> all.drop(1).flatMapIndexed { i, group ->
+                val gaps = (5 - group.second.size % 5) % 5
+                listOf("§" + sections.getOrElse(i) { "" }) + List(4) { "" } + group.second + List(gaps) { "" }
+            }
             else -> memojis
         }
         title.text = listOf("FRECUENTES", "STICKERS", "EMOJIS", "MEMOJIS")[n]
+        title.visibility = if (n == 2) View.GONE else View.VISIBLE
         grid.numColumns = if (n == 1 || n == 3) 4 else 5
         editButton.text = "EDITAR"
         mark()
@@ -375,12 +398,12 @@ class TabIcon(c: Context, private val kind: Int, private val color: Int) : View(
         p.color = tone; p.style = line
         when (kind) {
             0 -> Glifos.draw(context, c, "clock", 20f, 20f, 24f, tone)
-            1 -> c.drawPath(android.graphics.Path().apply {
+            1 -> { c.save(); c.scale(0.84f, 0.84f, 20f, 20f); c.drawPath(android.graphics.Path().apply {
                 moveTo(32f, 20f); arcTo(8f, 8f, 32f, 32f, 0f, -270f, false)
                 cubicTo(21f, 24f, 25f, 20f, 32f, 20f); lineTo(20f, 32f)
-            }, p)
+            }, p); c.restore() }
             2 -> Glifos.draw(context, c, "face_smiling", 20f, 20f, 24f, tone)
-            else -> Glifos.draw(context, c, "memoji", 20f, 20f, 24f, tone)
+            else -> Glifos.draw(context, c, "memoji", 20f, 20f, 22f, tone)
         }
     }
 }
