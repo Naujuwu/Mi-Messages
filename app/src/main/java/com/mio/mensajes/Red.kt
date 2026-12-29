@@ -60,7 +60,7 @@ object Red {
     fun listen(c: Context) {
         val phone = me ?: return
         if (!c.getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_SMS))
-            return say(c, "Internet: Mensajes no es la app de SMS predeterminada")
+            return say(c, "Internet: Mensajes no es la app de SMS predeterminada".tr)
         if (inbox != null) return
         inbox = db().collection("inbox").document(phone).collection("messages").orderBy("time")
             .addSnapshotListener { snapshot, error ->
@@ -69,7 +69,7 @@ object Red {
                     if (change.type != DocumentChange.Type.ADDED) return@forEach
                     // Si no se pudo guardar, se queda en el servidor para otro intento
                     val done = try { receive(c.applicationContext, change.document) }
-                        catch (e: Exception) { say(c, "Internet: no se pudo guardar el mensaje"); false }
+                        catch (e: Exception) { say(c, "Internet: no se pudo guardar el mensaje".tr); false }
                     if (done) change.document.reference.delete()
                 }
             }

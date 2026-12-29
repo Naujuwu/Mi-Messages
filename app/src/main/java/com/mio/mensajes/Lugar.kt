@@ -298,13 +298,13 @@ map.once('idle', function () { shot = map.getCanvas().toDataURL('image/jpeg', 0.
 
     private fun askToken(c: Context, saved: () -> Unit) {
         val input = android.widget.EditText(c).apply { hint = "pk.…"; isSingleLine = true }
-        android.app.AlertDialog.Builder(c).setTitle("Clave de Mapbox")
-            .setMessage("Pega tu token público (empieza por pk.). Déjalo vacío para usar OpenStreetMap.")
+        android.app.AlertDialog.Builder(c).setTitle("Clave de Mapbox".tr)
+            .setMessage("Pega tu token público (empieza por pk.). Déjalo vacío para usar OpenStreetMap.".tr)
             .setView(input)
             .setPositiveButton("Guardar".tr) { _, _ ->
                 val token = input.text.toString().trim()
                 if (token.isNotEmpty() && !token.startsWith("pk."))
-                    Toast.makeText(c, "Usa el token público, el que empieza por pk.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(c, "Usa el token público, el que empieza por pk.".tr, Toast.LENGTH_LONG).show()
                 else {
                     prefs(c).edit().putString("mapbox", token).apply()
                     maps.evictAll()
@@ -344,7 +344,7 @@ map.once('idle', function () { shot = map.getCanvas().toDataURL('image/jpeg', 0.
                 try {
                     c.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:$lat,$lon?q=$lat,$lon")))
                 } catch (e: Exception) {
-                    Toast.makeText(c, "No hay una app de mapas", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(c, "No hay una app de mapas".tr, Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -361,7 +361,7 @@ map.once('idle', function () { shot = map.getCanvas().toDataURL('image/jpeg', 0.
         })
         val where = line("", 14f, grey)
         info.addView(where)
-        info.addView(line("Mapas", 14f, grey))
+        info.addView(line("Mapas".tr, 14f, grey))
         box.addView(info, LinearLayout.LayoutParams(px(c, 240), -2))
         address(where, lat, lon)
         load(map, lat, lon, mark = if (pinned) 2 else 1)
@@ -420,7 +420,7 @@ new mapboxgl.Marker({element: me}).setLngLat($point).addTo(map);
         root.addView(map, FrameLayout.LayoutParams(-1, -1))
         val screen = c.resources.displayMetrics
         val tall = 800 * (screen.heightPixels * 45 / 100 + nav) / screen.widthPixels
-        val wait = TextView(c).apply { text = "Buscando ubicación…"; textSize = 16f; setTextColor(Color.WHITE) }
+        val wait = TextView(c).apply { text = "Buscando ubicación…".tr; textSize = 16f; setTextColor(Color.WHITE) }
         root.addView(wait, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
 
         val handle = FrameLayout(c)
@@ -494,10 +494,10 @@ new mapboxgl.Marker({element: me}).setLngLat($point).addTo(map);
             setOnClickListener { tap() }
         }
         val row = LinearLayout(c)
-        row.addView(button("Solicitar", Color.rgb(72, 72, 74)) { ask() }, LinearLayout.LayoutParams(0, -1, 1f))
+        row.addView(button("Solicitar".tr, Color.rgb(72, 72, 74)) { ask() }, LinearLayout.LayoutParams(0, -1, 1f))
         row.addView(button("Enviar".tr, Color.rgb(10, 132, 255)) {
             val here = found
-            if (here == null) Toast.makeText(c, "Aún no hay ubicación. Revisa que el GPS esté activo.", Toast.LENGTH_SHORT).show()
+            if (here == null) Toast.makeText(c, "Aún no hay ubicación. Revisa que el GPS esté activo.".tr, Toast.LENGTH_SHORT).show()
             else {
                 val web = live
                 if (!pinning) share(here.latitude, here.longitude, false)
@@ -505,7 +505,7 @@ new mapboxgl.Marker({element: me}).setLngLat($point).addTo(map);
                 else web.evaluateJavascript("(function(){var p=map.getCenter();return p.lat+','+p.lng})()") { result ->
                     val at = result.trim('"').split(',').mapNotNull { it.toDoubleOrNull() }
                     if (at.size == 2) share(at[0], at[1], true)
-                    else Toast.makeText(c, "El mapa aún no carga", Toast.LENGTH_SHORT).show()
+                    else Toast.makeText(c, "El mapa aún no carga".tr, Toast.LENGTH_SHORT).show()
                 }
             }
         }, LinearLayout.LayoutParams(0, -1, 1f).apply { leftMargin = px(c, 10) })

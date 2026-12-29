@@ -197,7 +197,7 @@ object CheckIn {
         }, LinearLayout.LayoutParams(dp(c, 44), dp(c, 44)))
         box.addView(text(c, "Check In", 16f, ink, true).apply { setPadding(0, dp(c, 10), 0, 0) })
         box.addView(text(c, detail, 16f, ink).apply { gravity = Gravity.CENTER; maxWidth = dp(c, 220) })
-        if (button) box.addView(text(c, "Detalles", 15f, Color.BLACK, true).apply {
+        if (button) box.addView(text(c, "Detalles".tr, 15f, Color.BLACK, true).apply {
             gravity = Gravity.CENTER; background = shape(c, yellow, 20)
             setPadding(dp(c, 30), 0, dp(c, 30), 0)
             setOnClickListener { details(c, dark, body, place) }
@@ -210,11 +210,11 @@ object CheckIn {
             setPadding(dp(c, 8), 0, dp(c, 8), dp(c, 6))
         }
         val choices = ArrayList<Choice>()
-        if (place != null) choices.add(Choice("Abrir en Mapas") {
+        if (place != null) choices.add(Choice("Abrir en Mapas".tr) {
             try { c.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(place)))) }
-            catch (e: Exception) { android.widget.Toast.makeText(c, "No hay una app de mapas", android.widget.Toast.LENGTH_SHORT).show() }
+            catch (e: Exception) { android.widget.Toast.makeText(c, "No hay una app de mapas".tr, android.widget.Toast.LENGTH_SHORT).show() }
         })
-        choices.add(Choice("Cerrar"))
+        choices.add(Choice("Cerrar".tr))
         iosAlert(c, dark, "Check In", full, choices)
     }
 
@@ -244,14 +244,14 @@ object CheckIn {
         // La X descarta la vista previa
         frame.addView(Icon(c, "x", Color.WHITE).apply {
             background = android.graphics.drawable.InsetDrawable(shape(c, Color.rgb(142, 142, 147), 12), dp(c, 6))
-            contentDescription = "Quitar Check In"; setOnClickListener { remove() }
+            contentDescription = "Quitar Check In".tr; setOnClickListener { remove() }
         }, android.widget.FrameLayout.LayoutParams(dp(c, 36), dp(c, 36), Gravity.TOP or Gravity.END).apply {
             topMargin = dp(c, 16); rightMargin = dp(c, 36)
         })
         return frame
     }
 
-    // Pantalla completa: "Al llegar" o "Con temporizador"
+    // Pantalla completa: "Al llegar".tr o "Con temporizador".tr
     fun screen(a: Activity, dark: Boolean, name: String, done: (Plan) -> Unit) {
         val fg = if (dark) Color.WHITE else Color.BLACK
         val gray = Color.rgb(142, 142, 147)
@@ -361,8 +361,8 @@ object CheckIn {
         }
         fun search() {
             if (token.isNotEmpty()) { pickDestination(a, dark, token, here(), place?.second, ::chose); return }
-            val field = EditText(a).apply { hint = "Dirección o lugar"; isSingleLine = true }
-            android.app.AlertDialog.Builder(a).setTitle("Destino").setView(field)
+            val field = EditText(a).apply { hint = "Dirección o lugar".tr; isSingleLine = true }
+            android.app.AlertDialog.Builder(a).setTitle("Destino".tr).setView(field)
                 .setNegativeButton("Cancelar".tr, null)
                 .setPositiveButton("Buscar".tr) { _, _ ->
                     val query = field.text.toString().trim()
@@ -372,7 +372,7 @@ object CheckIn {
                             android.location.Geocoder(a).getFromLocationName(query, 1)?.firstOrNull()
                         } catch (e: Exception) { null }
                         a.runOnUiThread {
-                            if (found == null) Toast.makeText(a, "No encontré ese lugar", Toast.LENGTH_SHORT).show()
+                            if (found == null) Toast.makeText(a, "No encontré ese lugar".tr, Toast.LENGTH_SHORT).show()
                             else chose(query, Location("").apply { latitude = found.latitude; longitude = found.longitude })
                         }
                     }.start()
@@ -409,14 +409,14 @@ object CheckIn {
                 val row = LinearLayout(a).apply {
                     gravity = Gravity.CENTER_VERTICAL; setPadding(dp(a, 16), dp(a, 12), dp(a, 12), dp(a, 12))
                 }
-                row.addView(text(a, target?.first ?: "Elige a dónde vas", 17f, fg), LinearLayout.LayoutParams(0, -2, 1f))
-                row.addView(text(a, if (target == null) "Elegir" else "Cambiar", 15f, Color.WHITE, true).apply {
+                row.addView(text(a, target?.first ?: "Elige a dónde vas".tr, 17f, fg), LinearLayout.LayoutParams(0, -2, 1f))
+                row.addView(text(a, if (target == null) "Elegir".tr else "Cambiar".tr, 15f, Color.WHITE, true).apply {
                     background = shape(a, blue, 18); setPadding(dp(a, 16), dp(a, 7), dp(a, 16), dp(a, 7))
                     setOnClickListener { search() }
                 })
                 box.addView(row)
                 body.addView(box)
-                section("Tiempo estimado de viaje")
+                section("Tiempo estimado de viaje".tr)
                 val list = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; background = shape(a, cell, 22) }
                 speeds.forEachIndexed { i, way ->
                     val item = LinearLayout(a).apply {
@@ -430,7 +430,7 @@ object CheckIn {
                     if (mode == i) item.addView(Icon(a, "check", blue), LinearLayout.LayoutParams(dp(a, 32), dp(a, 32)))
                     list.addView(item)
                 }
-                list.addView(text(a, "Añadir 15 minutos" + (if (extra > 0) " (+$extra)" else ""), 16f, blue).apply {
+                list.addView(text(a, "Añadir 15 minutos".tr + (if (extra > 0) " (+$extra)" else ""), 16f, blue).apply {
                     gravity = Gravity.CENTER; setPadding(0, dp(a, 14), 0, dp(a, 14))
                     setOnClickListener { extra += 15; fill() }
                 })
@@ -454,15 +454,15 @@ object CheckIn {
         head.addView(ok, FrameLayout.LayoutParams(dp(a, 46), dp(a, 46), Gravity.END))
         ok.setOnClickListener {
             val target = place
-            if (arrive && target == null) Toast.makeText(a, "Elige el destino", Toast.LENGTH_SHORT).show()
-            else if (!arrive && timer() == 0L) Toast.makeText(a, "Elige un tiempo", Toast.LENGTH_SHORT).show()
+            if (arrive && target == null) Toast.makeText(a, "Elige el destino".tr, Toast.LENGTH_SHORT).show()
+            else if (!arrive && timer() == 0L) Toast.makeText(a, "Elige un tiempo".tr, Toast.LENGTH_SHORT).show()
             else {
                 dialog.dismiss()
                 val wait = if (arrive) ((minutes(mode) ?: 30) + extra) * 60_000L else timer()
                 done(Plan(System.currentTimeMillis() + wait, if (arrive) target?.first else null))
             }
         }
-        listOf("Al llegar", "Con temporizador").forEachIndexed { i, t ->
+        listOf("Al llegar".tr, "Con temporizador".tr).forEachIndexed { i, t ->
             tabs.addView(text(a, t, 15f, fg, true).apply {
                 gravity = Gravity.CENTER; setOnClickListener { arrive = i == 0; fill() }
             }, LinearLayout.LayoutParams(0, dp(a, 38), 1f))
@@ -484,7 +484,7 @@ object CheckIn {
             intro.addView(Icon(a, "check", Color.BLACK).apply {
                 background = shape(a, yellow, 45)
             }, LinearLayout.LayoutParams(dp(a, 90), dp(a, 90)))
-            intro.addView(text(a, "Avisa que llegaste bien con Check In", 26f, fg, true).apply {
+            intro.addView(text(a, "Avisa que llegaste bien con Check In".tr, 26f, fg, true).apply {
                 gravity = Gravity.CENTER; setPadding(0, dp(a, 28), 0, dp(a, 14))
             })
             intro.addView(text(a, "Confirmas al llegar o al terminar el temporizador. Si no lo haces, se envía " +

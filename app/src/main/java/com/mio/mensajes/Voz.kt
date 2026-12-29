@@ -39,7 +39,7 @@ object VoicePlayer {
             player = fresh; current = uri
         } catch (e: Exception) {
             fresh.release()
-            Toast.makeText(c, "No se pudo reproducir el audio", Toast.LENGTH_SHORT).show()
+            Toast.makeText(c, "No se pudo reproducir el audio".tr, Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -141,7 +141,7 @@ class VoiceBar(context: Context, private val note: VoiceNote, private val dark: 
                 // Se detiene solo antes de pasar el tamaño máximo de un MMS
                 if (note.file.length() + part.length() > carrierLimit() * 85 / 100) {
                     stop()
-                    Toast.makeText(context, "Se alcanzó el máximo para un MMS", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "Se alcanzó el máximo para un MMS".tr, Toast.LENGTH_SHORT).show()
                 } else postDelayed(this, 80)
             } else {
                 val uri = Uri.fromFile(note.file).toString()
@@ -172,7 +172,7 @@ class VoiceBar(context: Context, private val note: VoiceNote, private val dark: 
             r.prepare(); r.start()
         } catch (e: Exception) {
             r.release()
-            Toast.makeText(context, "No se pudo usar el micrófono", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "No se pudo usar el micrófono".tr, Toast.LENGTH_SHORT).show()
             if (note.ms > 0) showPaused() else post { discard() }
             return
         }
@@ -220,7 +220,7 @@ class VoiceBar(context: Context, private val note: VoiceNote, private val dark: 
         row.addView(bars, LayoutParams(0, px(30), 1f))
         row.addView(time, LayoutParams(-2, -2).apply { leftMargin = px(14); rightMargin = px(12) })
         row.addView(Shape(context, "stop", red, Color.argb(90, 255, 69, 69)).apply {
-            contentDescription = "Detener grabación"; setOnClickListener { stop() }
+            contentDescription = "Detener grabación".tr; setOnClickListener { stop() }
         }, LayoutParams(px(40), px(40)))
         pill.addView(row, FrameLayout.LayoutParams(-1, -1))
         addView(pill, LayoutParams(0, px(52), 1f))
@@ -230,14 +230,14 @@ class VoiceBar(context: Context, private val note: VoiceNote, private val dark: 
 
     fun showPaused() {
         begin()
-        val cancel = glass().apply { clear = true; contentDescription = "Descartar audio"; setOnClickListener { discard() } }
+        val cancel = glass().apply { clear = true; contentDescription = "Descartar audio".tr; setOnClickListener { discard() } }
         cancel.addView(Icon(context, "x", fg), FrameLayout.LayoutParams(px(40), px(40)))
         addView(cancel, LayoutParams(px(40), px(40)).apply { rightMargin = px(12) })
 
         val pill = glass().apply { clear = true }
         val row = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(px(8), 0, px(8), 0) }
         val button = Shape(context, "play", fg, soft).apply {
-            contentDescription = "Escuchar"
+            contentDescription = "Escuchar".tr
             setOnClickListener { VoicePlayer.toggle(context, Uri.fromFile(note.file).toString()) }
         }
         val gray = if (dark) Color.rgb(120, 120, 126) else Color.rgb(174, 174, 178)
@@ -248,12 +248,12 @@ class VoiceBar(context: Context, private val note: VoiceNote, private val dark: 
         row.addView(TextView(context).apply {
             text = "+ ${voiceTime(note.ms)}"; textSize = 15f; setTextColor(fg); gravity = Gravity.CENTER
             background = GradientDrawable().apply { setColor(soft); cornerRadius = 20 * d }
-            setPadding(px(10), 0, px(10), 0); contentDescription = "Seguir grabando"
+            setPadding(px(10), 0, px(10), 0); contentDescription = "Seguir grabando".tr
             setOnClickListener { record() }
         }, LayoutParams(-2, px(30)).apply { rightMargin = px(10) })
         row.addView(Icon(context, "up", Color.WHITE).apply {
             background = GradientDrawable().apply { setColor(Color.rgb(10, 132, 255)); cornerRadius = 20 * d }
-            contentDescription = "Adjuntar audio"
+            contentDescription = "Adjuntar audio".tr
             setOnClickListener {
                 VoicePlayer.stop()
                 removeCallbacks(tick)

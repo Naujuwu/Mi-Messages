@@ -218,7 +218,7 @@ object BarraTexto {
         private fun go(i: Intent) {
             close()
             try { c.startActivity(i) } catch (e: Exception) {
-                Toast.makeText(c, "No hay app para esto", Toast.LENGTH_SHORT).show()
+                Toast.makeText(c, "No hay app para esto".tr, Toast.LENGTH_SHORT).show()
             }
         }
 
@@ -382,7 +382,7 @@ object BarraTexto {
                 if (edit) {
                     more.add(change("MAYÚSCULAS") { it.uppercase() })
                     more.add(change("minúsculas") { it.lowercase() })
-                    more.add(change("Capitalizar") { t -> t.lowercase().replace(Regex("(^|\\s)\\p{L}")) { it.value.uppercase() } })
+                    more.add(change("Capitalizar".tr) { t -> t.lowercase().replace(Regex("(^|\\s)\\p{L}")) { it.value.uppercase() } })
                 }
                 more.addAll(apps(s))
             }

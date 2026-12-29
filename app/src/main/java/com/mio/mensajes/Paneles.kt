@@ -284,8 +284,8 @@ class StickerPanel(
     private fun bubble(anchor: View, path: String) {
         lateinit var window: android.widget.PopupWindow
         val row = BarraTexto.pildora(c, listOf<Triple<String, Int?, () -> Unit>>(
-            Triple("Reordenar", null) { window.dismiss(); moving = path; title.text = "TOCA EL NUEVO LUGAR" },
-            Triple("Añadir efecto", null) { window.dismiss(); effectEditor(path) },
+            Triple("Reordenar".tr, null) { window.dismiss(); moving = path; title.text = "TOCA EL NUEVO LUGAR" },
+            Triple("Añadir efecto".tr, null) { window.dismiss(); effectEditor(path) },
             Triple("Eliminar".tr, Color.rgb(255, 69, 58)) { window.dismiss(); File(path).delete(); select(1) }))
         row.measure(0, 0)
         window = android.widget.PopupWindow(row, row.measuredWidth, row.measuredHeight, false)
@@ -300,7 +300,7 @@ class StickerPanel(
     // Pantalla de efectos: el sticker en grande y las opciones debajo
     private fun effectEditor(path: String) {
         val source = BitmapFactory.decodeFile(path) ?: return
-        val names = listOf("Original", "Contorno", "Cómic", "Inflado", "Brillante")
+        val names = listOf("Original", "Contorno".tr, "Cómic".tr, "Inflado".tr, "Brillante".tr)
         val results = names.map { effect(source, it) }
         var chosen = 0
         val preview = ImageView(c).apply { setImageBitmap(source) }
@@ -362,7 +362,7 @@ class StickerPanel(
         val canvas = android.graphics.Canvas(out)
         val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
         val at = edge.toFloat()
-        if (name == "Contorno" || name == "Brillante") {
+        if (name == "Contorno".tr || name == "Brillante".tr) {
             paint.colorFilter = android.graphics.PorterDuffColorFilter(Color.WHITE, android.graphics.PorterDuff.Mode.SRC_IN)
             for (i in 0 until 32) {
                 val angle = i * Math.PI / 16
@@ -370,7 +370,7 @@ class StickerPanel(
             }
             paint.colorFilter = null
         }
-        if (name == "Inflado") {
+        if (name == "Inflado".tr) {
             // Sombra suave bajo la figura
             val offset = IntArray(2)
             val blur = android.graphics.Paint().apply {
@@ -381,11 +381,11 @@ class StickerPanel(
             canvas.drawBitmap(shadow, at + offset[0], at + offset[1] + edge * 0.5f, paint)
             paint.color = Color.WHITE
         }
-        if (name == "Cómic") paint.colorFilter = android.graphics.ColorMatrixColorFilter(
+        if (name == "Cómic".tr) paint.colorFilter = android.graphics.ColorMatrixColorFilter(
             android.graphics.ColorMatrix().apply { setSaturation(1.5f) })
         canvas.drawBitmap(source, at, at, paint)
         paint.colorFilter = null
-        if (name == "Cómic") {
+        if (name == "Cómic".tr) {
             val pixels = IntArray(out.width * out.height)
             out.getPixels(pixels, 0, out.width, 0, 0, out.width, out.height)
             fun step(v: Int) = (v + 32) / 64 * 255 / 4
@@ -395,13 +395,13 @@ class StickerPanel(
             }
             out.setPixels(pixels, 0, out.width, 0, 0, out.width, out.height)
         }
-        if (name == "Inflado" || name == "Brillante") {
+        if (name == "Inflado".tr || name == "Brillante".tr) {
             // Reflejos de luz solo sobre la figura
             val clear = Color.argb(0, 255, 255, 255)
-            val colors = if (name == "Inflado") intArrayOf(Color.argb(140, 255, 255, 255), clear, Color.argb(70, 0, 0, 0))
+            val colors = if (name == "Inflado".tr) intArrayOf(Color.argb(140, 255, 255, 255), clear, Color.argb(70, 0, 0, 0))
                 else intArrayOf(clear, Color.argb(110, 120, 220, 255), Color.argb(170, 255, 255, 255),
                     Color.argb(110, 255, 150, 220), clear)
-            paint.shader = android.graphics.LinearGradient(0f, 0f, if (name == "Inflado") 0f else out.width.toFloat(),
+            paint.shader = android.graphics.LinearGradient(0f, 0f, if (name == "Inflado".tr) 0f else out.width.toFloat(),
                 out.height.toFloat(), colors, null, android.graphics.Shader.TileMode.CLAMP)
             paint.xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC_ATOP)
             canvas.drawRect(0f, 0f, out.width.toFloat(), out.height.toFloat(), paint)

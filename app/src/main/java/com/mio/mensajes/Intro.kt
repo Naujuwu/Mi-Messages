@@ -17,22 +17,22 @@ private class Step(val kind: String, val title: String, val subtitle: String, va
 // Tarjetas que explican cada permiso antes de que Android lo pida
 class Intro(private val activity: Activity, private val finished: () -> Unit) {
     private val steps = listOf(
-        Step("camera", "Toma fotos al momento", "Usa la cámara para capturar y adjuntar fotos en tus conversaciones.",
-            "Mensajes usará la cámara solo cuando tú elijas tomar una foto.",
+        Step("camera", "Toma fotos al momento".tr, "Usa la cámara para capturar y adjuntar fotos en tus conversaciones.".tr,
+            "Mensajes usará la cámara solo cuando tú elijas tomar una foto.".tr,
             arrayOf("android.permission.CAMERA")),
-        Step("photos", "Comparte tus fotos", "Elige imágenes de tu galería para enviarlas a tus contactos.",
-            "Mensajes usará el acceso a la galería para mostrarte tus fotos cuando quieras adjuntar una.",
+        Step("photos", "Comparte tus fotos".tr, "Elige imágenes de tu galería para enviarlas a tus contactos.".tr,
+            "Mensajes usará el acceso a la galería para mostrarte tus fotos cuando quieras adjuntar una.".tr,
             when {
                 Build.VERSION.SDK_INT >= 34 -> arrayOf("android.permission.READ_MEDIA_IMAGES",
                     "android.permission.READ_MEDIA_VISUAL_USER_SELECTED")
                 Build.VERSION.SDK_INT >= 33 -> arrayOf("android.permission.READ_MEDIA_IMAGES")
                 else -> arrayOf("android.permission.READ_EXTERNAL_STORAGE")
             }),
-        Step("mic", "Envía tu voz", "Graba mensajes de audio cuando no quieras escribir.",
-            "Mensajes usará el micrófono solo mientras tú estés grabando.",
+        Step("mic", "Envía tu voz".tr, "Graba mensajes de audio cuando no quieras escribir.".tr,
+            "Mensajes usará el micrófono solo mientras tú estés grabando.".tr,
             arrayOf("android.permission.RECORD_AUDIO")),
-        Step("location", "Di dónde estás", "Comparte tu ubicación con un amigo desde la conversación.",
-            "Mensajes usará tu ubicación cuando tú decidas compartirla.",
+        Step("location", "Di dónde estás".tr, "Comparte tu ubicación con un amigo desde la conversación.".tr,
+            "Mensajes usará tu ubicación cuando tú decidas compartirla.".tr,
             arrayOf("android.permission.ACCESS_FINE_LOCATION", "android.permission.ACCESS_COARSE_LOCATION"))
     )
     private val prefs = activity.getSharedPreferences("app", Context.MODE_PRIVATE)

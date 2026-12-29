@@ -117,8 +117,8 @@ object Encuesta {
             setPadding(px(c, 10), px(c, 4), px(c, 10), px(c, 8))
             setOnClickListener { tap() }
         })
-        link("Detalles") { details(c, date, poll, dark, name, face) }
-        link("Agregar opción") { add(options(c, date, poll)) }
+        link("Detalles".tr) { details(c, date, poll, dark, name, face) }
+        link("Agregar opción".tr) { add(options(c, date, poll)) }
         box.addView(links, LinearLayout.LayoutParams(-2, -2))
         if (poll.title.isNotEmpty()) box.addView(words(c, poll.title, 17f,
             if (mine) Color.WHITE else if (dark) Color.WHITE else Color.BLACK).apply {
@@ -136,7 +136,7 @@ object Encuesta {
         return value
     }
 
-    // Pantalla "Detalles de la encuesta"
+    // Pantalla "Detalles de la encuesta".tr
     fun details(c: Context, date: Long, poll: Poll, dark: Boolean, name: String, face: (Boolean) -> View) {
         val ink = if (dark) Color.WHITE else Color.BLACK
         val panel = if (dark) Color.rgb(28, 28, 30) else Color.WHITE
@@ -165,17 +165,17 @@ object Encuesta {
         }
         val top = FrameLayout(c)
         top.addView(Icon(c, "back", ink).apply {
-            contentDescription = "Atrás"
+            contentDescription = "Atrás".tr
             background = LiquidGlass(c.resources.displayMetrics.density, dark, 22)
             setOnClickListener { dialog.dismiss() }
         }, FrameLayout.LayoutParams(px(c, 44), px(c, 44), Gravity.START or Gravity.CENTER_VERTICAL))
-        top.addView(words(c, "Detalles de la encuesta", 17f, ink, true),
+        top.addView(words(c, "Detalles de la encuesta".tr, 17f, ink, true),
             FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
         col.addView(top, LinearLayout.LayoutParams(-1, px(c, 56)))
         fun person(theirs: Boolean) = LinearLayout(c).apply {
             gravity = Gravity.CENTER_VERTICAL; setPadding(0, px(c, 10), 0, 0)
             addView(face(theirs), LinearLayout.LayoutParams(px(c, 40), px(c, 40)))
-            addView(words(c, if (theirs) name else "Tú", 16f, ink).apply { setPadding(px(c, 14), 0, 0, 0) })
+            addView(words(c, if (theirs) name else "Tú".tr, 16f, ink).apply { setPadding(px(c, 14), 0, 0, 0) })
         }
         fun group() = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
@@ -196,7 +196,7 @@ object Encuesta {
         }
         if (my.isEmpty() || their.isEmpty()) {
             val card = group()
-            card.addView(words(c, "Sin votos", 18f, ink, true))
+            card.addView(words(c, "Sin votos".tr, 18f, ink, true))
             if (their.isEmpty()) card.addView(person(true))
             if (my.isEmpty()) card.addView(person(false))
         }

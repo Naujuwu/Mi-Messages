@@ -97,7 +97,7 @@ object Detectar {
             }
         }
         try { view.context.startActivity(intent) } catch (e: Exception) {
-            android.widget.Toast.makeText(view.context, "No hay una app para abrirlo", android.widget.Toast.LENGTH_SHORT).show()
+            android.widget.Toast.makeText(view.context, "No hay una app para abrirlo".tr, android.widget.Toast.LENGTH_SHORT).show()
         }
     }
 

@@ -50,7 +50,7 @@ fun pickColor(a: Activity, dark: Boolean, initial: Int, done: (Int) -> Unit) {
         setOnClickListener { run() }
     }, FrameLayout.LayoutParams(-2, dp(40), side))
     button("✕", Gravity.START) { dialog.dismiss() }
-    head.addView(text("Colores", 18f).apply { typeface = android.graphics.Typeface.DEFAULT_BOLD },
+    head.addView(text("Colores".tr, 18f).apply { typeface = android.graphics.Typeface.DEFAULT_BOLD },
         FrameLayout.LayoutParams(-2, dp(40), Gravity.CENTER))
     button("Listo".tr, Gravity.END) { dialog.dismiss(); done(color and 0xFFFFFF) }
     panel.addView(head)
@@ -84,7 +84,7 @@ fun pickColor(a: Activity, dark: Boolean, initial: Int, done: (Int) -> Unit) {
         for (i in 0 until tabs.childCount) tabs.getChildAt(i).background =
             if (i == n) shape(if (dark) Color.rgb(99, 99, 102) else Color.WHITE, 17) else null
     }
-    listOf("Cuadrícula", "Espectro", "Controles").forEachIndexed { i, name ->
+    listOf("Cuadrícula".tr, "Espectro".tr, "Controles".tr).forEachIndexed { i, name ->
         tabs.addView(text(name, 14f).apply { setOnClickListener { select(i) } }, LinearLayout.LayoutParams(0, dp(34), 1f))
     }
     panel.addView(tabs, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })

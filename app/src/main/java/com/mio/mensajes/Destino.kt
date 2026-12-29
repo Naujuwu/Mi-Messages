@@ -84,7 +84,7 @@ moved();
 
     var chosen: Location? = null
     var name = ""
-    val address = label("Toca el mapa para poner el destino", 16f)
+    val address = label("Toca el mapa para poner el destino".tr, 16f)
     var last = ""
     fun poll() {
         if (!dialog.isShowing) return
@@ -112,7 +112,7 @@ moved();
     val top = LinearLayout(a).apply { gravity = Gravity.CENTER_VERTICAL }
     val close = Icon(a, "x", fg).apply { background = glassShape(d, dark, 24); setOnClickListener { dialog.dismiss() } }
     val field = EditText(a).apply {
-        hint = "Buscar dirección o lugar"; isSingleLine = true; textSize = 16f
+        hint = "Buscar dirección o lugar".tr; isSingleLine = true; textSize = 16f
         setTextColor(fg); setHintTextColor(Color.rgb(142, 142, 147))
         background = glassShape(d, dark, 24); setPadding(px(18), 0, px(18), 0)
         imeOptions = EditorInfo.IME_ACTION_SEARCH
@@ -122,7 +122,7 @@ moved();
                 val found = try { Geocoder(a).getFromLocationName(query, 1)?.firstOrNull() } catch (e: Exception) { null }
                 main.post {
                     if (!dialog.isShowing) return@post
-                    if (found == null) Toast.makeText(a, "No encontré ese lugar", Toast.LENGTH_SHORT).show()
+                    if (found == null) Toast.makeText(a, "No encontré ese lugar".tr, Toast.LENGTH_SHORT).show()
                     else go(found.latitude, found.longitude)
                 }
             }.start()
@@ -139,18 +139,18 @@ moved();
         background = LiquidGlass(d, dark, 26)
     }
     card.addView(address.apply { maxLines = 2 })
-    card.addView(label("Usar este destino", 17f, Color.WHITE).apply {
+    card.addView(label("Usar este destino".tr, 17f, Color.WHITE).apply {
         gravity = Gravity.CENTER; background = LiquidGlass(d, dark, 24, Color.rgb(10, 132, 255))
         setOnClickListener {
             val spot = chosen
-            if (spot == null) Toast.makeText(a, "El mapa aún no carga", Toast.LENGTH_SHORT).show()
+            if (spot == null) Toast.makeText(a, "El mapa aún no carga".tr, Toast.LENGTH_SHORT).show()
             else { done(name, spot); dialog.dismiss() }
         }
     }, LinearLayout.LayoutParams(-1, px(48)).apply { topMargin = px(10) })
     root.addView(card, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { setMargins(px(12), 0, px(12), px(12)) })
 
     if (here != null) root.addView(label("◎", 24f, Color.rgb(10, 132, 255)).apply {
-        gravity = Gravity.CENTER; background = glassShape(d, dark, 24); contentDescription = "Mi ubicación"
+        gravity = Gravity.CENTER; background = glassShape(d, dark, 24); contentDescription = "Mi ubicación".tr
         setOnClickListener { go(here.latitude, here.longitude) }
     }, FrameLayout.LayoutParams(px(46), px(46), Gravity.END or Gravity.CENTER_VERTICAL).apply { rightMargin = px(14) })
 

@@ -309,9 +309,9 @@ class TouchPanel(context: Context, close: () -> Unit, send: (List<Touch>) -> Uni
             p.textSize = 28 * unit; p.textAlign = Paint.Align.CENTER
             c.drawText("Digital Touch", box.centerX(), box.top + 62 * unit, p)
             p.textAlign = Paint.Align.LEFT
-            listOf(Triple("✍️", "Boceto", "Dibuja con un dedo."), Triple("👆", "Toque", "Toca con un dedo."),
-                Triple("🔥", "Bola de fuego", "Mantén un dedo."), Triple("💋", "Beso", "Toca con dos dedos."),
-                Triple("❤️", "Latido", "Mantén dos dedos."), Triple("💔", "Corazón roto", "Mantén dos dedos y baja."))
+            listOf(Triple("✍️", "Boceto".tr, "Dibuja con un dedo.".tr), Triple("👆", "Toque".tr, "Toca con un dedo.".tr),
+                Triple("🔥", "Bola de fuego".tr, "Mantén un dedo.".tr), Triple("💋", "Beso".tr, "Toca con dos dedos.".tr),
+                Triple("❤️", "Latido".tr, "Mantén dos dedos.".tr), Triple("💔", "Corazón roto".tr, "Mantén dos dedos y baja.".tr))
                 .forEachIndexed { i, row ->
                     val y = box.top + (105 + i * 45) * unit
                     p.color = Color.WHITE; p.textSize = 24 * unit

@@ -14,6 +14,12 @@ object Glifos {
     private const val REFERENCIA = 20.5381f
 
     private val glifos = mapOf(
+        "arrow_uturn_backward_circle" to Glifo(R.drawable.arrow_uturn_backward_circle, 20.5381f, 20.1848f),
+        "arrow_uturn_forward_circle" to Glifo(R.drawable.arrow_uturn_forward_circle, 20.5381f, 20.1848f),
+        "document_on_document" to Glifo(R.drawable.document_on_document, 20.6748f, 24.8633f),
+        "pencil" to Glifo(R.drawable.pencil, 16.6027f, 16.207f),
+        "person_2_circle" to Glifo(R.drawable.person_2_circle, 20.5381f, 20.1848f),
+        "person_circle" to Glifo(R.drawable.person_circle, 20.5381f, 20.1848f),
         "arrow_uturn_forward" to Glifo(R.drawable.arrow_uturn_forward, 19.0609f, 18.5945f),
         "arrow_uturn_left" to Glifo(R.drawable.arrow_uturn_left, 19.0609f, 18.5945f),
         "character_magnify" to Glifo(R.drawable.character_magnify, 24.1646f, 19.1957f),
@@ -117,7 +123,7 @@ object Glifos {
         "bellon" to "bell_fill",
         "bellfill" to "bell_slash_fill",
         "belloff" to "bell_slash",
-        "copy" to "document_on_clipboard",
+        "copy" to "document_on_document",
         "bubblefill" to "message_fill",
         "pushpin" to "pin_fill",
         "pinoff" to "pin_slash",
@@ -128,8 +134,8 @@ object Glifos {
         "save" to "square_and_arrow_down",
         "mic" to "microphone",
         "micfill" to "microphone_fill",
-        "person" to "person_crop_circle",
-        "contact" to "person_crop_circle",
+        "person" to "person_circle",
+        "contact" to "person_circle",
         "send" to "square_and_arrow_up",
         "share" to "square_and_arrow_up",
         "download" to "square_and_arrow_down",

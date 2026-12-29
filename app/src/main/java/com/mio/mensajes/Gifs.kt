@@ -82,7 +82,7 @@ object Gifs {
         body.addView(handle, FrameLayout.LayoutParams(-1, px(28)))
 
         val input = EditText(c).apply {
-            hint = "Buscar imágenes"; isSingleLine = true; textSize = 18f; background = null
+            hint = "Buscar imágenes".tr; isSingleLine = true; textSize = 18f; background = null
             setTextColor(Color.WHITE); setHintTextColor(Color.rgb(150, 150, 155))
             imeOptions = EditorInfo.IME_ACTION_SEARCH
         }
@@ -129,7 +129,7 @@ object Gifs {
         input.setOnEditorActionListener { _, _, _ -> input.removeCallbacks(search); search.run(); true }
 
         list.addView(TextView(c).apply {
-            text = "Categorías"; textSize = 32f; setTextColor(Color.WHITE)
+            text = "Categorías".tr; textSize = 32f; setTextColor(Color.WHITE)
             typeface = android.graphics.Typeface.DEFAULT_BOLD; setPadding(0, px(14), 0, px(10))
         })
         categories.forEach { name ->
@@ -211,7 +211,7 @@ object Gifs {
             gravity = Gravity.CENTER_VERTICAL; setPadding(px(16), 0, px(18), 0)
             background = glassShape(c.resources.displayMetrics.density, true, 26)
             addView(Icon(c, "search", Color.rgb(190, 190, 195)), LinearLayout.LayoutParams(px(26), px(26)))
-            addView(TextView(c).apply { text = "Buscar imágenes"; textSize = 18f; setTextColor(Color.rgb(190, 190, 195)) },
+            addView(TextView(c).apply { text = "Buscar imágenes".tr; textSize = 18f; setTextColor(Color.rgb(190, 190, 195)) },
                 LinearLayout.LayoutParams(-2, -2).apply { leftMargin = px(10) })
         }
         root.addView(search, FrameLayout.LayoutParams(-1, px(50), Gravity.BOTTOM).apply {
@@ -233,7 +233,7 @@ object Gifs {
         fun choose(url: String, smaller: String) {
             if (busy) return
             busy = true
-            say("Descargando…")
+            say("Descargando…".tr)
             pool.execute {
                 val data = try {
                     // Los MMS admiten archivos pequeños
@@ -241,7 +241,7 @@ object Gifs {
                 } catch (e: Exception) { null }
                 root.post {
                     busy = false
-                    if (data == null) say("No se pudo descargar el GIF") else picked(data)
+                    if (data == null) say("No se pudo descargar el GIF".tr) else picked(data)
                 }
             }
         }
@@ -274,8 +274,8 @@ object Gifs {
 
         fun askKey() {
             val input = EditText(c).apply { hint = "API Key"; isSingleLine = true }
-            AlertDialog.Builder(c).setTitle("Clave de GIPHY")
-                .setMessage("Créala gratis en developers.giphy.com (tipo API) y pégala aquí.")
+            AlertDialog.Builder(c).setTitle("Clave de GIPHY".tr)
+                .setMessage("Créala gratis en developers.giphy.com (tipo API) y pégala aquí.".tr)
                 .setView(input)
                 .setPositiveButton("Guardar".tr) { _, _ ->
                     prefs(c).edit().putString("giphy", input.text.toString().trim()).apply()
@@ -288,10 +288,10 @@ object Gifs {
             val mine = ++round
             val key = prefs(c).getString("giphy", null)
             if (key.isNullOrEmpty()) {
-                message("Toca aquí para poner tu clave de GIPHY") { askKey() }
+                message("Toca aquí para poner tu clave de GIPHY".tr) { askKey() }
                 return@load
             }
-            message("Cargando…")
+            message("Cargando…".tr)
             pool.execute {
                 val items = try {
                     val base = "https://api.giphy.com/v1/gifs/"
@@ -307,8 +307,8 @@ object Gifs {
                 } catch (e: Exception) { null }
                 root.post {
                     if (mine != round) return@post
-                    if (items == null) message("No se pudo cargar. Revisa internet o toca para cambiar la clave.") { askKey() }
-                    else if (items.isEmpty()) message("Sin resultados")
+                    if (items == null) message("No se pudo cargar. Revisa internet o toca para cambiar la clave.".tr) { askKey() }
+                    else if (items.isEmpty()) message("Sin resultados".tr)
                     else fill(items, mine)
                 }
             }

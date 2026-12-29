@@ -194,8 +194,8 @@ fun drawingScreen(c: Activity, dark: Boolean, done: (Bitmap) -> Unit) {
     top.addView(close, LinearLayout.LayoutParams(px(44), px(44)))
     top.addView(View(c), LinearLayout.LayoutParams(0, 1, 1f))
     val history = LinearLayout(c).apply { background = glass(22) }
-    val undo = Icon(c, "arrow_uturn_left", fg, 22f).apply { setOnClickListener { pad.undo() } }
-    val redo = Icon(c, "arrow_uturn_forward", fg, 22f).apply { setOnClickListener { pad.redo() } }
+    val undo = Icon(c, "arrow_uturn_backward_circle", fg, 22f).apply { setOnClickListener { pad.undo() } }
+    val redo = Icon(c, "arrow_uturn_forward_circle", fg, 22f).apply { setOnClickListener { pad.redo() } }
     history.addView(undo, LinearLayout.LayoutParams(px(48), px(44)))
     history.addView(redo, LinearLayout.LayoutParams(px(48), px(44)))
     top.addView(history)
@@ -227,7 +227,7 @@ fun drawingScreen(c: Activity, dark: Boolean, done: (Bitmap) -> Unit) {
             if (pad.pen == i) {
                 // Tocar otra vez el elegido cambia el grosor
                 pad.level = if (pad.level >= 2f) 0.5f else pad.level * 2
-                Toast.makeText(c, "Grosor: " + if (pad.level < 1f) "fino" else if (pad.level > 1f) "grueso" else "medio", Toast.LENGTH_SHORT).show()
+                Toast.makeText(c, "Grosor: ".tr + if (pad.level < 1f) "fino" else if (pad.level > 1f) "grueso" else "medio", Toast.LENGTH_SHORT).show()
             }
             pad.pen = i; refresh()
         }
@@ -252,7 +252,7 @@ fun drawingScreen(c: Activity, dark: Boolean, done: (Bitmap) -> Unit) {
     }
     fun stickers() {
         val files = java.io.File(c.filesDir, "stickers").listFiles()?.toList() ?: emptyList()
-        if (files.isEmpty()) return Toast.makeText(c, "Aún no tienes stickers", Toast.LENGTH_SHORT).show()
+        if (files.isEmpty()) return Toast.makeText(c, "Aún no tienes stickers".tr, Toast.LENGTH_SHORT).show()
         val grid = GridLayout(c).apply { columnCount = 3; setPadding(px(10), px(10), px(10), px(10)) }
         var window: PopupWindow? = null
         files.forEach { file ->
@@ -265,8 +265,8 @@ fun drawingScreen(c: Activity, dark: Boolean, done: (Bitmap) -> Unit) {
         window = popup(ScrollView(c).apply { addView(grid) }, -2)
     }
     fun write() {
-        val field = EditText(c).apply { hint = "Texto"; setTextColor(fg) }
-        iosAlert(c, dark, "Agregar texto", field, listOf(Choice("Agregar") {
+        val field = EditText(c).apply { hint = "Texto".tr; setTextColor(fg) }
+        iosAlert(c, dark, "Agregar texto".tr, field, listOf(Choice("Agregar".tr) {
             val t = field.text.toString()
             if (t.isNotBlank()) {
                 val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pad.color; textSize = 30 * d; typeface = Typeface.DEFAULT_BOLD }
@@ -279,15 +279,15 @@ fun drawingScreen(c: Activity, dark: Boolean, done: (Bitmap) -> Unit) {
     fun sign() {
         val area = Lienzo(c, if (dark) Color.rgb(20, 20, 22) else Color.WHITE).apply { color = pad.color }
         val box = FrameLayout(c).apply { addView(area, FrameLayout.LayoutParams(-1, px(140))) }
-        iosAlert(c, dark, "Firma", box, listOf(Choice("Agregar") {
+        iosAlert(c, dark, "Firma".tr, box, listOf(Choice("Agregar".tr) {
             if (!area.empty()) pad.add(area.result())
         }, Choice("Cancelar".tr)))
     }
-    fun shapes() = iosAlert(c, dark, "Agregar figura", null, listOf(
-        Choice("Cuadro") { pad.add(picture(140, 140) { k, p -> k.drawRoundRect(4 * d, 4 * d, 136 * d, 136 * d, 8 * d, 8 * d, p) }) },
-        Choice("Círculo") { pad.add(picture(140, 140) { k, p -> k.drawCircle(70 * d, 70 * d, 66 * d, p) }) },
-        Choice("Línea") { pad.add(picture(160, 40) { k, p -> k.drawLine(4 * d, 20 * d, 156 * d, 20 * d, p) }) },
-        Choice("Flecha") { pad.add(picture(160, 40) { k, p ->
+    fun shapes() = iosAlert(c, dark, "Agregar figura".tr, null, listOf(
+        Choice("Cuadro".tr) { pad.add(picture(140, 140) { k, p -> k.drawRoundRect(4 * d, 4 * d, 136 * d, 136 * d, 8 * d, 8 * d, p) }) },
+        Choice("Círculo".tr) { pad.add(picture(140, 140) { k, p -> k.drawCircle(70 * d, 70 * d, 66 * d, p) }) },
+        Choice("Línea".tr) { pad.add(picture(160, 40) { k, p -> k.drawLine(4 * d, 20 * d, 156 * d, 20 * d, p) }) },
+        Choice("Flecha".tr) { pad.add(picture(160, 40) { k, p ->
             k.drawLine(4 * d, 20 * d, 156 * d, 20 * d, p)
             k.drawLine(156 * d, 20 * d, 138 * d, 6 * d, p); k.drawLine(156 * d, 20 * d, 138 * d, 34 * d, p) }) },
         Choice("Cancelar".tr)))
@@ -299,9 +299,9 @@ fun drawingScreen(c: Activity, dark: Boolean, done: (Bitmap) -> Unit) {
         val list = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setPadding(px(8), px(8), px(8), px(8)) }
         var window: PopupWindow? = null
         listOf<Triple<String, String, () -> Unit>>(
-            Triple("sticker", "Agregar sticker") { stickers() }, Triple("character_textbox", "Agregar texto") { write() },
-            Triple("signature", "Agregar firma") { sign() }, Triple("square_on_circle", "Agregar figura") { shapes() },
-            Triple("character_magnify", "Agregar lupa") { pad.add(null, 1) }
+            Triple("sticker", "Agregar sticker".tr) { stickers() }, Triple("character_textbox", "Agregar texto".tr) { write() },
+            Triple("signature", "Agregar firma".tr) { sign() }, Triple("square_on_circle", "Agregar figura".tr) { shapes() },
+            Triple("character_magnify", "Agregar lupa".tr) { pad.add(null, 1) }
         ).forEach { (icon, name, run) ->
             list.addView(LinearLayout(c).apply {
                 gravity = Gravity.CENTER_VERTICAL; setPadding(px(10), 0, px(14), 0)

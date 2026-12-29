@@ -41,7 +41,7 @@ object Registro {
         if (number == null) askNumber(a, dark, auth, "")
         else iosAlert(a, dark, "Número registrado: $number", null, listOf(
             Choice("Listo".tr, blue),
-            Choice("Cerrar sesión", Color.rgb(255, 69, 58)) { Red.leave { auth.signOut() } }))
+            Choice("Cerrar sesión".tr, Color.rgb(255, 69, 58)) { Red.leave { auth.signOut() } }))
     }
 
     private fun notice(a: Activity, dark: Boolean, text: String) {
@@ -55,11 +55,11 @@ object Registro {
 
     private fun askNumber(a: Activity, dark: Boolean, auth: FirebaseAuth, value: String) {
         val input = field(a, dark, "+1 809 555 1234", InputType.TYPE_CLASS_PHONE, value)
-        iosAlert(a, dark, "Tu número con código de país", input, listOf(
-            Choice("Enviar código", blue) {
+        iosAlert(a, dark, "Tu número con código de país".tr, input, listOf(
+            Choice("Enviar código".tr, blue) {
                 val number = input.text.toString().filter { it.isDigit() || it == '+' }
                 if (!Regex("\\+[1-9]\\d{7,14}").matches(number)) {
-                    Toast.makeText(a, "Escribe el número empezando por +", Toast.LENGTH_LONG).show()
+                    Toast.makeText(a, "Escribe el número empezando por +".tr, Toast.LENGTH_LONG).show()
                     input.post { askNumber(a, dark, auth, number) }
                 } else send(a, dark, auth, number)
             },
@@ -69,7 +69,7 @@ object Registro {
     private fun send(a: Activity, dark: Boolean, auth: FirebaseAuth, number: String) {
         if (busy) return
         busy = true
-        Toast.makeText(a, "Enviando código…", Toast.LENGTH_SHORT).show()
+        Toast.makeText(a, "Enviando código…".tr, Toast.LENGTH_SHORT).show()
         val callbacks = object : PhoneAuthProvider.OnVerificationStateChangedCallbacks() {
             // Algunos teléfonos verifican solos, sin escribir el código
             override fun onVerificationCompleted(credential: PhoneAuthCredential) {
@@ -79,8 +79,8 @@ object Registro {
             override fun onVerificationFailed(e: FirebaseException) {
                 busy = false
                 notice(a, dark, when (e) {
-                    is FirebaseAuthInvalidCredentialsException -> "El número no es válido"
-                    is FirebaseTooManyRequestsException -> "Demasiados intentos. Prueba más tarde."
+                    is FirebaseAuthInvalidCredentialsException -> "El número no es válido".tr
+                    is FirebaseTooManyRequestsException -> "Demasiados intentos. Prueba más tarde.".tr
                     else -> "No se pudo enviar el código: ${e.localizedMessage}"
                 })
             }
@@ -96,9 +96,9 @@ object Registro {
 
     private fun askCode(a: Activity, dark: Boolean, auth: FirebaseAuth, id: String) {
         if (a.isFinishing || a.isDestroyed) return
-        val input = field(a, dark, "Código de 6 dígitos", InputType.TYPE_CLASS_NUMBER, "")
-        iosAlert(a, dark, "Escribe el código", input, listOf(
-            Choice("Verificar", blue) {
+        val input = field(a, dark, "Código de 6 dígitos".tr, InputType.TYPE_CLASS_NUMBER, "")
+        iosAlert(a, dark, "Escribe el código".tr, input, listOf(
+            Choice("Verificar".tr, blue) {
                 val code = input.text.toString().trim()
                 if (auth.currentUser != null) return@Choice
                 if (code.length != 6) input.post { askCode(a, dark, auth, id) }
@@ -109,11 +109,11 @@ object Registro {
 
     private fun signIn(a: Activity, dark: Boolean, auth: FirebaseAuth, credential: PhoneAuthCredential, id: String?) {
         auth.signInWithCredential(credential).addOnCompleteListener { task ->
-            if (task.isSuccessful) notice(a, dark, "Número registrado")
+            if (task.isSuccessful) notice(a, dark, "Número registrado".tr)
             else if (task.exception is FirebaseAuthInvalidCredentialsException && id != null) {
-                Toast.makeText(a, "Código incorrecto", Toast.LENGTH_LONG).show()
+                Toast.makeText(a, "Código incorrecto".tr, Toast.LENGTH_LONG).show()
                 askCode(a, dark, auth, id)
-            } else notice(a, dark, "No se pudo verificar. Inténtalo de nuevo.")
+            } else notice(a, dark, "No se pudo verificar. Inténtalo de nuevo.".tr)
         }
     }
 }

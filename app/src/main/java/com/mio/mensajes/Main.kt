@@ -110,7 +110,7 @@ fun notify(c: Context, from: String, raw: String) {
 class MmsReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
         val data = i.getByteArrayExtra("data") ?: return
-        try { downloadMms(c, data) } catch (e: Exception) { notify(c, "MMS", "No se pudo descargar.") }
+        try { downloadMms(c, data) } catch (e: Exception) { notify(c, "MMS", "No se pudo descargar.".tr) }
     }
 }
 
@@ -1103,7 +1103,7 @@ class MainActivity : Activity() {
     }
     private var closePanel: (() -> Boolean)? = null
     private var stickerPanel: StickerPanel? = null
-    private var stickerTarget: Msg? = null // mensaje elegido con "Añadir sticker"
+    private var stickerTarget: Msg? = null // mensaje elegido con "Añadir sticker".tr
     private val stickerImages = HashMap<String, Bitmap?>()
     private var intro: Intro? = null
     private val glasses = ArrayList<Glass>()
@@ -1171,7 +1171,7 @@ class MainActivity : Activity() {
             val uri = d?.data
             if (c != RESULT_OK || uri == null) return
             if (!Fondos.savePhoto(this, key(to), uri))
-                Toast.makeText(this, "No se pudo usar la foto", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "No se pudo usar la foto".tr, Toast.LENGTH_SHORT).show()
             else { showBehind(); profile(to, 1, 0) }
             return
         }
@@ -1195,11 +1195,11 @@ class MainActivity : Activity() {
             val report = file.readText()
             file.delete()
             val text = label(report.take(1500), 12f, dim)
-            iosAlert(this, dark, "La app se cerró", ScrollView(this).apply {
+            iosAlert(this, dark, "La app se cerró".tr, ScrollView(this).apply {
                 addView(text); layoutParams = LinearLayout.LayoutParams(-1, dp(220))
-            }, listOf(Choice("Copiar error", blue) {
+            }, listOf(Choice("Copiar error".tr, blue) {
                 getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("error", report))
-            }, Choice("Cerrar")))
+            }, Choice("Cerrar".tr)))
         }, 600)
     }
 
@@ -1284,7 +1284,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun service(a: String) = if (who(a).name != a) "iMessage" else "Número Desconocido"
+    private fun service(a: String) = if (who(a).name != a) "iMessage" else "Número Desconocido".tr
 
     private fun format(d: Long, p: String) = SimpleDateFormat(p, es).format(Date(d))
     private fun stamp(d: Long): CharSequence {
@@ -1802,7 +1802,7 @@ class MainActivity : Activity() {
                 android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
         }
         val wave = Icon(this, "wave", faint).apply {
-            contentDescription = "Grabar audio"; setOnClickListener { openVoice?.invoke() }
+            contentDescription = "Grabar audio".tr; setOnClickListener { openVoice?.invoke() }
         }
         var clearPreview: () -> Unit = {}
         var laterAt: Long? = null
@@ -1818,7 +1818,7 @@ class MainActivity : Activity() {
             val target = pollTarget
             val wait = checkWait?.takeIf { checkChat == to }
             if (wait != null) {
-                if (at != null) Toast.makeText(this, "El Check In no se puede programar", Toast.LENGTH_SHORT).show()
+                if (at != null) Toast.makeText(this, "El Check In no se puede programar".tr, Toast.LENGTH_SHORT).show()
                 else {
                     Paso.start("Check In: tocó enviar")
                     // La hora cuenta desde que se envía
@@ -1840,7 +1840,7 @@ class MainActivity : Activity() {
             } else if (pollChat == to && target != null) {
                 val old = pollOptions.take(pollLocked)
                 val added = pollOptions.drop(pollLocked).map { it.trim() }.filter { it.isNotEmpty() && it !in old }.distinct()
-                if (added.isEmpty()) Toast.makeText(this, "Escribe la nueva opción", Toast.LENGTH_SHORT).show()
+                if (added.isEmpty()) Toast.makeText(this, "Escribe la nueva opción".tr, Toast.LENGTH_SHORT).show()
                 else {
                     Red.mark(this, target, "choice", Encuesta.addChoices(this, target.date, added))
                     val comment = input.text.toString().trim()
@@ -1851,8 +1851,8 @@ class MainActivity : Activity() {
                 }
             } else if (pollChat == to) {
                 val options = pollOptions.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-                if (at != null) Toast.makeText(this, "La encuesta no se puede programar", Toast.LENGTH_SHORT).show()
-                else if (options.size < 2) Toast.makeText(this, "Escribe al menos dos opciones", Toast.LENGTH_SHORT).show()
+                if (at != null) Toast.makeText(this, "La encuesta no se puede programar".tr, Toast.LENGTH_SHORT).show()
+                else if (options.size < 2) Toast.makeText(this, "Escribe al menos dos opciones".tr, Toast.LENGTH_SHORT).show()
                 else {
                     send(this, to, Encuesta.encode(input.text.toString().trim(), options))
                     pollChat = null; pollOptions.clear()
@@ -1860,7 +1860,7 @@ class MainActivity : Activity() {
                     clearPreview(); input.setText(""); draft = ""; fill()
                 }
             } else if (ready != null && clipType == "geo") {
-                if (at != null) Toast.makeText(this, "La ubicación no se puede programar", Toast.LENGTH_SHORT).show()
+                if (at != null) Toast.makeText(this, "La ubicación no se puede programar".tr, Toast.LENGTH_SHORT).show()
                 else {
                     val note = input.text.toString().trim()
                     val message = (if (note.isEmpty()) "" else "$note\n") + String(ready)
@@ -1869,7 +1869,7 @@ class MainActivity : Activity() {
                     Lugar.find(message)?.let { (lat, lon) ->
                         Lugar.snapshot(this, lat, lon, Lugar.isPin(message)) { map ->
                             Paso.mark("1. mapa listo: ${map != null}")
-                            if (map == null) Toast.makeText(this, "No se pudo crear el mapa. Revisa internet.", Toast.LENGTH_SHORT).show()
+                            if (map == null) Toast.makeText(this, "No se pudo crear el mapa. Revisa internet.".tr, Toast.LENGTH_SHORT).show()
                             else {
                                 val data = jpeg(map, words)
                                 Paso.mark("2. imagen creada: ${data.size} bytes")
@@ -1887,7 +1887,7 @@ class MainActivity : Activity() {
                     Paso.mark("b. vista previa quitada")
                 }
             } else if (ready != null) {
-                if (at != null) Toast.makeText(this, "Los adjuntos no se pueden programar", Toast.LENGTH_SHORT).show()
+                if (at != null) Toast.makeText(this, "Los adjuntos no se pueden programar".tr, Toast.LENGTH_SHORT).show()
                 else {
                     val text = input.text.toString().trim()
                     val words = if (focus == null) text else threadCaption(text.ifEmpty {
@@ -1899,14 +1899,14 @@ class MainActivity : Activity() {
                     clearPreview(); input.setText(""); draft = ""; fill()
                 }
             } else if (chosen.isNotEmpty()) {
-                if (at != null) Toast.makeText(this, "Las fotos no se pueden programar", Toast.LENGTH_SHORT).show()
+                if (at != null) Toast.makeText(this, "Las fotos no se pueden programar".tr, Toast.LENGTH_SHORT).show()
                 else {
                     sendPicks(to, chosen, threadCaption(input.text.toString().trim()), linked)
                     picks.clear(); closePanel?.invoke(); attachSketch?.invoke()
                     clearPreview(); input.setText(""); draft = ""
                 }
             } else if (drawn != null) {
-                if (at != null) Toast.makeText(this, "La imagen no se puede programar", Toast.LENGTH_SHORT).show()
+                if (at != null) Toast.makeText(this, "La imagen no se puede programar".tr, Toast.LENGTH_SHORT).show()
                 else {
                     val words = threadCaption(t)
                     if (sketchPhoto) Thread {
@@ -1923,7 +1923,7 @@ class MainActivity : Activity() {
                 val coded = out + Efectos.pack(input.text)
                 if (at == null) send(this, to, coded) else {
                     if (at <= System.currentTimeMillis()) {
-                        Toast.makeText(this, "Elige una hora futura", Toast.LENGTH_SHORT).show(); return@button
+                        Toast.makeText(this, "Elige una hora futura".tr, Toast.LENGTH_SHORT).show(); return@button
                     }
                     laterId?.let { Later.remove(this, it) }
                     Later.add(this, to, coded, at)
@@ -2009,12 +2009,12 @@ class MainActivity : Activity() {
         fun showSketch() {
             shots.removeAllViews()
             val chosen = if (pickChat == to) picks.toList() else emptyList()
-            input.hint = if (pollChat == to) "Comentario" else if (chosen.isEmpty()) hint else "Añade un comentario o envía"
+            input.hint = if (pollChat == to) "Comentario".tr else if (chosen.isEmpty()) hint else "Añade un comentario o envía".tr
             checkSlot.removeAllViews()
             val wait = checkWait?.takeIf { checkChat == to }
             if (wait != null) {
                 input.hint = ""
-                val detail = CheckIn.short(checkPlace ?: "Temporizador") + "\nSobre las " +
+                val detail = CheckIn.short(checkPlace ?: "Temporizador".tr) + "\nSobre las " +
                     CheckIn.time(this, System.currentTimeMillis() + wait)
                 checkSlot.addView(CheckIn.draft(this, dark, detail, {
                     CheckIn.screen(this, dark, who(to).name) { plan ->
@@ -2094,7 +2094,7 @@ class MainActivity : Activity() {
             showPoll(); showSketch()
         }
         openChoice = { message, current ->
-            if (current.size >= 12) Toast.makeText(this, "Máximo 12 opciones", Toast.LENGTH_SHORT).show()
+            if (current.size >= 12) Toast.makeText(this, "Máximo 12 opciones".tr, Toast.LENGTH_SHORT).show()
             else {
                 closePanel?.invoke()
                 pollOptions.clear(); pollOptions.addAll(current); pollOptions.add("")
@@ -2201,8 +2201,8 @@ class MainActivity : Activity() {
         fun checkActive() {
             val now = CheckIn.active(this, to) ?: return checkShow(null)
             val at = now[1].toLongOrNull() ?: 0L
-            checkShow(CheckIn.card(this, dark, "Check In activo",
-                CheckIn.short(now[2].ifEmpty { "Temporizador" }) + "\nSobre las " + CheckIn.time(this, at),
+            checkShow(CheckIn.card(this, dark, "Check In activo".tr,
+                CheckIn.short(now[2].ifEmpty { "Temporizador".tr }) + "\nSobre las " + CheckIn.time(this, at),
                 if (now[2].isEmpty()) "Estoy bien" else "Ya llegué", { CheckIn.finish(this, to, "✅ Check In: estoy bien."); checkShow(null); fill() },
                 "Cancelar".tr, { CheckIn.finish(this, to, "Check In cancelado."); checkShow(null); fill() }))
         }
@@ -2309,7 +2309,7 @@ class MainActivity : Activity() {
                         } catch (e: Exception) {
                             runOnUiThread {
                                 busy = false; panelNow?.alpha = 1f
-                                Toast.makeText(this, "No se pudo crear el Digital Touch", Toast.LENGTH_LONG).show()
+                                Toast.makeText(this, "No se pudo crear el Digital Touch".tr, Toast.LENGTH_LONG).show()
                             }
                         }
                     }.start()
@@ -2502,18 +2502,18 @@ class MainActivity : Activity() {
     private fun videoMenu(anchor: View, to: String) {
         val dial = Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", to, null))
         menu(anchor, listOf(
-            Item("phone", "Llamada de audio", null, section = true) { open(dial) },
-            Item("video", "Videollamada", null, section = true) {
+            Item("phone", "Llamada de audio".tr, null, section = true) { open(dial) },
+            Item("video", "Videollamada".tr, null, section = true) {
                 open(Intent(dial).putExtra("android.telecom.extra.START_CALL_WITH_VIDEO_STATE", 3))
             },
             null,
             // La pantalla se comparte desde Meet: una app de SMS no puede transmitirla
-            Item(null, "Compartir mi pantalla", null, section = true) {
+            Item(null, "Compartir mi pantalla".tr, null, section = true) {
                 open(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage("com.google.android.apps.tachyon"))
             },
             // Deja el pedido escrito para que tú lo envíes
-            Item(null, "Solicitar que comparta\nsu pantalla", null, section = true) {
-                field?.let { if (it.text.isNullOrBlank()) it.setText("¿Puedes compartirme tu pantalla?") }
+            Item(null, "Solicitar que comparta\nsu pantalla".tr, null, section = true) {
+                field?.let { if (it.text.isNullOrBlank()) it.setText("¿Puedes compartirme tu pantalla?".tr) }
             }), width = 290, inset = 14)
     }
 
@@ -2602,7 +2602,7 @@ class MainActivity : Activity() {
         if (link != null) card.setOnClickListener { open(link) }
         card.setOnLongClickListener {
             getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(field.label, field.value))
-            Toast.makeText(this, "Copiado", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Copiado".tr, Toast.LENGTH_SHORT).show()
             true
         }
         if (field.kind == Contacto.Kind.ADDRESS) {
@@ -2695,7 +2695,7 @@ class MainActivity : Activity() {
             startActivityForResult(Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE)
                 .putExtra(android.provider.MediaStore.EXTRA_OUTPUT, pduUri("camera.jpg"))
                 .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION), 51)
-        } catch (e: Exception) { Toast.makeText(this, "No hay app de cámara", Toast.LENGTH_SHORT).show() }
+        } catch (e: Exception) { Toast.makeText(this, "No hay app de cámara".tr, Toast.LENGTH_SHORT).show() }
     }
 
     // Imagen que llega del teclado, del portapapeles o arrastrada: queda en la barra
@@ -2722,7 +2722,7 @@ class MainActivity : Activity() {
             android.graphics.Canvas(square).drawBitmap(image, null,
                 RectF((320 - w) / 2, (320 - h) / 2, (320 + w) / 2, (320 + h) / 2), Paint(Paint.FILTER_BITMAP_FLAG))
             attachImage(square, false)
-        } catch (e: Exception) { Toast.makeText(this, "No se pudo abrir la imagen", Toast.LENGTH_SHORT).show() }
+        } catch (e: Exception) { Toast.makeText(this, "No se pudo abrir la imagen".tr, Toast.LENGTH_SHORT).show() }
     }
 
     private fun dropTarget(view: View) {
@@ -2753,7 +2753,7 @@ class MainActivity : Activity() {
         }
         val image = try {
             decode(ImageDecoder.createSource(contentResolver, uri), if (code == 52) 1280 else 2560)
-        } catch (e: Exception) { Toast.makeText(this, "No se pudo abrir la imagen", Toast.LENGTH_SHORT).show(); return }
+        } catch (e: Exception) { Toast.makeText(this, "No se pudo abrir la imagen".tr, Toast.LENGTH_SHORT).show(); return }
         if (code == 52) {
             cutSticker(image)
             return
@@ -2772,9 +2772,9 @@ class MainActivity : Activity() {
             java.io.File(folder, "${System.currentTimeMillis()}.png").writeBytes(png(small))
             stickerPanel?.select(1)
         }
-        fun fail() = Toast.makeText(this, "No se pudo recortar. La primera vez se descarga el recortador: " +
+        fun fail() = Toast.makeText(this, "No se pudo recortar. La primera vez se descarga el recortador: ".tr +
             "conéctate a internet y prueba en un momento", Toast.LENGTH_LONG).show()
-        Toast.makeText(this, "Recortando…", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Recortando…".tr, Toast.LENGTH_SHORT).show()
         val options = SubjectSegmenterOptions.Builder().enableForegroundBitmap().build()
         SubjectSegmentation.getClient(options).process(InputImage.fromBitmap(photo, 0))
             .addOnSuccessListener { result ->
@@ -2790,7 +2790,7 @@ class MainActivity : Activity() {
                         box.left = minOf(box.left, x); box.right = maxOf(box.right, x)
                         box.top = minOf(box.top, y); box.bottom = maxOf(box.bottom, y)
                     }
-                    if (box.right < 0) Toast.makeText(this, "No encontré una figura en la foto", Toast.LENGTH_SHORT).show()
+                    if (box.right < 0) Toast.makeText(this, "No encontré una figura en la foto".tr, Toast.LENGTH_SHORT).show()
                     else keep(Bitmap.createBitmap(cut, box.left, box.top, box.right - box.left + 1, box.bottom - box.top + 1))
                 }
             }
@@ -2868,7 +2868,7 @@ class MainActivity : Activity() {
                 dialog.show()
                 BarraTexto.watch(dialog.window?.decorView)
             }
-        } catch (e: Exception) { Toast.makeText(this, "No se pudo abrir", Toast.LENGTH_SHORT).show() }
+        } catch (e: Exception) { Toast.makeText(this, "No se pudo abrir".tr, Toast.LENGTH_SHORT).show() }
     }
 
     private fun saveMedia(uri: String) {
@@ -2888,7 +2888,7 @@ class MainActivity : Activity() {
                 contentResolver.openOutputStream(target)!!.use { out -> contentResolver.openInputStream(source)!!.use { it.copyTo(out) } }
                 true
             } catch (e: Exception) { false }
-            runOnUiThread { Toast.makeText(this, if (ok) "Guardado" else "No se pudo guardar", Toast.LENGTH_SHORT).show() }
+            runOnUiThread { Toast.makeText(this, if (ok) "Guardado".tr else "No se pudo guardar".tr, Toast.LENGTH_SHORT).show() }
         }.start()
     }
 
@@ -2938,13 +2938,13 @@ class MainActivity : Activity() {
             setPadding(dp(14), dp(16), dp(14), dp(8))
             background = round(if (dark) Color.rgb(36, 36, 38) else Color.rgb(247, 247, 249))
         }
-        card.addView(label("Este mensaje no se envió.", 17f).apply { setPadding(dp(8), 0, dp(8), dp(6)) })
+        card.addView(label("Este mensaje no se envió.".tr, 17f).apply { setPadding(dp(8), 0, dp(8), dp(6)) })
         fun choice(text: String, color: Int, run: () -> Unit) = card.addView(label(text, 17f, color).apply {
             gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD
             background = round(if (dark) Color.rgb(61, 61, 63) else Color.rgb(230, 230, 234))
             setOnClickListener { closeProfile(); run() }
         }, LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(8) })
-        choice("Intentar de nuevo", fg) { retry(m) }
+        choice("Intentar de nuevo".tr, fg) { retry(m) }
         choice("Eliminar".tr, Color.rgb(255, 69, 58)) { softDelete(this, "${m.thread}", m.date); show() }
         val spot = IntArray(2); val base = IntArray(2)
         anchor.getLocationInWindow(spot); root.getLocationInWindow(base)
@@ -2973,7 +2973,7 @@ class MainActivity : Activity() {
             }
             deleteAt(this, "${m.thread}", m.date)
             fill()
-        } catch (e: Exception) { Toast.makeText(this, "No se pudo reintentar", Toast.LENGTH_SHORT).show() }
+        } catch (e: Exception) { Toast.makeText(this, "No se pudo reintentar".tr, Toast.LENGTH_SHORT).show() }
     }
 
     private fun showBehind() {
@@ -3090,7 +3090,7 @@ class MainActivity : Activity() {
                     val name = EditText(this@MainActivity).apply {
                         setText(chatTitle(to)); setTextColor(fg); textSize = 16f; isSingleLine = true
                     }
-                    iosAlert(this@MainActivity, dark, "Nombre del grupo", name, listOf(
+                    iosAlert(this@MainActivity, dark, "Nombre del grupo".tr, name, listOf(
                         Choice("Guardar".tr, blue) {
                             val value = name.text.toString().trim()
                             prefs(this@MainActivity).edit().apply {
@@ -3121,7 +3121,7 @@ class MainActivity : Activity() {
                 .putExtra("android.telecom.extra.START_CALL_WITH_VIDEO_STATE", 3)) }
         }
         action("envelope_fill", group || email != null) {
-            if (group) Toast.makeText(this, "No hay correo de grupo", Toast.LENGTH_SHORT).show()
+            if (group) Toast.makeText(this, "No hay correo de grupo".tr, Toast.LENGTH_SHORT).show()
             else open(Intent(Intent.ACTION_SENDTO, Uri.fromParts("mailto", email, null)))
         }
         box.addView(actions)
@@ -3172,7 +3172,7 @@ class MainActivity : Activity() {
                 }
                 box.addView(grid)
             }
-            if (media.isEmpty() && links.isEmpty()) box.addView(label(if (!photos) "Aún no hay enlaces" else listOf("Aún no hay fotos", "No hay fotos", "No hay videos", "No hay capturas de pantalla")[mediaFilter], 15f, dim).apply {
+            if (media.isEmpty() && links.isEmpty()) box.addView(label(if (!photos) "Aún no hay enlaces".tr else listOf("Aún no hay fotos".tr, "No hay fotos".tr, "No hay videos".tr, "No hay capturas de pantalla".tr)[mediaFilter], 15f, dim).apply {
                 gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(4))
             })
         }
@@ -3225,9 +3225,9 @@ class MainActivity : Activity() {
                 prefs(this).edit().putString("wallFor", to).apply()
                 pickImage(60)
             }
-            row(circle("Ninguno", GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(bg); setStroke(dp(1), line) }, null,
+            row(circle("Ninguno".tr, GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(bg); setStroke(dp(1), line) }, null,
                     !Fondos.has(this, k)) { choose(Fondos.NONE) },
-                circle("Foto", photo ?: plain(), if (photo == null) "plus" else null, photo != null) { pick() },
+                circle("Foto".tr, photo ?: plain(), if (photo == null) "plus" else null, photo != null) { pick() },
                 circle("Color", if (tinted) Fondos.art(current, dark) else GradientDrawable(
                     GradientDrawable.Orientation.TL_BR, intArrayOf(Color.rgb(255, 159, 10), Color.rgb(255, 55, 95),
                         Color.rgb(191, 90, 242))), null, tinted) { profile(to, 1, scrolled(), !palette) })
@@ -3262,7 +3262,7 @@ class MainActivity : Activity() {
                 circle(name, Fondos.art(value, dark), null, current == value) { choose(value) }
             }.toTypedArray())
 
-            box.addView(bold("Sugerencias", 20f).apply { setPadding(dp(4), dp(24), 0, dp(6)) })
+            box.addView(bold("Sugerencias".tr, 20f).apply { setPadding(dp(4), dp(24), 0, dp(6)) })
             val grid = GridLayout(this).apply { columnCount = 2 }
             val size = width / 2 - dp(10)
             (scenes.map { it.second } + listOf(2, 4)).forEach { value ->
@@ -3297,8 +3297,8 @@ class MainActivity : Activity() {
                     cell(avatar(number, 78), who(number).name) { closeProfile(); openChat(number) }
                 }
                 cell(button("plus", fg, card) {
-                    Toast.makeText(this, "Todavía no se pueden agregar personas al grupo", Toast.LENGTH_SHORT).show()
-                }, "Agregar") {}
+                    Toast.makeText(this, "Todavía no se pueden agregar personas al grupo".tr, Toast.LENGTH_SHORT).show()
+                }, "Agregar".tr) {}
                 box.addView(grid)
             } else {
                 val saved = contactId?.let { Contacto.fields(this, it) }.orEmpty()
@@ -3317,20 +3317,20 @@ class MainActivity : Activity() {
                 }
                 if (contactId == null) {
                     val contacts = card()
-                    item(contacts, "Crear contacto nuevo", blue) {
+                    item(contacts, "Crear contacto nuevo".tr, blue) {
                         open(Intent(Intent.ACTION_INSERT, android.provider.ContactsContract.Contacts.CONTENT_URI).putExtra("phone", to))
                     }
                     divider(contacts)
-                    item(contacts, "Agregar a contacto existente", blue) {
+                    item(contacts, "Agregar a contacto existente".tr, blue) {
                         open(Intent(Intent.ACTION_INSERT_OR_EDIT).setType("vnd.android.cursor.item/contact").putExtra("phone", to))
                     }
                 }
             }
 
             val location = card()
-            item(location, "Enviar mi ubicación", blue) { closeProfile(); shareLocation() }
+            item(location, "Enviar mi ubicación".tr, blue) { closeProfile(); shareLocation() }
             divider(location)
-            item(location, "Solicitar ubicación", blue) { closeProfile(); send(this, to, Lugar.ASK); fill() }
+            item(location, "Solicitar ubicación".tr, blue) { closeProfile(); send(this, to, Lugar.ASK); fill() }
 
             val switches = card()
             fun switch(text: String, name: String, start: Boolean) {
@@ -3342,17 +3342,17 @@ class MainActivity : Activity() {
                 }, LinearLayout.LayoutParams(dp(56), dp(26)))
                 switches.addView(row, LinearLayout.LayoutParams(-1, dp(52)))
             }
-            switch("Ocultar notificaciones", "mute_" + key(to), false)
+            switch("Ocultar notificaciones".tr, "mute_" + key(to), false)
             divider(switches)
             if (!group) {
-                switch("Confirmaciones de lectura", "receipts_" + key(to), true)
+                switch("Confirmaciones de lectura".tr, "receipts_" + key(to), true)
                 divider(switches)
             }
-            switch("Mostrar en Se compartió contigo", "shared_" + key(to), true)
+            switch("Mostrar en Se compartió contigo".tr, "shared_" + key(to), true)
 
             val red = Color.rgb(255, 59, 48)
-            if (group) item(card(), "Abandonar la conversación", red) {
-                confirmDelete("Abandonar la conversación") {
+            if (group) item(card(), "Abandonar la conversación".tr, red) {
+                confirmDelete("Abandonar la conversación".tr) {
                     prefs(this).edit().putBoolean("mute_" + key(to), true)
                         .putLong("del_" + key(to), all.firstOrNull()?.date ?: System.currentTimeMillis()).apply()
                     closeProfile(); chat = null; show()
@@ -3361,24 +3361,24 @@ class MainActivity : Activity() {
                 val numbers = android.provider.BlockedNumberContract.BlockedNumbers.CONTENT_URI
                 var blocked = try { android.provider.BlockedNumberContract.isBlocked(this, to) } catch (e: Exception) { false }
                 lateinit var block: TextView
-                block = item(card(), if (blocked) "Desbloquear contacto" else "Bloquear contacto", red) {
+                block = item(card(), if (blocked) "Desbloquear contacto".tr else "Bloquear contacto".tr, red) {
                     val change = {
                         try {
                             if (blocked) android.provider.BlockedNumberContract.unblock(this, to)
                             else contentResolver.insert(numbers, ContentValues().apply { put("original_number", to) })
                             blocked = !blocked
-                            block.text = if (blocked) "Desbloquear contacto" else "Bloquear contacto"
-                        } catch (e: Exception) { Toast.makeText(this, "No se pudo cambiar el bloqueo", Toast.LENGTH_SHORT).show() }
+                            block.text = if (blocked) "Desbloquear contacto".tr else "Bloquear contacto".tr
+                        } catch (e: Exception) { Toast.makeText(this, "No se pudo cambiar el bloqueo".tr, Toast.LENGTH_SHORT).show() }
                     }
                     if (blocked) change() else iosAlert(this, dark, "¿Bloquear a ${who(to).name}?",
-                        label("No recibirás sus mensajes ni llamadas.", 14f, dim).apply { setPadding(dp(8), 0, dp(8), dp(4)) },
+                        label("No recibirás sus mensajes ni llamadas.".tr, 14f, dim).apply { setPadding(dp(8), 0, dp(8), dp(4)) },
                         listOf(Choice("Bloquear".tr, Color.rgb(255, 69, 58)) { change() }, Choice("Cancelar".tr)))
                 }
             }
-            item(card(), "Activar la verificación de clave de contacto", blue) {
-                Toast.makeText(this, "No está disponible con SMS", Toast.LENGTH_SHORT).show()
+            item(card(), "Activar la verificación de clave de contacto".tr, blue) {
+                Toast.makeText(this, "No está disponible con SMS".tr, Toast.LENGTH_SHORT).show()
             }
-            box.addView(label("Los mensajes SMS y MMS no tienen encriptación de extremo a extremo.", 12f, dim).apply {
+            box.addView(label("Los mensajes SMS y MMS no tienen encriptación de extremo a extremo.".tr, 12f, dim).apply {
                 setPadding(dp(18), dp(10), dp(18), 0)
             })
         }
@@ -3457,7 +3457,7 @@ class MainActivity : Activity() {
         val page = holder.getChildAt(0)
         val wall = (holder.getChildAt(1) as? Glass)?.backdrop
         val filter = Glass(this, page, dark, 0).apply {
-            backdrop = wall; springy(this); this.tag = "filtro"; contentDescription = "Filtrar"
+            backdrop = wall; springy(this); this.tag = "filtro"; contentDescription = "Filtrar".tr
         }
         filter.addView(Icon(this, "filter", fg), FrameLayout.LayoutParams(dp(44), dp(44)))
         filter.setOnClickListener { mediaMenu(filter, to, page) }
@@ -3467,7 +3467,7 @@ class MainActivity : Activity() {
     }
 
     private fun mediaMenu(anchor: View, to: String, behind: View) {
-        val items = listOf(Triple(3, "screenshot", "Capturas de pantalla"), Triple(2, "video", "Videos"),
+        val items = listOf(Triple(3, "screenshot", "Capturas de pantalla".tr), Triple(2, "video", "Videos"),
             Triple(1, "photo", "Fotos".tr), Triple(0, "photos", "Todo".tr)).map { (value, icon, name) ->
             Item(icon, name, null, mediaFilter == value) {
                 mediaFilter = value
@@ -3489,7 +3489,7 @@ class MainActivity : Activity() {
     }
 
     private fun open(i: Intent) {
-        try { startActivity(i) } catch (e: Exception) { Toast.makeText(this, "No hay app para esto", Toast.LENGTH_SHORT).show() }
+        try { startActivity(i) } catch (e: Exception) { Toast.makeText(this, "No hay app para esto".tr, Toast.LENGTH_SHORT).show() }
     }
 
     private fun strongColor(picture: Bitmap): Int {
@@ -3639,7 +3639,7 @@ class MainActivity : Activity() {
             }
         }
         var loaded = auto || Links.cached(url) != null
-        if (loaded) start() else site.text = "Toca para ver la canción"
+        if (loaded) start() else site.text = "Toca para ver la canción".tr
         card.setOnClickListener {
             if (!loaded) { loaded = true; site.text = service; start() }
             else open(Intent(Intent.ACTION_VIEW, Uri.parse(Links.full(url))))
@@ -3752,7 +3752,7 @@ class MainActivity : Activity() {
         }
 
         val head = FrameLayout(this)
-        head.addView(bold("Nuevo iMessage", 17f).apply { gravity = Gravity.CENTER }, FrameLayout.LayoutParams(-1, -1))
+        head.addView(bold("Nuevo iMessage".tr, 17f).apply { gravity = Gravity.CENTER }, FrameLayout.LayoutParams(-1, -1))
         head.addView(button("x", fg, field2) { close() },
             FrameLayout.LayoutParams(dp(46), dp(46), Gravity.END or Gravity.CENTER_VERTICAL).apply { rightMargin = dp(16) })
         panel.addView(head, LinearLayout.LayoutParams(-1, dp(76)))
@@ -3761,7 +3761,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL; setPadding(dp(18), 0, dp(10), 0)
             background = round(field2)
         }
-        toRow.addView(label("Para:", 16f, dim))
+        toRow.addView(label("Para:".tr, 16f, dim))
         val chip = label("", 16f, blue).apply {
             visibility = View.GONE; isSingleLine = true; background = round(soft); setPadding(dp(12), dp(4), dp(12), dp(4))
         }
@@ -3825,13 +3825,13 @@ class MainActivity : Activity() {
             try {
                 startActivityForResult(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                     .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM), 3)
-            } catch (e: Exception) { Toast.makeText(this@MainActivity, "No hay dictado disponible", Toast.LENGTH_SHORT).show() }
+            } catch (e: Exception) { Toast.makeText(this@MainActivity, "No hay dictado disponible".tr, Toast.LENGTH_SHORT).show() }
         } }
         var link: String? = null
         val up = button("up", Color.WHITE, blue) {
             val number = chosen ?: who2.text.toString().trim().takeIf { t -> t.any { it.isDigit() } && t.none { it.isLetter() } }
             val text = joined(input.text.toString(), link)
-            if (number == null) Toast.makeText(this, "Elige un destinatario", Toast.LENGTH_SHORT).show()
+            if (number == null) Toast.makeText(this, "Elige un destinatario".tr, Toast.LENGTH_SHORT).show()
             else if (text.isNotBlank()) {
                 send(this, number, text)
                 keyboard.hideSoftInputFromWindow(root.windowToken, 0)
@@ -4120,7 +4120,7 @@ class MainActivity : Activity() {
                 gravity = side; leftMargin = dp(10); rightMargin = dp(10); topMargin = dp(2)
             })
             if (mine && (m.type == Sms.MESSAGE_TYPE_FAILED || m.type == Sms.MESSAGE_TYPE_OUTBOX))
-                box.addView(label(if (m.type == Sms.MESSAGE_TYPE_FAILED) "No enviado" else "Enviando…", 11f,
+                box.addView(label(if (m.type == Sms.MESSAGE_TYPE_FAILED) "No enviado".tr else "Enviando…".tr, 11f,
                     if (m.type == Sms.MESSAGE_TYPE_FAILED) Color.RED else dim).apply {
                     gravity = Gravity.END; setPadding(0, 0, dp(18), 0)
                 })
@@ -4224,8 +4224,8 @@ class MainActivity : Activity() {
         items.forEachIndexed { i, item ->
             fun menu() {
                 iosAlert(this, dark, "Enviar más tarde".tr, null, listOf(
-                    Choice("Editar hora o texto") { scheduler?.invoke(item) },
-                    Choice("Enviar ahora") { Later.remove(this, item.id); send(this, item.to, item.text); fill() },
+                    Choice("Editar hora o texto".tr) { scheduler?.invoke(item) },
+                    Choice("Enviar ahora".tr) { Later.remove(this, item.id); send(this, item.to, item.text); fill() },
                     Choice("Eliminar".tr, Color.rgb(255, 69, 58)) { confirmDelete("Eliminar mensaje".tr) { Later.remove(this, item.id); fill() } },
                     Choice("Cancelar".tr)))
             }
@@ -4298,7 +4298,7 @@ class MainActivity : Activity() {
         }
         val all = load(null, null)
         val unread = all.filter { !it.read }.map { it.thread }.toSet()
-        // Sin leer que están ocultos en "No deseados"
+        // Sin leer que están ocultos en "No deseados".tr
         val hidden = all.count { !it.read && (folderOf(it) == 1 || folderOf(it) == 3) }
         filterBadge?.apply {
             text = if (hidden > 999) "999+" else hidden.toString()
@@ -4410,7 +4410,7 @@ class MainActivity : Activity() {
             prefs(this).edit().putLong("talkOrderAt", System.currentTimeMillis()).apply()
             saveOrder("talkOrder", order.map { key(rest[it].address) })
         }
-        if (talks.isEmpty()) box.addView(label("No hay conversaciones", 16f, dim).apply {
+        if (talks.isEmpty()) box.addView(label("No hay conversaciones".tr, 16f, dim).apply {
             gravity = Gravity.CENTER; setPadding(0, dp(60), 0, 0)
         })
     }
@@ -4535,14 +4535,14 @@ class MainActivity : Activity() {
         val incoming = load("thread_id=? AND type=1", arrayOf("${m.thread}")).firstOrNull()
         if (unread || incoming != null)
             add(view.leading, if (unread) "bubblefill" else "message_badge_filled_fill", blue, 52, 52,
-                if (unread) "Marcar como leído" else "Marcar como no leído") {
+                if (unread) "Marcar como leído".tr else "Marcar como no leído".tr) {
                 if (unread) markRead("${m.thread}", m.address) else markUnread(incoming!!, incoming.date)
             }
         val muted = prefs(this).getBoolean("mute_$k", false)
         add(view.trailing, if (muted) "bellon" else "bellfill", Color.rgb(97, 85, 245), 54, 45,
-            if (muted) "Mostrar alertas" else "Ocultar alertas") { prefs(this).edit().putBoolean("mute_$k", !muted).apply() }
-        add(view.trailing, "trashfill", Color.rgb(255, 56, 60), 54, 45, "Eliminar chat") {
-            confirmDelete("Eliminar chat") { prefs(this).edit().putLong("del_$k", m.date).apply(); fill() }
+            if (muted) "Mostrar alertas".tr else "Ocultar alertas".tr) { prefs(this).edit().putBoolean("mute_$k", !muted).apply() }
+        add(view.trailing, "trashfill", Color.rgb(255, 56, 60), 54, 45, "Eliminar chat".tr) {
+            confirmDelete("Eliminar chat".tr) { prefs(this).edit().putLong("del_$k", m.date).apply(); fill() }
         }
         return view
     }
@@ -4550,7 +4550,7 @@ class MainActivity : Activity() {
     private fun pin(m: Msg) {
         val k = key(m.address)
         if (k !in marked(this, "pins") && marked(this, "pins").size >= 9)
-            Toast.makeText(this, "Máximo 9 fijados", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Máximo 9 fijados".tr, Toast.LENGTH_SHORT).show()
         else toggle(this, "pins", k)
     }
 
@@ -4640,19 +4640,19 @@ class MainActivity : Activity() {
             .distinctBy { it.thread }.size
         menu(anchor, listOf(choose(0, "bubbles", "Mensajes".tr),
             choose(3, "unknown", if (strangers > 0) "Desconocidos ($strangers)" else "Desconocidos"),
-            choose(1, "junk", "No deseados"), choose(2, "trash", "Eliminados"), null,
-            Item(null, "Filtrar por", dim),
-            Item("unread", "No leídos", null, onlyUnread, true) { onlyUnread = !onlyUnread; show() }, null,
-            Item(null, "Administrar filtros", null, section = true) { manageFilters() }, null,
-            Item(null, "Registrar mi número", null, section = true) { Registro.open(this, dark) }))
+            choose(1, "junk", "No deseados".tr), choose(2, "trash", "Eliminados".tr), null,
+            Item(null, "Filtrar por".tr, dim),
+            Item("unread", "No leídos".tr, null, onlyUnread, true) { onlyUnread = !onlyUnread; show() }, null,
+            Item(null, "Administrar filtros".tr, null, section = true) { manageFilters() }, null,
+            Item(null, "Registrar mi número".tr, null, section = true) { Registro.open(this, dark) }))
     }
 
     private fun manageFilters() {
         var on = prefs(this).getBoolean("unknown", false)
         val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8), dp(8), dp(4), dp(8)) }
-        row.addView(label("Filtrar remitentes desconocidos", 16f), LinearLayout.LayoutParams(0, -2, 1f))
+        row.addView(label("Filtrar remitentes desconocidos".tr, 16f), LinearLayout.LayoutParams(0, -2, 1f))
         row.addView(Toggle(this, on, dark) { on = it }, LinearLayout.LayoutParams(dp(56), dp(32)))
-        iosAlert(this, dark, "Administrar filtros", row, listOf(
+        iosAlert(this, dark, "Administrar filtros".tr, row, listOf(
             Choice("Listo".tr, blue) { prefs(this).edit().putBoolean("unknown", on).apply(); show() }, Choice("Cancelar".tr)))
     }
 
@@ -4707,7 +4707,7 @@ class MainActivity : Activity() {
         chatBox.addView(caption(service(m.address)))
         val secure = LinearLayout(this).apply { gravity = Gravity.CENTER }
         secure.addView(Icon(this, "lock", dim, 29f), LinearLayout.LayoutParams(sp(16), sp(16)))
-        secure.addView(label("Encrypted", 12f, dim).apply { includeFontPadding = false; setPadding(dp(2), 0, 0, 0) })
+        secure.addView(label("Encrypted".tr, 12f, dim).apply { includeFontPadding = false; setPadding(dp(2), 0, 0, 0) })
         chatBox.addView(secure)
         msgs.firstOrNull()?.let {
             val d = day(it.date).replaceFirstChar { c -> c.uppercase() }
@@ -4792,19 +4792,19 @@ class MainActivity : Activity() {
                 })
             }
             if (mine && next == null) chatBox.addView(label(when (x.type) {
-                Sms.MESSAGE_TYPE_FAILED -> "No enviado"
-                Sms.MESSAGE_TYPE_OUTBOX -> "Enviando…"
-                else -> "Enviado"
+                Sms.MESSAGE_TYPE_FAILED -> "No enviado".tr
+                Sms.MESSAGE_TYPE_OUTBOX -> "Enviando…".tr
+                else -> "Enviado".tr
             }, 12f, dim).apply {
                 gravity = Gravity.END; typeface = Typeface.DEFAULT_BOLD; setPadding(0, 0, dp(18), 0)
             })
         }
         if (prefs(this).getBoolean("mute_$k", false)) chatBox.addView(mutedNote(m.address))
         if ((where == 0 || where == 3) && who(m.address).name == m.address) {
-            chatBox.addView(caption("Si no esperabas este mensaje de un remitente desconocido, puede ser spam.").apply {
+            chatBox.addView(caption("Si no esperabas este mensaje de un remitente desconocido, puede ser spam.".tr).apply {
                 setPadding(dp(8), dp(22), dp(8), dp(10))
             })
-            chatBox.addView(label("Marcar como spam", 14f, blue).apply {
+            chatBox.addView(label("Marcar como spam".tr, 14f, blue).apply {
                 typeface = Typeface.DEFAULT_BOLD
                 background = round(incomingColor); setPadding(dp(18), dp(7), dp(18), dp(7))
                 setOnClickListener { close { toggle(this@MainActivity, "junk", k); show() } }
@@ -4830,8 +4830,8 @@ class MainActivity : Activity() {
         }
         if (where == 2) {
             item("bubbles", "Recuperar".tr, fg) { prefs(this).edit().remove("del_$k").apply(); show() }
-            item("trash", "Borrar para siempre", red) {
-                confirmDelete("Borrar para siempre") {
+            item("trash", "Borrar para siempre".tr, red) {
+                confirmDelete("Borrar para siempre".tr) {
                     contentResolver.delete(Uri.parse("content://mms-sms/conversations/${m.thread}"), null, null)
                     prefs(this).edit().remove("del_$k").apply(); show()
                 }
@@ -4841,16 +4841,16 @@ class MainActivity : Activity() {
             val incoming = msgs.lastOrNull { it.type == Sms.MESSAGE_TYPE_INBOX }
             val muted = prefs(this).getBoolean("mute_$k", false)
             item(if (k in marked(this, "pins")) "pinoff" else "pin", if (k in marked(this, "pins")) "Dejar de fijar".tr else "Fijar".tr, fg) { pin(m); show() }
-            if (unread || incoming != null) item(if (unread) "message" else "unread", if (unread) "Marcar como leído" else "Marcar como no leído", fg) {
+            if (unread || incoming != null) item(if (unread) "message" else "unread", if (unread) "Marcar como leído".tr else "Marcar como no leído".tr, fg) {
                 if (unread) markRead("${m.thread}", m.address) else markUnread(incoming!!, incoming.date)
                 show()
             }
-            item(if (muted) "bell" else "belloff", if (muted) "Mostrar alertas" else "Ocultar alertas", fg) {
+            item(if (muted) "bell" else "belloff", if (muted) "Mostrar alertas".tr else "Ocultar alertas".tr, fg) {
                 prefs(this).edit().putBoolean("mute_$k", !muted).apply(); fill()
             }
-            if (k in marked(this, "junk")) item("junk", "Quitar de No deseados", fg) { toggle(this, "junk", k); show() }
+            if (k in marked(this, "junk")) item("junk", "Quitar de No deseados".tr, fg) { toggle(this, "junk", k); show() }
             item("trash", "Eliminar".tr, red) {
-                confirmDelete("Eliminar chat") { prefs(this).edit().putLong("del_$k", m.date).apply(); show() }
+                confirmDelete("Eliminar chat".tr) { prefs(this).edit().putLong("del_$k", m.date).apply(); show() }
             }
         }
 
@@ -4991,18 +4991,18 @@ class MainActivity : Activity() {
             row.tag = icon
             col.addView(row, LinearLayout.LayoutParams(-1, dp(58)))
         }
-        val mms = "Abre un chat para usarlo"
-        val soon = "Aún no está disponible"
+        val mms = "Abre un chat para usarlo".tr
+        val soon = "Aún no está disponible".tr
         option("camera", "Cámara".tr, mms, if (behind == null && chat != null) ({ takePhoto() }) else null)
         option("photos", "Fotos".tr, mms, if (behind == null && chat != null) ({ showGallery() }) else null)
         option("audio", "Audio", mms, if (behind == null && chat != null) ({ openVoice?.invoke() }) else null)
-        option("store", "Store", soon) { openStore() }
+        option("store", "Store".tr, soon) { openStore() }
         option("images", "#imágenes", mms, openGifs?.takeIf { behind == null })
         option("checkin", "Check In", mms, openCheck?.takeIf { behind == null })
         option("touch", "Digital Touch", mms, openTouch?.takeIf { behind == null })
-        option("drawing", "Dibujo", soon, openDrawing?.takeIf { behind == null })
+        option("drawing", "Dibujo".tr, soon, openDrawing?.takeIf { behind == null })
         option("location", "Ubicación".tr, soon) { shareLocation() }
-        option("poll", "Encuestas", mms, openPoll?.takeIf { behind == null })
+        option("poll", "Encuestas".tr, mms, openPoll?.takeIf { behind == null })
         option("memoji", "Memoji", soon, openPanel?.takeIf { behind == null }?.let { o -> { o(3) } })
         option("sticker", "Stickers", soon, openPanel?.takeIf { behind == null }?.let { o -> { o(1) } })
         val open = scheduler?.takeIf { behind == null }
@@ -5164,11 +5164,11 @@ class MainActivity : Activity() {
             else contentResolver.update(uri, android.content.ContentValues().apply { put("body", text) }, where, args)
         } catch (e: Exception) { 0 }
         if (done == 0) {
-            Toast.makeText(this, "No se pudo cambiar el mensaje", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "No se pudo cambiar el mensaje".tr, Toast.LENGTH_SHORT).show()
             return
         }
         if (prefs(this).getBoolean("net_${m.date}", false)) Red.mark(this, m, if (text == null) "unsend" else "edit", text)
-        else Toast.makeText(this, "Por SMS solo cambia en tu teléfono", Toast.LENGTH_LONG).show()
+        else Toast.makeText(this, "Por SMS solo cambia en tu teléfono".tr, Toast.LENGTH_LONG).show()
         refreshMessages(this) { fill() }
     }
 
@@ -5185,7 +5185,7 @@ class MainActivity : Activity() {
             .firstOrNull { it.value.date == m.date && it.key.isAttachedToWindow }?.let { textInside(it.key) }
         if (text == null) {
             val copy = label(body, 17f).apply { setTextIsSelectable(true); setPadding(dp(24), dp(12), dp(24), 0) }
-            iosAlert(this, dark, "Seleccionar texto", ScrollView(this).apply { addView(copy) }, listOf(Choice("Listo".tr, blue)))
+            iosAlert(this, dark, "Seleccionar texto".tr, ScrollView(this).apply { addView(copy) }, listOf(Choice("Listo".tr, blue)))
             return
         }
         text.setOnLongClickListener(null)
@@ -5230,7 +5230,7 @@ class MainActivity : Activity() {
     private fun locate(done: (android.location.Location) -> Unit) {
         fun toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_SHORT).show()
         fun put(spot: android.location.Location?) {
-            if (spot == null) toast("No se pudo obtener la ubicación. Activa el GPS.") else done(spot)
+            if (spot == null) toast("No se pudo obtener la ubicación. Activa el GPS.".tr) else done(spot)
         }
         try {
             val manager = getSystemService(android.location.LocationManager::class.java)
@@ -5239,7 +5239,7 @@ class MainActivity : Activity() {
             if (provider == null) { put(null); return }
             if (Build.VERSION.SDK_INT >= 30) manager.getCurrentLocation(provider, null, mainExecutor) { put(it) }
             else put(manager.getLastKnownLocation(provider))
-        } catch (e: SecurityException) { toast("Activa el permiso de ubicación precisa") }
+        } catch (e: SecurityException) { toast("Activa el permiso de ubicación precisa".tr) }
     }
 
     private fun closeSearch() {
@@ -5279,7 +5279,7 @@ class MainActivity : Activity() {
         fun title(t: String, more: Boolean) {
             val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(16), dp(18), dp(16), dp(8)) }
             row.addView(bold(t, 20f), LinearLayout.LayoutParams(0, -2, 1f))
-            if (more || section == t) row.addView(label(if (section == t) "Ver menos" else "Ver todo", 16f, blue).apply {
+            if (more || section == t) row.addView(label(if (section == t) "Ver menos".tr else "Ver todo".tr, 16f, blue).apply {
                 setOnClickListener { section = if (section == t) "" else t; fill(); scroll?.scrollTo(0, 0) }
             })
             box.addView(row)
@@ -5290,8 +5290,8 @@ class MainActivity : Activity() {
         val people = (talks.map { who(it.address).name to it.address } +
             contacts(q).filter { key(it.second) !in known }).distinctBy { key(it.second) }
 
-        if (people.isNotEmpty() && (section == "" || section == "Conversaciones")) {
-            title("Conversaciones", people.size > 4)
+        if (people.isNotEmpty() && (section == "" || section == "Conversaciones".tr)) {
+            title("Conversaciones".tr, people.size > 4)
             val cells = if (section == "") people.take(8) else people
             val row = GridLayout(this).apply { columnCount = 4; setPadding(dp(8), 0, dp(8), 0) }
             val width = (resources.displayMetrics.widthPixels - dp(16)) / 4
@@ -5386,7 +5386,7 @@ class MainActivity : Activity() {
         }
 
         if (q.isNotEmpty() && people.isEmpty() && found.isEmpty() && links.isEmpty() && media.isEmpty())
-            box.addView(label("Sin resultados", 17f, dim).apply { gravity = Gravity.CENTER; setPadding(0, dp(60), 0, 0) })
+            box.addView(label("Sin resultados".tr, 17f, dim).apply { gravity = Gravity.CENTER; setPadding(0, dp(60), 0, 0) })
     }
 
     private fun react(m: Msg, value: String?) {
@@ -5525,7 +5525,7 @@ class MainActivity : Activity() {
     }
 
     private fun pollFace(m: Msg): (Boolean) -> View = { theirs ->
-        if (theirs) avatar(m.address, 32) else label("Tú", 12f, Color.WHITE).apply {
+        if (theirs) avatar(m.address, 32) else label("Tú".tr, 12f, Color.WHITE).apply {
             gravity = Gravity.CENTER
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(blue) }
         }
@@ -5640,26 +5640,26 @@ class MainActivity : Activity() {
         }
         // Las encuestas llevan su propio menú: detalles, responder, sticker y más
         val poll = Encuesta.parse(body)
-        if (poll != null) item("info_circle", "Detalles de la encuesta") {
+        if (poll != null) item("info_circle", "Detalles de la encuesta".tr) {
             Encuesta.details(this, m.date, poll, dark, who(m.address).name, pollFace(m))
         }
         item("reply", "Responder".tr) { startReply(m) }
-        item("sticker", "Añadir sticker") { openPanel?.let { it(1); stickerTarget = m } }
+        item("sticker", "Añadir sticker".tr) { openPanel?.let { it(1); stickerTarget = m } }
         // Editar y deshacer: solo texto mío enviado hace menos de 15 minutos
         if (poll == null && m.type != 1 && m.image == null &&
             System.currentTimeMillis() - m.date < 15 * DateUtils.MINUTE_IN_MILLIS) {
             card.addView(View(this).apply { setBackgroundColor(Color.argb(60, 142, 142, 147)) },
                 LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(4); bottomMargin = dp(4) })
-            item("compose", "Editar".tr) { editSent(m) }
-            item("arrow_uturn_left", "Deshacer envío") { changeSent(m, null) }
+            item("pencil", "Editar".tr) { editSent(m) }
+            item("arrow_uturn_backward_circle", "Deshacer envío".tr) { changeSent(m, null) }
         }
         card.addView(View(this).apply { setBackgroundColor(Color.argb(60, 142, 142, 147)) },
             LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(4); bottomMargin = dp(4) })
         if (poll == null) item("copy", "Copiar".tr) {
             getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("mensaje", body))
         }
-        if (poll == null) item("translate", "Traducir") { open(Intent(Intent.ACTION_TRANSLATE).putExtra(Intent.EXTRA_TEXT, body)) }
-        if (poll == null) item("select", "Seleccionar texto") {
+        if (poll == null) item("translate", "Traducir".tr) { open(Intent(Intent.ACTION_TRANSLATE).putExtra(Intent.EXTRA_TEXT, body)) }
+        if (poll == null) item("select", "Seleccionar texto".tr) {
             window.decorView.postDelayed({ selectInBubble(m, body) }, 380)
         }
         item("more", "Más…".tr) {
@@ -6107,7 +6107,7 @@ class MainActivity : Activity() {
             val faces = LinearLayout(this).apply { gravity = Gravity.CENTER }
             // La otra persona primero y la mía encima, como en las encuestas
             people.sortedDescending().forEachIndexed { i, theirs ->
-                val face: View = if (theirs) avatar(m.address, 44) else label("Tú", 15f, Color.WHITE).apply {
+                val face: View = if (theirs) avatar(m.address, 44) else label("Tú".tr, 15f, Color.WHITE).apply {
                     gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD
                     background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(blue) }
                 }
@@ -6116,7 +6116,7 @@ class MainActivity : Activity() {
                 faces.addView(ring, LinearLayout.LayoutParams(dp(48), dp(48)).apply { if (i > 0) leftMargin = -dp(14) })
             }
             column.addView(faces, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(2) })
-            val names = people.sortedDescending().joinToString(" y ") { if (it) who(m.address).name else "Tú" }
+            val names = people.sortedDescending().joinToString(" y ") { if (it) who(m.address).name else "Tú".tr }
             val width = if (people.size > 1) 116 else 72
             column.addView(label(names, 11f, dim).apply {
                 gravity = Gravity.CENTER; maxLines = if (people.size > 1) 2 else 1
@@ -6213,9 +6213,9 @@ class MainActivity : Activity() {
         val saved = prefs(this)
         val read = saved.getLong("read_$date", 0L)
         return when {
-            read > 0L -> "Leído " + android.text.format.DateFormat.getTimeFormat(this).format(java.util.Date(read))
+            read > 0L -> "Leído ".tr + android.text.format.DateFormat.getTimeFormat(this).format(java.util.Date(read))
             saved.getBoolean("delivered_$date", false) -> "Entregado".tr
-            else -> "Enviado"
+            else -> "Enviado".tr
         }
     }
 
@@ -6244,7 +6244,7 @@ class MainActivity : Activity() {
         })
         val secure = LinearLayout(this).apply { gravity = Gravity.CENTER }
         secure.addView(Icon(this, "lock", onWall(), 29f), LinearLayout.LayoutParams(sp(16), sp(16)))
-        secure.addView(label("Encrypted", 12f, onWall()).readable().apply { includeFontPadding = false; setPadding(dp(2), 0, 0, 0) })
+        secure.addView(label("Encrypted".tr, 12f, onWall()).readable().apply { includeFontPadding = false; setPadding(dp(2), 0, 0, 0) })
         box.addView(secure)
         hasOlder = visible.size > msgs.size
         if (hasOlder) box.addView(Skeleton(this, dark, true, 3))
@@ -6308,7 +6308,7 @@ class MainActivity : Activity() {
             if (wrap.lineCount > 8 && m.date !in expanded && m.date != jump) {
                 val short = SpannableStringBuilder(text.substring(0, wrap.getLineEnd(7)).trimEnd() + "…\n")
                 val start = short.length
-                short.append("Leer más")
+                short.append("Leer más".tr)
                 short.setSpan(UnderlineSpan(), start, short.length, 0)
                 short.setSpan(StyleSpan(Typeface.BOLD), start, short.length, 0)
                 bubble.text = short
@@ -6421,14 +6421,14 @@ class MainActivity : Activity() {
                 gravity = side; leftMargin = dp(10); rightMargin = dp(16)
             })
             val status = when {
-                m.type == Sms.MESSAGE_TYPE_FAILED -> "No enviado"
-                m.type == Sms.MESSAGE_TYPE_OUTBOX -> "Enviando…"
+                m.type == Sms.MESSAGE_TYPE_FAILED -> "No enviado".tr
+                m.type == Sms.MESSAGE_TYPE_OUTBOX -> "Enviando…".tr
                 mine && next == null -> receipt(m.date)
                 else -> null
             }
-            if (status != null) box.addView(label(status, 11f, if (status == "No enviado") Color.RED else onWall()).readable().apply {
+            if (status != null) box.addView(label(status, 11f, if (status == "No enviado".tr) Color.RED else onWall()).readable().apply {
                 gravity = Gravity.END; setPadding(0, 0, dp(18), 0)
-                if (status == "No enviado") typeface = Typeface.DEFAULT_BOLD
+                if (status == "No enviado".tr) typeface = Typeface.DEFAULT_BOLD
             })
         }
         val remote = Red.isTyping(to)

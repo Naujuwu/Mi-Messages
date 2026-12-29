@@ -96,6 +96,6 @@ class App : Application() {
         if (steps.isEmpty() && report.isEmpty()) return
         save("cierre", "Android ${Build.VERSION.SDK_INT} · ${Build.MANUFACTURER} ${Build.MODEL}\n" +
             "--- Pasos ---\n$steps\n$report")
-        Toast.makeText(this, "Se guardó un reporte en Descargas", Toast.LENGTH_LONG).show()
+        Toast.makeText(this, "Se guardó un reporte en Descargas".tr, Toast.LENGTH_LONG).show()
     }
 }

@@ -258,7 +258,7 @@ fun sendMms(c: Context, to: String, image: ByteArray, type: String, caption: Str
         }
         Red.media(c, to, image, type, caption, date * 1000, { message?.let { setBox(c, it, 2) } }) { byMms() }
     } catch (e: Exception) {
-        Toast.makeText(c, "No se pudo enviar el MMS", Toast.LENGTH_SHORT).show()
+        Toast.makeText(c, "No se pudo enviar el MMS".tr, Toast.LENGTH_SHORT).show()
     }
 }
 
@@ -326,7 +326,7 @@ class MmsStatus : BroadcastReceiver() {
             file.delete()
             return
         }
-        if (!ok) { notify(c, "MMS", "No se pudo descargar. Revisa los datos móviles."); return }
+        if (!ok) { notify(c, "MMS", "No se pudo descargar. Revisa los datos móviles.".tr); return }
         try {
             val r = Reader(file.readBytes())
             var from = ""
@@ -348,7 +348,7 @@ class MmsStatus : BroadcastReceiver() {
                     bytes(0x8C, 0x83, 0x98); text(transaction); bytes(0x8D, 0x92, 0x95, 0x81)
                 }.toByteArray(), null)
             }
-        } catch (e: Exception) { notify(c, "MMS", "No se pudo leer el mensaje.") }
+        } catch (e: Exception) { notify(c, "MMS", "No se pudo leer el mensaje.".tr) }
         file.delete()
     }
 }
