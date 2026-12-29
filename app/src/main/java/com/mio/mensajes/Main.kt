@@ -2505,7 +2505,7 @@ class MainActivity : Activity() {
             // Deja el pedido escrito para que tú lo envíes
             Item(null, "Solicitar que comparta\nsu pantalla", null, section = true) {
                 field?.let { if (it.text.isNullOrBlank()) it.setText("¿Puedes compartirme tu pantalla?") }
-            }), width = 280)
+            }), width = 290, inset = 14)
     }
 
     private fun header(frame: FrameLayout, to: String, glass: () -> Glass) {
@@ -4484,7 +4484,7 @@ class MainActivity : Activity() {
         val section: Boolean = false, val run: (() -> Unit)? = null)
 
     private fun menu(anchor: View, items: List<Item?>, host: FrameLayout? = null, behind: View? = null,
-        width: Int = 250) {
+        width: Int = 250, inset: Int = 0) {
         val screen = host ?: stage ?: return
         val source = behind ?: list ?: return
         val fromBottom = host != null // sale de un botón abajo a la izquierda
@@ -4504,7 +4504,7 @@ class MainActivity : Activity() {
             }
         }
         shade.setOnClickListener { hide() }
-        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(8), 0, dp(8)) }
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(inset), dp(8), dp(inset), dp(8)) }
         items.forEach { item ->
             if (item == null) {
                 col.addView(View(this).apply { setBackgroundColor(Color.argb(80, 140, 140, 145)) },
@@ -5029,14 +5029,54 @@ class MainActivity : Activity() {
     }
 
     private fun editSent(m: Msg) {
-        val box = EditText(this).apply {
-            setText(Efectos.clean(m.raw)); setSelection(length()); setTextColor(fg)
-            setPadding(dp(24), dp(12), dp(24), dp(12))
+        val dialog = Dialog(this, android.R.style.Theme_Translucent_NoTitleBar)
+        val old = Efectos.clean(m.raw)
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.BOTTOM; fitsSystemWindows = true
+            setPadding(dp(12), dp(12), dp(12), dp(12))
         }
-        iosAlert(this, dark, "Editar mensaje", box, listOf(Choice("Guardar", blue) {
+        val most = resources.displayMetrics.widthPixels * 7 / 10
+        // El mensaje anterior queda arriba, como referencia
+        bubbles.values.filter { it.date < m.date }.maxByOrNull { it.date }?.let { before ->
+            val mine = before.type != Sms.MESSAGE_TYPE_INBOX
+            val words = if (before.image != null) "📷 Foto" else Efectos.clean(before.raw)
+            column.addView(label(words, 17f, if (mine) Color.WHITE else fg).apply {
+                background = round(if (mine) blue else soft); setPadding(dp(16), dp(10), dp(16), dp(10))
+                maxWidth = most; maxLines = 4; alpha = 0.6f
+            }, LinearLayout.LayoutParams(-2, -2).apply {
+                gravity = if (mine) Gravity.END else Gravity.START; bottomMargin = dp(12)
+            })
+        }
+        val box = EditText(this).apply {
+            setText(old); setSelection(length()); setTextColor(fg); textSize = 17f; maxLines = 6
+            background = round(soft); setPadding(dp(16), dp(10), dp(16), dp(10))
+        }
+        fun button(sign: String, color: Int, run: () -> Unit) = label(sign, 20f, Color.WHITE).apply {
+            gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD
+            background = round(color); setOnClickListener { run() }
+        }
+        val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        row.addView(button("✕", Color.rgb(90, 90, 94)) { dialog.dismiss() }, LinearLayout.LayoutParams(dp(38), dp(38)))
+        row.addView(box, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(10); rightMargin = dp(10) })
+        row.addView(button("✓", blue) {
             val text = box.text.toString().trim()
-            if (text.isNotEmpty() && text != Efectos.clean(m.raw)) changeSent(m, text)
-        }, Choice("Cancelar")))
+            dialog.dismiss()
+            if (text.isNotEmpty() && text != old) changeSent(m, text)
+        }, LinearLayout.LayoutParams(dp(38), dp(38)))
+        column.addView(row, LinearLayout.LayoutParams(-1, -2))
+        dialog.setContentView(column)
+        dialog.window?.apply {
+            setLayout(-1, -1)
+            addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            setDimAmount(0.7f)
+            setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
+                android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+        }
+        dialog.show()
+        box.requestFocus()
+        box.postDelayed({
+            getSystemService(android.view.inputmethod.InputMethodManager::class.java).showSoftInput(box, 0)
+        }, 200)
     }
 
     // Sin texto nuevo se deshace el envío. Por SMS solo cambia en este teléfono
