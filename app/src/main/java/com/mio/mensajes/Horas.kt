@@ -133,7 +133,7 @@ class TimeScroll(context: Context, private val color: Int) : ScrollView(context)
             area.set(0, 0, view.width, view.height)
             offsetDescendantRectToMyCoords(view, area)
             canvas.drawText(format.format(java.util.Date(date)), width + 8 * d - pull,
-                area.centerY() + scrollY + 4 * d, paint)
+                area.centerY() + 4 * d, paint)
         }
     }
 }

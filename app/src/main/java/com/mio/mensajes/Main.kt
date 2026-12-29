@@ -2549,7 +2549,24 @@ class MainActivity : Activity() {
             isSingleLine = true; maxWidth = dp(200); ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
         })
         name.addView(Icon(this, "chevron", onWall()), LinearLayout.LayoutParams(dp(24), dp(24)).apply { leftMargin = dp(-7) })
-        pill.addView(name, FrameLayout.LayoutParams(-2, -1))
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+        }
+        column.addView(name, LinearLayout.LayoutParams(-2, -2))
+        val place = label("", 12f, onWall(dim)).apply {
+            isSingleLine = true; maxWidth = dp(220); ellipsize = android.text.TextUtils.TruncateAt.END
+            includeFontPadding = false; setPadding(dp(14), 0, dp(14), dp(2)); visibility = View.GONE
+        }
+        column.addView(place, LinearLayout.LayoutParams(-2, -2))
+        pill.addView(column, FrameLayout.LayoutParams(-2, -1))
+        placeHeader = if (members(to).size > 1) null else to to { messages: List<Msg> ->
+            Contacto.lastSpot(messages)?.let { spot ->
+                Contacto.city(this, spot) { city ->
+                    place.text = city; place.visibility = View.VISIBLE
+                    pill.layoutParams?.let { it.height = dp(48); pill.layoutParams = it }
+                }
+            }
+        }
         frame.addView(pill, FrameLayout.LayoutParams(-2, dp(33), Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(61) })
         frame.addView(avatar(to, 60).apply {
             elevation = dp(8).toFloat(); setOnClickListener { contact() }
@@ -2566,6 +2583,44 @@ class MainActivity : Activity() {
     private var composing = false
     private var linked: String? = null
     private var replying: Pair<String, String>? = null
+
+    // Fila de un dato del contacto: tocar lo abre, mantener lo copia
+    private fun fieldCard(card: LinearLayout, field: Contacto.Field) {
+        card.orientation = LinearLayout.HORIZONTAL
+        card.gravity = Gravity.CENTER_VERTICAL
+        card.setPadding(dp(18), dp(10), dp(12), dp(10))
+        val text = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        text.addView(label(field.label, 14f, dim))
+        text.addView(label(field.value, 17f, if (field.kind == Contacto.Kind.BIRTHDAY) fg else blue))
+        card.addView(text, LinearLayout.LayoutParams(0, -2, 1f))
+        val link = when (field.kind) {
+            Contacto.Kind.PHONE -> Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", field.value, null))
+            Contacto.Kind.EMAIL -> Intent(Intent.ACTION_SENDTO, Uri.fromParts("mailto", field.value, null))
+            Contacto.Kind.ADDRESS -> Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(field.value)))
+            Contacto.Kind.BIRTHDAY -> null
+        }
+        if (link != null) card.setOnClickListener { open(link) }
+        card.setOnLongClickListener {
+            getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(field.label, field.value))
+            Toast.makeText(this, "Copiado", Toast.LENGTH_SHORT).show()
+            true
+        }
+        if (field.kind == Contacto.Kind.ADDRESS) {
+            val map = ImageView(this).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP; visibility = View.GONE
+                background = round(Color.GRAY).apply { cornerRadius = dp(12).toFloat() }; clipToOutline = true
+            }
+            card.addView(map, LinearLayout.LayoutParams(dp(84), dp(84)).apply { leftMargin = dp(10) })
+            Contacto.locate(this, field.value) { lat, lon ->
+                if (!isDestroyed) Lugar.snapshot(this, lat, lon, true) { image ->
+                    if (image != null) { map.setImageBitmap(image); map.visibility = View.VISIBLE }
+                }
+            }
+        }
+    }
+
+    // Pone la ciudad bajo el nombre en la cabecera del chat
+    private var placeHeader: Pair<String, (List<Msg>) -> Unit>? = null
 
     // Correo guardado en el contacto de ese número, si lo hay
     private fun mailOf(number: String): String? = try {
@@ -3246,14 +3301,18 @@ class MainActivity : Activity() {
                 }, "Agregar") {}
                 box.addView(grid)
             } else {
-                card().apply {
-                    setPadding(dp(18), dp(10), dp(18), dp(10))
-                    addView(label("teléfono", 14f, dim)); addView(label(to, 17f, blue))
-                    setOnClickListener { open(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", to, null))) }
-                    setOnLongClickListener {
-                        getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("teléfono", to))
-                        Toast.makeText(this@MainActivity, "Número copiado", Toast.LENGTH_SHORT).show()
-                        true
+                val saved = contactId?.let { Contacto.fields(this, it) }.orEmpty()
+                // El número del chat siempre está, aunque no haya contacto
+                val fields = if (saved.any { it.kind == Contacto.Kind.PHONE && key(it.value) == key(to) }) saved
+                    else listOf(Contacto.Field(Contacto.Kind.PHONE, "teléfono", to)) + saved
+                fields.forEach { field -> fieldCard(card(), field) }
+                Contacto.lastSpot(all)?.let { spot ->
+                    card().apply {
+                        setPadding(dp(18), dp(10), dp(18), dp(14))
+                        addView(label("última ubicación compartida", 14f, dim))
+                        addView(label(stamp(spot.date).toString(), 14f, dim))
+                        addView(Lugar.card(this@MainActivity, spot.lat, spot.lon, "", false, dark),
+                            LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8); gravity = Gravity.CENTER_HORIZONTAL })
                     }
                 }
                 if (contactId == null) {
@@ -3285,6 +3344,10 @@ class MainActivity : Activity() {
             }
             switch("Ocultar notificaciones", "mute_" + key(to), false)
             divider(switches)
+            if (!group) {
+                switch("Confirmaciones de lectura", "receipts_" + key(to), true)
+                divider(switches)
+            }
             switch("Mostrar en Se compartió contigo", "shared_" + key(to), true)
 
             val red = Color.rgb(255, 59, 48)
@@ -6159,6 +6222,7 @@ class MainActivity : Activity() {
     private fun fillChat(box: LinearLayout, to: String) {
         val thread = android.provider.Telephony.Threads.getOrCreateThreadId(this, to).toString()
         val loaded = load("thread_id=?", arrayOf(thread)).asReversed()
+        placeHeader?.takeIf { it.first == to }?.second?.invoke(loaded)
         // Puntitos antes de mostrar un mensaje recibido (decorativos: el SMS no avisa cuando escriben)
         val now = SystemClock.uptimeMillis()
         val latest = loaded.lastOrNull()

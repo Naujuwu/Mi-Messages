@@ -158,6 +158,8 @@ object Red {
         val ref = prefs(c).getLong(name, 0L)
         if (ref == 0L) return
         prefs(c).edit().remove(name).apply()
+        // Se pueden apagar por contacto en la pantalla de datos
+        if (!prefs(c).getBoolean("receipts_${key(number)}", true)) return
         signal(c, number, mapOf("kind" to "read", "ref" to ref))
     }
 
