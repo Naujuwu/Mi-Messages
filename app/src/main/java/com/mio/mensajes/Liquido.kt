@@ -116,13 +116,16 @@ var capturing = 0
 // los anteriores (se duplica con cada elemento) y la app se congela
 private fun isGlass(v: View) = v is Glass || v is TapbackGlass || v.background is LiquidGlass
 private fun hasGlass(v: View): Boolean {
-    if (isGlass(v)) return true
+    // Un mapa (WebView) también obliga a recorrer la vista por partes, para saltarlo
+    if (isGlass(v) || v is android.webkit.WebView) return true
     if (v is ViewGroup) for (i in 0 until v.childCount) if (hasGlass(v.getChildAt(i))) return true
     return false
 }
 
 // Copia una vista y lo que contiene. Las listas van sin su estiramiento de rebote, que deformaba la captura
 fun drawView(v: View, c: Canvas) {
+    // Nunca copiar un WebView dentro de un efecto: Android cierra la app al dibujarlo en una capa
+    if (v is android.webkit.WebView) return
     val list = v is ScrollView || v is HorizontalScrollView
     if (!list && !hasGlass(v)) { v.draw(c); return }
     // El fondo se pinta directamente: durante una captura los cristales salen planos, solo con su tinte

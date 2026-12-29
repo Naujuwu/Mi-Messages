@@ -217,7 +217,10 @@ object Lugar {
         val (lat, lon) = key.split(',').map { it.toDouble() }
         var view: android.webkit.WebView? = null
         fun finish(ok: Boolean) {
-            view?.let { (it.parent as? android.view.ViewGroup)?.removeView(it); it.destroy() }
+            view?.let {
+                try { screen.windowManager.removeViewImmediately(it) } catch (e: Exception) {}
+                main.post { it.destroy() }
+            }
             view = null
             rendering = false
             waiting.remove(key)?.forEach { it(ok) }
@@ -244,9 +247,14 @@ map.once('idle', function () { shot = map.getCanvas().toDataURL('image/jpeg', 0.
             view = web
             web.settings.javaScriptEnabled = true
             web.settings.domStorageEnabled = true
-            web.alpha = 0.01f
-            screen.findViewById<android.view.ViewGroup>(android.R.id.content)
-                .addView(web, 0, FrameLayout.LayoutParams(px(screen, 360), px(screen, 240)))
+            // En una ventana aparte y casi invisible: así ningún efecto de la pantalla lo captura ni lo desenfoca
+            screen.windowManager.addView(web, android.view.WindowManager.LayoutParams(
+                px(screen, 360), px(screen, 240),
+                android.view.WindowManager.LayoutParams.TYPE_APPLICATION_PANEL,
+                android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    android.view.WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+                android.graphics.PixelFormat.TRANSLUCENT).apply { alpha = 0.01f })
             web.loadDataWithBaseURL("https://localhost/", html, "text/html", "utf-8", null)
             var tries = 0
             fun poll() {
