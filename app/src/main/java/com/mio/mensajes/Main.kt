@@ -5841,8 +5841,23 @@ class MainActivity : Activity() {
         val corner = if (mine) Gravity.START else Gravity.END
         val free = ArrayList<Pair<View, Placed>>()
         val wrap = object : FrameLayout(this) {
+            private var extra = 0
+            // La fila crece para que un sticker que sobresale por abajo no se recorte
+            override fun onMeasure(w: Int, h: Int) {
+                super.onMeasure(w, h)
+                extra = free.maxOfOrNull { (mark, at) ->
+                    (at.y!! * view.measuredHeight + mark.measuredHeight / 2f + dp(6) - view.measuredHeight).toInt()
+                }?.coerceAtLeast(0) ?: 0
+                setMeasuredDimension(measuredWidth, measuredHeight + extra)
+            }
             override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
                 super.onLayout(changed, l, t, r, b)
+                // Los de esquina se quedan junto a la burbuja
+                for (i in 0 until childCount) {
+                    val child = getChildAt(i)
+                    val gravity = (child.layoutParams as FrameLayout.LayoutParams).gravity
+                    if (gravity and Gravity.VERTICAL_GRAVITY_MASK == Gravity.BOTTOM) child.offsetTopAndBottom(-extra)
+                }
                 free.forEach { (mark, at) ->
                     mark.offsetLeftAndRight(view.left + (at.x!! * view.width).toInt() - mark.width / 2 - mark.left)
                     mark.offsetTopAndBottom(view.top + (at.y!! * view.height).toInt() - mark.height / 2 - mark.top)

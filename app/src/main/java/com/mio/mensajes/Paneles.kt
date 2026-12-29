@@ -100,15 +100,16 @@ class StickerPanel(
                 }
             }.apply { layoutParams = AbsListView.LayoutParams(-1, c.px(36)) }
             if (value.startsWith("/")) return FrameLayout(c).apply {
-                layoutParams = AbsListView.LayoutParams(-1, c.px(if (tab == 0) 58 else 76))
+                layoutParams = AbsListView.LayoutParams(-1, c.px(if (tab == 0) 58 else 112))
+                setPadding(c.px(6), c.px(6), c.px(6), c.px(6))
                 addView(ImageView(c).apply { setImageBitmap(BitmapFactory.decodeFile(value)) }, FrameLayout.LayoutParams(-1, -1))
                 if (editing && tab == 1) addView(Icon(c, "minus", Color.WHITE).apply { background = c.shape(Color.GRAY, 11) },
                     FrameLayout.LayoutParams(c.px(22), c.px(22), Gravity.TOP or Gravity.END))
             }
             // El botón + usa vistas propias: nunca toca una casilla reciclada
             if (value == "＋") return FrameLayout(c).apply {
-                layoutParams = AbsListView.LayoutParams(-1, c.px(76))
-                addView(AddSign(c), FrameLayout.LayoutParams(c.px(68), c.px(68), Gravity.CENTER))
+                layoutParams = AbsListView.LayoutParams(-1, c.px(112))
+                addView(AddSign(c), FrameLayout.LayoutParams(c.px(84), c.px(84), Gravity.CENTER))
                 getChildAt(0).background = c.shape(Color.argb(if (dark) 70 else 30, 120, 120, 128), 22)
             }
             val view = old as? TextView ?: c.text("", 34f, Color.BLACK)
@@ -279,7 +280,7 @@ class StickerPanel(
         }
         title.text = listOf("FRECUENTES", "STICKERS", "EMOJIS", "MEMOJIS")[n]
         title.visibility = if (n == 2) View.GONE else View.VISIBLE
-        grid.numColumns = if (n == 1 || n == 3) 4 else 5
+        grid.numColumns = if (n == 1) 3 else if (n == 3) 4 else 5
         editButton.text = "EDITAR"
         mark()
         grid.adapter = adapter
