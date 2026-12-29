@@ -192,5 +192,6 @@ moved();
     }
     dialog.setOnDismissListener { main.post { web.destroy() } }
     dialog.show()
+    BarraTexto.watch(dialog.window?.decorView)
     poll()
 }

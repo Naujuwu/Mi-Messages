@@ -207,6 +207,7 @@ object Encuesta {
         })
         dialog.window?.setWindowAnimations(R.style.Suave)
         dialog.show()
+        BarraTexto.watch(dialog.window?.decorView)
     }
 
     // Campos de la encuesta, dentro de la barra de texto. "values" conserva lo escrito si la pantalla se redibuja

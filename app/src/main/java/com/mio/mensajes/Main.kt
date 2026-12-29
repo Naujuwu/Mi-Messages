@@ -1125,6 +1125,13 @@ class MainActivity : Activity() {
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
+        BarraTexto.watch(window.decorView)
+        BarraTexto.blocked = { effectsPanel?.parent != null }
+        BarraTexto.extras = { v ->
+            val input = field
+            if (input != null && v === input) listOf("Efectos de texto" to { openEffects?.invoke(input); Unit })
+            else emptyList()
+        }
         watchCrashes()
         requestWindowFeature(Window.FEATURE_NO_TITLE)
         window.statusBarColor = Color.TRANSPARENT; window.navigationBarColor = Color.TRANSPARENT
@@ -1351,12 +1358,6 @@ class MainActivity : Activity() {
         val root = findViewById<FrameLayout>(android.R.id.content)
         val page = pageView
         val behind = homePage
-        selecting?.let { (view, mode) ->
-            if (e.actionMasked == MotionEvent.ACTION_DOWN) {
-                val box = android.graphics.Rect()
-                if (!view.getGlobalVisibleRect(box) || !box.contains(e.rawX.toInt(), e.rawY.toInt())) mode.finish()
-            }
-        }
         if (swallow) {
             if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) swallow = false
             return true
@@ -2802,6 +2803,7 @@ class MainActivity : Activity() {
                 })
                 dialog.window?.setWindowAnimations(R.style.Suave)
                 dialog.show()
+                BarraTexto.watch(dialog.window?.decorView)
             }
         } catch (e: Exception) { Toast.makeText(this, "No se pudo abrir", Toast.LENGTH_SHORT).show() }
     }
@@ -4123,6 +4125,7 @@ class MainActivity : Activity() {
         dialog.setContentView(ScrollView(this).apply { setBackgroundColor(bg); fitsSystemWindows = true; addView(column) })
         dialog.window?.setWindowAnimations(R.style.Suave)
         dialog.show()
+        BarraTexto.watch(dialog.window?.decorView)
     }
 
     private fun caption(body: String, url: String?, hide: Boolean): String {
@@ -5073,6 +5076,7 @@ class MainActivity : Activity() {
                 android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
         }
         dialog.show()
+        BarraTexto.watch(dialog.window?.decorView)
         box.requestFocus()
         box.postDelayed({
             getSystemService(android.view.inputmethod.InputMethodManager::class.java).showSoftInput(box, 0)
@@ -5097,7 +5101,6 @@ class MainActivity : Activity() {
         refreshMessages(this) { fill() }
     }
 
-    private var selecting: Pair<View, android.view.ActionMode>? = null
 
     private fun textInside(v: View): TextView? {
         if (v is TextView && v.text.isNotBlank()) return v
@@ -5114,60 +5117,13 @@ class MainActivity : Activity() {
             iosAlert(this, dark, "Seleccionar texto", ScrollView(this).apply { addView(copy) }, listOf(Choice("Listo", blue)))
             return
         }
-        var bar: PopupWindow? = null
-        fun chosen(): String {
-            val from = minOf(text.selectionStart, text.selectionEnd).coerceAtLeast(0)
-            val to = maxOf(text.selectionStart, text.selectionEnd).coerceAtLeast(0)
-            return text.text.substring(from, to).ifEmpty { body }
-        }
-        fun draw(mode: android.view.ActionMode) {
-            bar?.dismiss()
-            if (!text.isAttachedToWindow) return
-            val row = LinearLayout(this).apply {
-                setPadding(dp(6), 0, dp(6), 0); background = round(Color.rgb(36, 36, 38)); elevation = dp(6).toFloat()
-            }
-            fun cell(name: String, run: () -> Unit) = row.addView(label(name, 15f, Color.WHITE).apply {
-                gravity = Gravity.CENTER; isSingleLine = true; setPadding(dp(13), 0, dp(13), 0)
-                setOnClickListener { run(); mode.finish() }
-            }, LinearLayout.LayoutParams(-2, dp(44)))
-            cell("Copiar") {
-                getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("mensaje", chosen()))
-            }
-            cell("Buscar") { open(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(chosen())))) }
-            cell("Traducir") { open(Intent(Intent.ACTION_TRANSLATE).putExtra(Intent.EXTRA_TEXT, chosen())) }
-            cell("Compartir") {
-                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
-                    .putExtra(Intent.EXTRA_TEXT, chosen()), "Compartir"))
-            }
-            val wrap = FrameLayout(this).apply { setPadding(dp(8), dp(8), dp(8), dp(8)); addView(row) }
-            wrap.measure(0, 0)
-            val spot = IntArray(2)
-            text.getLocationInWindow(spot)
-            bar = PopupWindow(wrap, wrap.measuredWidth, wrap.measuredHeight, false).apply {
-                inputMethodMode = PopupWindow.INPUT_METHOD_NOT_NEEDED
-                showAtLocation(text, Gravity.NO_GRAVITY, ((text.rootView.width - wrap.measuredWidth) / 2).coerceAtLeast(0),
-                    (spot[1] - wrap.measuredHeight - dp(8)).coerceAtLeast(dp(30)))
-            }
-        }
         text.setOnLongClickListener(null)
         text.setOnClickListener(null)
         text.setTextIsSelectable(true)
         text.highlightColor = Color.argb(110, 90, 170, 255)
-        text.customSelectionActionModeCallback = object : android.view.ActionMode.Callback {
-            override fun onCreateActionMode(mode: android.view.ActionMode, menu: android.view.Menu): Boolean {
-                selecting = text to mode; menu.clear()
-                text.post { draw(mode) }
-                return true
-            }
-            override fun onPrepareActionMode(mode: android.view.ActionMode, menu: android.view.Menu): Boolean {
-                menu.clear(); return true
-            }
-            override fun onActionItemClicked(mode: android.view.ActionMode, item: android.view.MenuItem) = false
-            override fun onDestroyActionMode(mode: android.view.ActionMode) {
-                bar?.dismiss(); bar = null; selecting = null
-                window.decorView.post { fill() } // devuelve al globo sus toques normales
-            }
-        }
+        BarraTexto.attach(text)
+        // Al terminar, el globo recupera sus toques normales
+        BarraTexto.onEnd = { window.decorView.post { fill() } }
         text.post {
             text.requestFocus()
             text.performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_SELECTION,
@@ -5182,91 +5138,7 @@ class MainActivity : Activity() {
     private var effectsPanel: View? = null
 
     // Barra de edición estilo iOS en lugar de la de Android
-    private fun iosEdit(field: EditText) {
-        var bar: PopupWindow? = null
-        var page = 0
-        var shown = false
-        var mode: android.view.ActionMode? = null
-        fun hide() { bar?.dismiss(); bar = null }
-        // Al escribir, borrar, enviar o cambiar de campo la barra se quita
-        fun end() { shown = false; hide(); mode?.finish(); mode = null }
-        field.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun afterTextChanged(s: Editable?) { if (shown) field.post { end() } }
-        })
-        field.setOnFocusChangeListener { _, has -> if (!has) end() }
-        fun draw() {
-            hide()
-            // Con el panel de efectos abierto no vuelve el menú de edición
-            if (!shown || !field.isAttachedToWindow || effectsPanel?.parent != null) return
-            val selected = field.selectionStart != field.selectionEnd
-            val all = selected && Math.abs(field.selectionEnd - field.selectionStart) == field.length()
-            val paste = getSystemService(android.content.ClipboardManager::class.java).hasPrimaryClip()
-            val items = ArrayList<Pair<String, () -> Unit>>()
-            fun system(name: String, id: Int) { items.add(name to { field.onTextContextMenuItem(id); Unit }) }
-            if (selected) { system("Cortar", android.R.id.cut); system("Copiar", android.R.id.copy) }
-            if (paste) system("Pegar", android.R.id.paste)
-            if (!all && field.length() > 0) system("Seleccionar todo", android.R.id.selectAll)
-            if (selected) items.add("Compartir" to {
-                val t = field.text.substring(minOf(field.selectionStart, field.selectionEnd), maxOf(field.selectionStart, field.selectionEnd))
-                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, t), "Compartir"))
-            })
-            if (selected && field === this.field) items.add(0, "Efectos de texto" to {
-                hide(); openEffects?.invoke(field)
-            })
-            if (items.isEmpty()) return
-            val pages = items.chunked(3)
-            page = page.coerceIn(0, pages.size - 1)
-            val row = LinearLayout(this).apply {
-                gravity = Gravity.CENTER_VERTICAL; setPadding(dp(6), 0, dp(6), 0)
-                background = round(if (dark) Color.rgb(38, 38, 40) else Color.rgb(250, 250, 250))
-                elevation = dp(6).toFloat()
-            }
-            fun cell(t: String, size: Float, run: () -> Unit) = row.addView(label(t, size).apply {
-                gravity = Gravity.CENTER; isSingleLine = true; setPadding(dp(13), 0, dp(13), 0)
-                setOnClickListener { run() }
-            }, LinearLayout.LayoutParams(-2, dp(44)))
-            fun divider() = row.addView(View(this).apply { setBackgroundColor(Color.argb(70, 142, 142, 147)) },
-                LinearLayout.LayoutParams(dp(1), dp(20)))
-            if (page > 0) { cell("‹", 24f) { page--; draw() }; divider() }
-            pages[page].forEachIndexed { i, item -> if (i > 0) divider(); cell(item.first, 15f, item.second) }
-            if (page < pages.size - 1) { divider(); cell("›", 24f) { page++; draw() } }
-            val wrap = FrameLayout(this).apply { setPadding(dp(8), dp(8), dp(8), dp(8)); addView(row) }
-            wrap.measure(0, 0)
-            val spot = IntArray(2)
-            field.getLocationInWindow(spot)
-            bar = PopupWindow(wrap, wrap.measuredWidth, wrap.measuredHeight, false).apply {
-                inputMethodMode = PopupWindow.INPUT_METHOD_NOT_NEEDED
-                isClippingEnabled = false
-                animationStyle = R.style.Suave
-                // Un toque en cualquier otra parte la cierra
-                isOutsideTouchable = true
-                val x = ((field.rootView.width - wrap.measuredWidth) / 2).coerceAtLeast(0)
-                showAtLocation(field, Gravity.NO_GRAVITY, x, (spot[1] - wrap.measuredHeight - dp(2)).coerceAtLeast(dp(30)))
-            }
-        }
-        val callback = object : android.view.ActionMode.Callback {
-            override fun onCreateActionMode(m: android.view.ActionMode, menu: android.view.Menu): Boolean {
-                mode = m; page = 0; shown = true; menu.clear()
-                field.post { draw() }
-                return true
-            }
-            override fun onPrepareActionMode(mode: android.view.ActionMode, menu: android.view.Menu): Boolean {
-                menu.clear()
-                field.post { draw() }
-                return true
-            }
-            override fun onActionItemClicked(mode: android.view.ActionMode, item: android.view.MenuItem) = false
-            override fun onDestroyActionMode(mode: android.view.ActionMode) { shown = false; hide() }
-        }
-        field.customSelectionActionModeCallback = callback
-        field.customInsertionActionModeCallback = callback
-        field.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
-            override fun onViewAttachedToWindow(v: View) {}
-            override fun onViewDetachedFromWindow(v: View) { shown = false; hide() }
-        })
-    }
+    private fun iosEdit(field: EditText) = BarraTexto.attach(field)
 
     private fun openStore() {
         try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://search?q=stickers"))) }

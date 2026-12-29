@@ -519,6 +519,7 @@ object CheckIn {
             }
         }
         dialog.show()
+        BarraTexto.watch(dialog.window?.decorView)
         dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, a.resources.displayMetrics.heightPixels * 92 / 100)
     }
 }

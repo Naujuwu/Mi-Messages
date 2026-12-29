@@ -129,6 +129,7 @@ fun pickColor(a: Activity, dark: Boolean, initial: Int, done: (Int) -> Unit) {
         it.frost(d)
     }
     dialog.show()
+    BarraTexto.watch(dialog.window?.decorView)
     dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
 }
 

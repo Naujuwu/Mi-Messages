@@ -357,4 +357,5 @@ fun drawingScreen(c: Activity, dark: Boolean, done: (Bitmap) -> Unit) {
     Lente.page = java.lang.ref.WeakReference<View>(root)
     dialog.setOnDismissListener { Lente.page = behind }
     dialog.show()
+    BarraTexto.watch(dialog.window?.decorView)
 }

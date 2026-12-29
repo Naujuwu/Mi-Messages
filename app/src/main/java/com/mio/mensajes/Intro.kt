@@ -74,6 +74,7 @@ class Intro(private val activity: Activity, private val finished: () -> Unit) {
                 View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         }
         window.show()
+        BarraTexto.watch(window.window?.decorView)
     }
 
     fun answered() {

@@ -178,6 +178,7 @@ object Gifs {
         }
         dialog.window?.setWindowAnimations(R.style.Suave)
         dialog.show()
+        BarraTexto.watch(dialog.window?.decorView)
     }
 
     fun panel(c: Context, nav: Int, picked: (ByteArray) -> Unit, close: () -> Unit, docked: Boolean = true): View {

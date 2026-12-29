@@ -282,20 +282,12 @@ class StickerPanel(
     // Burbuja oscura sobre el sticker: reordenar, añadir efecto o eliminar
     private fun bubble(anchor: View, path: String) {
         lateinit var window: android.widget.PopupWindow
-        val row = LinearLayout(c).apply { background = c.shape(Color.rgb(28, 28, 30), 14); elevation = c.px(6).toFloat() }
-        fun cell(name: String, color: Int = Color.WHITE, run: () -> Unit) {
-            if (row.childCount > 0) row.addView(View(c).apply { setBackgroundColor(Color.argb(80, 255, 255, 255)) },
-                LayoutParams(1, -1))
-            row.addView(c.text(name, 15f, color).apply {
-                gravity = Gravity.CENTER; setPadding(c.px(14), 0, c.px(14), 0)
-                setOnClickListener { window.dismiss(); run() }
-            }, LayoutParams(-2, c.px(46)))
-        }
-        cell("Reordenar") { moving = path; title.text = "TOCA EL NUEVO LUGAR" }
-        cell("Añadir efecto") { effectEditor(path) }
-        cell("Eliminar", Color.rgb(255, 69, 58)) { File(path).delete(); select(1) }
+        val row = BarraTexto.pildora(c, listOf<Triple<String, Int?, () -> Unit>>(
+            Triple("Reordenar", null) { window.dismiss(); moving = path; title.text = "TOCA EL NUEVO LUGAR" },
+            Triple("Añadir efecto", null) { window.dismiss(); effectEditor(path) },
+            Triple("Eliminar", Color.rgb(255, 69, 58)) { window.dismiss(); File(path).delete(); select(1) }))
         row.measure(0, 0)
-        window = android.widget.PopupWindow(row, row.measuredWidth, c.px(46), false)
+        window = android.widget.PopupWindow(row, row.measuredWidth, row.measuredHeight, false)
         window.isOutsideTouchable = true
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
         val at = IntArray(2); anchor.getLocationInWindow(at)
@@ -606,5 +598,6 @@ fun iosAlert(c: Context, dark: Boolean, title: String, body: View?, choices: Lis
     dialog.window?.setWindowAnimations(R.style.Suave)
     dialog.window?.frost(d)
     dialog.show()
+    BarraTexto.watch(dialog.window?.decorView)
     dialog.window?.setLayout(minOf(px(300), c.resources.displayMetrics.widthPixels - px(48)), -2)
 }
