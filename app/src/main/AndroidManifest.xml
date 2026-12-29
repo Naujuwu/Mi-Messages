@@ -24,6 +24,7 @@
 <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32"/>
 <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
 <queries>
+  <intent><action android:name="android.intent.action.PROCESS_TEXT"/><data android:mimeType="text/plain"/></intent>
     <package android:name="com.spotify.music"/>
     <package android:name="com.google.android.apps.youtube.music"/>
     <package android:name="com.apple.android.music"/>
