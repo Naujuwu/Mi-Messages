@@ -274,14 +274,14 @@ fun drawingScreen(c: Activity, dark: Boolean, done: (Bitmap) -> Unit) {
                 Canvas(b).drawText(t, 6 * d, 33 * d, p)
                 pad.add(b)
             }
-        }, Choice("Cancelar")))
+        }, Choice("Cancelar".tr)))
     }
     fun sign() {
         val area = Lienzo(c, if (dark) Color.rgb(20, 20, 22) else Color.WHITE).apply { color = pad.color }
         val box = FrameLayout(c).apply { addView(area, FrameLayout.LayoutParams(-1, px(140))) }
         iosAlert(c, dark, "Firma", box, listOf(Choice("Agregar") {
             if (!area.empty()) pad.add(area.result())
-        }, Choice("Cancelar")))
+        }, Choice("Cancelar".tr)))
     }
     fun shapes() = iosAlert(c, dark, "Agregar figura", null, listOf(
         Choice("Cuadro") { pad.add(picture(140, 140) { k, p -> k.drawRoundRect(4 * d, 4 * d, 136 * d, 136 * d, 8 * d, 8 * d, p) }) },
@@ -290,7 +290,7 @@ fun drawingScreen(c: Activity, dark: Boolean, done: (Bitmap) -> Unit) {
         Choice("Flecha") { pad.add(picture(160, 40) { k, p ->
             k.drawLine(4 * d, 20 * d, 156 * d, 20 * d, p)
             k.drawLine(156 * d, 20 * d, 138 * d, 6 * d, p); k.drawLine(156 * d, 20 * d, 138 * d, 34 * d, p) }) },
-        Choice("Cancelar")))
+        Choice("Cancelar".tr)))
 
     val plus = Icon(c, "plus", fg, 22f).apply {
         background = glass(20)

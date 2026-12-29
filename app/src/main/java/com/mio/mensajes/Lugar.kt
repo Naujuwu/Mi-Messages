@@ -41,7 +41,7 @@ object Lugar {
 
     fun note(body: String) = body.replace(spot, "").trim()
 
-    fun isPin(body: String) = spot.find(body)?.value?.startsWith("Marcador") == true
+    fun isPin(body: String) = spot.find(body)?.value?.startsWith("Marcador".tr) == true
 
     fun marker(lat: Double, lon: Double) = String.format(Locale.US, "Marcador: %.6f, %.6f", lat, lon)
 
@@ -301,7 +301,7 @@ map.once('idle', function () { shot = map.getCanvas().toDataURL('image/jpeg', 0.
         android.app.AlertDialog.Builder(c).setTitle("Clave de Mapbox")
             .setMessage("Pega tu token público (empieza por pk.). Déjalo vacío para usar OpenStreetMap.")
             .setView(input)
-            .setPositiveButton("Guardar") { _, _ ->
+            .setPositiveButton("Guardar".tr) { _, _ ->
                 val token = input.text.toString().trim()
                 if (token.isNotEmpty() && !token.startsWith("pk."))
                     Toast.makeText(c, "Usa el token público, el que empieza por pk.", Toast.LENGTH_LONG).show()
@@ -311,7 +311,7 @@ map.once('idle', function () { shot = map.getCanvas().toDataURL('image/jpeg', 0.
                     saved()
                 }
             }
-            .setNegativeButton("Cancelar", null).show()
+            .setNegativeButton("Cancelar".tr, null).show()
     }
 
     private fun load(view: ImageView, lat: Double, lon: Double, width: Int = 768, height: Int = 512, mark: Int = 1) {
@@ -356,7 +356,7 @@ map.once('idle', function () { shot = map.getCanvas().toDataURL('image/jpeg', 0.
         val info = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL; setPadding(px(c, 16), px(c, 10), px(c, 16), px(c, 12))
         }
-        info.addView(line(note.ifEmpty { if (pinned) "Marcador" else "Ubicación" }, 17f, ink).apply {
+        info.addView(line(note.ifEmpty { if (pinned) "Marcador".tr else "Ubicación".tr }, 17f, ink).apply {
             typeface = android.graphics.Typeface.DEFAULT_BOLD
         })
         val where = line("", 14f, grey)
@@ -495,7 +495,7 @@ new mapboxgl.Marker({element: me}).setLngLat($point).addTo(map);
         }
         val row = LinearLayout(c)
         row.addView(button("Solicitar", Color.rgb(72, 72, 74)) { ask() }, LinearLayout.LayoutParams(0, -1, 1f))
-        row.addView(button("Enviar", Color.rgb(10, 132, 255)) {
+        row.addView(button("Enviar".tr, Color.rgb(10, 132, 255)) {
             val here = found
             if (here == null) Toast.makeText(c, "Aún no hay ubicación. Revisa que el GPS esté activo.", Toast.LENGTH_SHORT).show()
             else {

@@ -118,5 +118,5 @@ fun shortText(body: String): String {
     val text = plainBody(body)
     if (text.startsWith("Encuesta:")) return "📊 " + text.substringBefore('\n').substringBefore(" ○ ")
     if (Lugar.find(text) == null) return text
-    return "📍 " + Lugar.note(text).ifEmpty { if (Lugar.isPin(text)) "Marcador" else "Ubicación" }
+    return "📍 " + Lugar.note(text).ifEmpty { if (Lugar.isPin(text)) "Marcador".tr else "Ubicación".tr }
 }

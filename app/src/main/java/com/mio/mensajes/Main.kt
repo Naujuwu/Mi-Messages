@@ -98,7 +98,7 @@ fun notify(c: Context, from: String, raw: String) {
     val body = shortText(Efectos.clean(raw))
     if (prefs(c).getBoolean("mute_" + key(from), false) || key(from) in marked(c, "junk")) return
     val nm = c.getSystemService(NotificationManager::class.java)
-    nm.createNotificationChannel(NotificationChannel("sms", "Mensajes", NotificationManager.IMPORTANCE_HIGH))
+    nm.createNotificationChannel(NotificationChannel("sms", "Mensajes".tr, NotificationManager.IMPORTANCE_HIGH))
     val open = PendingIntent.getActivity(c, from.hashCode(),
         Intent(c, MainActivity::class.java).setData(Uri.fromParts("smsto", from, null)),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -1135,7 +1135,7 @@ class MainActivity : Activity() {
         }
         BarraTexto.extras = { v ->
             val input = field
-            if (input != null && v === input) listOf("Efectos de texto" to { openEffects?.invoke(input); Unit })
+            if (input != null && v === input) listOf("Efectos de texto".tr to { openEffects?.invoke(input); Unit })
             else emptyList()
         }
         watchCrashes()
@@ -1290,8 +1290,8 @@ class MainActivity : Activity() {
     private fun stamp(d: Long): CharSequence {
         val now = System.currentTimeMillis()
         val date = when {
-            DateUtils.isToday(d) -> "Hoy"
-            DateUtils.isToday(d + DateUtils.DAY_IN_MILLIS) -> "Ayer"
+            DateUtils.isToday(d) -> "Hoy".tr
+            DateUtils.isToday(d + DateUtils.DAY_IN_MILLIS) -> "Ayer".tr
             now - d < 6 * DateUtils.DAY_IN_MILLIS -> format(d, "EEEE").replaceFirstChar { it.uppercase() }
             format(d, "yyyy") == format(now, "yyyy") -> format(d, "EEE, d MMM").replaceFirstChar { it.uppercase() }
             else -> format(d, "d MMM yyyy")
@@ -1567,7 +1567,7 @@ class MainActivity : Activity() {
                 FrameLayout.LayoutParams(dp(44), dp(44), Gravity.START).apply { leftMargin = dp(16) })
             else {
                 val edit = glass().apply { setOnClickListener { toggleEdit() } }
-                edit.addView(label("Editar", 16f).apply { gravity = Gravity.CENTER; setPadding(dp(18), 0, dp(18), 0) },
+                edit.addView(label("Editar".tr, 16f).apply { gravity = Gravity.CENTER; setPadding(dp(18), 0, dp(18), 0) },
                     FrameLayout.LayoutParams(-2, -1))
                 head.addView(edit, FrameLayout.LayoutParams(-2, dp(44), Gravity.START).apply { leftMargin = dp(16) })
             }
@@ -1596,7 +1596,7 @@ class MainActivity : Activity() {
         val pill = glass()
         val search = EditText(this).apply {
             iosEdit(this)
-            hint = "Buscar"; setText(query); textSize = 17f; setTextColor(fg); setHintTextColor(dim)
+            hint = "Buscar".tr; setText(query); textSize = 17f; setTextColor(fg); setHintTextColor(dim)
             isSingleLine = true; background = null; setPadding(dp(44), 0, dp(44), 0)
             imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
         }
@@ -1634,7 +1634,7 @@ class MainActivity : Activity() {
         if (folder == 2) {
             bar.removeAllViews()
             val recover = glass().apply { setOnClickListener { binAction(this@MainActivity, dark, binChosen, true) { show() } } }
-            recover.addView(label("Recuperar", 16f).apply { gravity = Gravity.CENTER; setPadding(dp(20), 0, dp(20), 0) },
+            recover.addView(label("Recuperar".tr, 16f).apply { gravity = Gravity.CENTER; setPadding(dp(20), 0, dp(20), 0) },
                 FrameLayout.LayoutParams(-2, -1))
             bar.addView(recover, LinearLayout.LayoutParams(-2, dp(44)))
             bar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
@@ -2117,7 +2117,7 @@ class MainActivity : Activity() {
             }
             val thread = android.provider.Telephony.Threads.getOrCreateThreadId(this, to).toString()
             bar.addView(tool("trash") {
-                confirmDelete(if (marks.size == 1) "Eliminar mensaje" else "Eliminar ${marks.size} mensajes", it) {
+                confirmDelete(if (marks.size == 1) "Eliminar mensaje".tr else "Eliminar ${marks.size} mensajes", it) {
                     marks.forEach { softDelete(this, thread, it) }
                     picked = null; show()
                 }
@@ -2125,7 +2125,7 @@ class MainActivity : Activity() {
             bar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
             bar.addView(tool("share") {
                 val text = load("thread_id=?", arrayOf(thread)).asReversed().filter { it.date in marks }.joinToString("\n") { it.body }
-                open(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Compartir"))
+                open(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Compartir".tr))
             }, LinearLayout.LayoutParams(dp(48), dp(48)))
         }
         val dock = LinearLayout(this).apply {
@@ -2204,7 +2204,7 @@ class MainActivity : Activity() {
             checkShow(CheckIn.card(this, dark, "Check In activo",
                 CheckIn.short(now[2].ifEmpty { "Temporizador" }) + "\nSobre las " + CheckIn.time(this, at),
                 if (now[2].isEmpty()) "Estoy bien" else "Ya llegué", { CheckIn.finish(this, to, "✅ Check In: estoy bien."); checkShow(null); fill() },
-                "Cancelar", { CheckIn.finish(this, to, "Check In cancelado."); checkShow(null); fill() }))
+                "Cancelar".tr, { CheckIn.finish(this, to, "Check In cancelado."); checkShow(null); fill() }))
         }
         sentCheck = { checkActive() }
         openCheck = {
@@ -2654,16 +2654,16 @@ class MainActivity : Activity() {
         }
         val dial = Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", to, null))
         val mail = mailOf(to)
-        action("phone", 22.3f, "Llamar", true) { open(dial) }
+        action("phone", 22.3f, "Llamar".tr, true) { open(dial) }
         action("video", 20.8f, "Video", true) { open(Intent(dial).putExtra("android.telecom.extra.START_CALL_WITH_VIDEO_STATE", 3)) }
-        action("mail", 21.6f, "Correo", mail != null) { open(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:$mail"))) }
+        action("mail", 21.6f, "Correo".tr, mail != null) { open(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:$mail"))) }
         card.addView(actions, LinearLayout.LayoutParams(-1, -2))
         card.addView(View(this).apply { setBackgroundColor(line) }, LinearLayout.LayoutParams(-1, dp(1)))
         card.addView(label(to, 15f, dim).apply { setPadding(dp(4), dp(12), 0, dp(4)) })
         card.addView(LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL; setPadding(dp(4), dp(10), 0, dp(10))
             addView(Icon(this@MainActivity, "copy", fg, 19.5f), LinearLayout.LayoutParams(dp(30), dp(30)))
-            addView(label("Copiar", 18f, fg).apply { setPadding(dp(16), 0, 0, 0) })
+            addView(label("Copiar".tr, 18f, fg).apply { setPadding(dp(16), 0, 0, 0) })
             setOnClickListener {
                 getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("número", to))
                 window.dismiss()
@@ -2945,7 +2945,7 @@ class MainActivity : Activity() {
             setOnClickListener { closeProfile(); run() }
         }, LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(8) })
         choice("Intentar de nuevo", fg) { retry(m) }
-        choice("Eliminar", Color.rgb(255, 69, 58)) { softDelete(this, "${m.thread}", m.date); show() }
+        choice("Eliminar".tr, Color.rgb(255, 69, 58)) { softDelete(this, "${m.thread}", m.date); show() }
         val spot = IntArray(2); val base = IntArray(2)
         anchor.getLocationInWindow(spot); root.getLocationInWindow(base)
         val top = (spot[1] - base[1] - dp(180)).coerceAtLeast(dp(80))
@@ -3082,7 +3082,7 @@ class MainActivity : Activity() {
         val top = FrameLayout(this)
         top.addView(avatar(to, 90), FrameLayout.LayoutParams(dp(90), dp(90), Gravity.CENTER_HORIZONTAL))
         top.addView(button("back", fg, card) { closeProfile() }, FrameLayout.LayoutParams(dp(44), dp(44)))
-        top.addView(label("Editar", 16f).apply {
+        top.addView(label("Editar".tr, 16f).apply {
             gravity = Gravity.CENTER; setPadding(dp(18), 0, dp(18), 0)
             background = LiquidGlass(resources.displayMetrics.density, dark, 22, card, blur = BLUR_PANEL)
             setOnClickListener {
@@ -3091,13 +3091,13 @@ class MainActivity : Activity() {
                         setText(chatTitle(to)); setTextColor(fg); textSize = 16f; isSingleLine = true
                     }
                     iosAlert(this@MainActivity, dark, "Nombre del grupo", name, listOf(
-                        Choice("Guardar", blue) {
+                        Choice("Guardar".tr, blue) {
                             val value = name.text.toString().trim()
                             prefs(this@MainActivity).edit().apply {
                                 if (value.isEmpty()) remove("group_" + to) else putString("group_" + to, value)
                             }.apply()
                             show(); profile(to, tab)
-                        }, Choice("Cancelar")))
+                        }, Choice("Cancelar".tr)))
                 } else open(contactId?.let {
                     Intent(Intent.ACTION_EDIT, Uri.parse("content://com.android.contacts/contacts/$it"))
                 } ?: Intent(Intent.ACTION_INSERT, android.provider.ContactsContract.Contacts.CONTENT_URI).putExtra("phone", to))
@@ -3109,7 +3109,7 @@ class MainActivity : Activity() {
         // En un grupo se pregunta a quién llamar o escribir
         fun choosePerson(run: (String) -> Unit) {
             if (!group) run(to) else iosAlert(this, dark, "¿A quién?", View(this),
-                people.map { number -> Choice(who(number).name, blue) { run(number) } } + Choice("Cancelar"))
+                people.map { number -> Choice(who(number).name, blue) { run(number) } } + Choice("Cancelar".tr))
         }
         val actions = LinearLayout(this).apply { gravity = Gravity.CENTER }
         fun action(kind: String, enabled: Boolean, run: () -> Unit) = actions.addView(
@@ -3127,7 +3127,7 @@ class MainActivity : Activity() {
         box.addView(actions)
 
         val tabs = LinearLayout(this).apply { gravity = Gravity.CENTER }
-        listOf("Datos", "Fondos", "Fotos", "Enlaces").forEachIndexed { i, text ->
+        listOf("Datos".tr, "Fondos".tr, "Fotos".tr, "Enlaces".tr).forEachIndexed { i, text ->
             tabs.addView(bold(text, 15f).apply {
                 gravity = Gravity.CENTER; setPadding(dp(14), 0, dp(14), 0)
                 if (i == tab) background = LiquidGlass(resources.displayMetrics.density, dark, 17,
@@ -3372,7 +3372,7 @@ class MainActivity : Activity() {
                     }
                     if (blocked) change() else iosAlert(this, dark, "¿Bloquear a ${who(to).name}?",
                         label("No recibirás sus mensajes ni llamadas.", 14f, dim).apply { setPadding(dp(8), 0, dp(8), dp(4)) },
-                        listOf(Choice("Bloquear", Color.rgb(255, 69, 58)) { change() }, Choice("Cancelar")))
+                        listOf(Choice("Bloquear".tr, Color.rgb(255, 69, 58)) { change() }, Choice("Cancelar".tr)))
                 }
             }
             item(card(), "Activar la verificación de clave de contacto", blue) {
@@ -3468,7 +3468,7 @@ class MainActivity : Activity() {
 
     private fun mediaMenu(anchor: View, to: String, behind: View) {
         val items = listOf(Triple(3, "screenshot", "Capturas de pantalla"), Triple(2, "video", "Videos"),
-            Triple(1, "photo", "Fotos"), Triple(0, "photos", "Todo")).map { (value, icon, name) ->
+            Triple(1, "photo", "Fotos".tr), Triple(0, "photos", "Todo".tr)).map { (value, icon, name) ->
             Item(icon, name, null, mediaFilter == value) {
                 mediaFilter = value
                 profile(to, 2, ((sheet as? FrameLayout)?.tag as? ScrollView)?.scrollY ?: 0)
@@ -3946,7 +3946,7 @@ class MainActivity : Activity() {
     }
 
     private fun addDays(n: Int) = java.util.Calendar.getInstance().apply { add(java.util.Calendar.DAY_OF_YEAR, n) }.timeInMillis
-    private fun dayName(d: Long) = if (DateUtils.isToday(d)) "Hoy"
+    private fun dayName(d: Long) = if (DateUtils.isToday(d)) "Hoy".tr
         else format(d, "EEE d MMM").replace(".", "").replaceFirstChar { it.uppercase() }
     private fun pretty(d: Long): String {
         val date = format(d, "EEE d 'de' MMM").replace(".", "")
@@ -4223,14 +4223,14 @@ class MainActivity : Activity() {
             .sortedBy { it.at }
         items.forEachIndexed { i, item ->
             fun menu() {
-                iosAlert(this, dark, "Enviar más tarde", null, listOf(
+                iosAlert(this, dark, "Enviar más tarde".tr, null, listOf(
                     Choice("Editar hora o texto") { scheduler?.invoke(item) },
                     Choice("Enviar ahora") { Later.remove(this, item.id); send(this, item.to, item.text); fill() },
-                    Choice("Eliminar", Color.rgb(255, 69, 58)) { confirmDelete("Eliminar mensaje") { Later.remove(this, item.id); fill() } },
-                    Choice("Cancelar")))
+                    Choice("Eliminar".tr, Color.rgb(255, 69, 58)) { confirmDelete("Eliminar mensaje".tr) { Later.remove(this, item.id); fill() } },
+                    Choice("Cancelar".tr)))
             }
             if (i == 0 || items[i - 1].at / 60000 != item.at / 60000) {
-                box.addView(label("Enviar más tarde", 12f, dim).apply {
+                box.addView(label("Enviar más tarde".tr, 12f, dim).apply {
                     gravity = Gravity.CENTER; setPadding(0, dp(14), 0, 0)
                 })
                 val text = SpannableStringBuilder("${pretty(item.at)}  Editar")
@@ -4274,7 +4274,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun folderName() = listOf("Mensajes", "No deseados", "Eliminados", "Desconocidos")[folder]
+    private fun folderName() = listOf("Mensajes".tr, "No deseados", "Eliminados", "Desconocidos")[folder]
 
     private fun folderOf(m: Msg): Int {
         val k = key(m.address)
@@ -4638,7 +4638,7 @@ class MainActivity : Activity() {
             Item(icon, text, null, folder == n) { folder = n; editing = false; show() }
         val strangers = load(null, null).filter { !it.read && unknownSender(it) && folderOf(it).let { f -> f == 0 || f == 3 } }
             .distinctBy { it.thread }.size
-        menu(anchor, listOf(choose(0, "bubbles", "Mensajes"),
+        menu(anchor, listOf(choose(0, "bubbles", "Mensajes".tr),
             choose(3, "unknown", if (strangers > 0) "Desconocidos ($strangers)" else "Desconocidos"),
             choose(1, "junk", "No deseados"), choose(2, "trash", "Eliminados"), null,
             Item(null, "Filtrar por", dim),
@@ -4653,7 +4653,7 @@ class MainActivity : Activity() {
         row.addView(label("Filtrar remitentes desconocidos", 16f), LinearLayout.LayoutParams(0, -2, 1f))
         row.addView(Toggle(this, on, dark) { on = it }, LinearLayout.LayoutParams(dp(56), dp(32)))
         iosAlert(this, dark, "Administrar filtros", row, listOf(
-            Choice("Listo", blue) { prefs(this).edit().putBoolean("unknown", on).apply(); show() }, Choice("Cancelar")))
+            Choice("Listo".tr, blue) { prefs(this).edit().putBoolean("unknown", on).apply(); show() }, Choice("Cancelar".tr)))
     }
 
     private fun tween(from: Float, to: Float, ms: Long, done: () -> Unit = {}, step: (Float) -> Unit) =
@@ -4829,7 +4829,7 @@ class MainActivity : Activity() {
             menuCard.addView(row, LinearLayout.LayoutParams(-1, dp(44)))
         }
         if (where == 2) {
-            item("bubbles", "Recuperar", fg) { prefs(this).edit().remove("del_$k").apply(); show() }
+            item("bubbles", "Recuperar".tr, fg) { prefs(this).edit().remove("del_$k").apply(); show() }
             item("trash", "Borrar para siempre", red) {
                 confirmDelete("Borrar para siempre") {
                     contentResolver.delete(Uri.parse("content://mms-sms/conversations/${m.thread}"), null, null)
@@ -4840,7 +4840,7 @@ class MainActivity : Activity() {
             val unread = load("thread_id=?", arrayOf("${m.thread}")).any { !it.read }
             val incoming = msgs.lastOrNull { it.type == Sms.MESSAGE_TYPE_INBOX }
             val muted = prefs(this).getBoolean("mute_$k", false)
-            item(if (k in marked(this, "pins")) "pinoff" else "pin", if (k in marked(this, "pins")) "Dejar de fijar" else "Fijar", fg) { pin(m); show() }
+            item(if (k in marked(this, "pins")) "pinoff" else "pin", if (k in marked(this, "pins")) "Dejar de fijar".tr else "Fijar".tr, fg) { pin(m); show() }
             if (unread || incoming != null) item(if (unread) "message" else "unread", if (unread) "Marcar como leído" else "Marcar como no leído", fg) {
                 if (unread) markRead("${m.thread}", m.address) else markUnread(incoming!!, incoming.date)
                 show()
@@ -4849,7 +4849,7 @@ class MainActivity : Activity() {
                 prefs(this).edit().putBoolean("mute_$k", !muted).apply(); fill()
             }
             if (k in marked(this, "junk")) item("junk", "Quitar de No deseados", fg) { toggle(this, "junk", k); show() }
-            item("trash", "Eliminar", red) {
+            item("trash", "Eliminar".tr, red) {
                 confirmDelete("Eliminar chat") { prefs(this).edit().putLong("del_$k", m.date).apply(); show() }
             }
         }
@@ -4993,20 +4993,20 @@ class MainActivity : Activity() {
         }
         val mms = "Abre un chat para usarlo"
         val soon = "Aún no está disponible"
-        option("camera", "Cámara", mms, if (behind == null && chat != null) ({ takePhoto() }) else null)
-        option("photos", "Fotos", mms, if (behind == null && chat != null) ({ showGallery() }) else null)
+        option("camera", "Cámara".tr, mms, if (behind == null && chat != null) ({ takePhoto() }) else null)
+        option("photos", "Fotos".tr, mms, if (behind == null && chat != null) ({ showGallery() }) else null)
         option("audio", "Audio", mms, if (behind == null && chat != null) ({ openVoice?.invoke() }) else null)
         option("store", "Store", soon) { openStore() }
         option("images", "#imágenes", mms, openGifs?.takeIf { behind == null })
         option("checkin", "Check In", mms, openCheck?.takeIf { behind == null })
         option("touch", "Digital Touch", mms, openTouch?.takeIf { behind == null })
         option("drawing", "Dibujo", soon, openDrawing?.takeIf { behind == null })
-        option("location", "Ubicación", soon) { shareLocation() }
+        option("location", "Ubicación".tr, soon) { shareLocation() }
         option("poll", "Encuestas", mms, openPoll?.takeIf { behind == null })
         option("memoji", "Memoji", soon, openPanel?.takeIf { behind == null }?.let { o -> { o(3) } })
         option("sticker", "Stickers", soon, openPanel?.takeIf { behind == null }?.let { o -> { o(1) } })
         val open = scheduler?.takeIf { behind == null }
-        option("later", "Enviar más tarde", soon, open?.let { o -> { o(null) } })
+        option("later", "Enviar más tarde".tr, soon, open?.let { o -> { o(null) } })
         val scroller = ScrollView(this).apply { addView(col); isVerticalScrollBarEnabled = false }
         sortable(col, scroller, dp(58))
         panel.addView(scroller, FrameLayout.LayoutParams(-1, -1))
@@ -5185,7 +5185,7 @@ class MainActivity : Activity() {
             .firstOrNull { it.value.date == m.date && it.key.isAttachedToWindow }?.let { textInside(it.key) }
         if (text == null) {
             val copy = label(body, 17f).apply { setTextIsSelectable(true); setPadding(dp(24), dp(12), dp(24), 0) }
-            iosAlert(this, dark, "Seleccionar texto", ScrollView(this).apply { addView(copy) }, listOf(Choice("Listo", blue)))
+            iosAlert(this, dark, "Seleccionar texto", ScrollView(this).apply { addView(copy) }, listOf(Choice("Listo".tr, blue)))
             return
         }
         text.setOnLongClickListener(null)
@@ -5321,8 +5321,8 @@ class MainActivity : Activity() {
         }
 
         val found = if (q.isEmpty()) emptyList() else all.filter { it.body.contains(q, true) }
-        if (found.isNotEmpty() && (section == "" || section == "Mensajes")) {
-            title("Mensajes", found.size > 3)
+        if (found.isNotEmpty() && (section == "" || section == "Mensajes".tr)) {
+            title("Mensajes".tr, found.size > 3)
             found.take(if (section == "") 3 else 100).forEach { m ->
                 val item = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(6), dp(16), dp(10))
@@ -5350,8 +5350,8 @@ class MainActivity : Activity() {
         }
 
         val media = all.filter { it.image != null && !it.image.endsWith("#audio") && (q.isEmpty() || it.body.contains(q, true) || who(it.address).name.contains(q, true)) }
-        if (media.isNotEmpty() && (section == "" || section == "Fotos")) {
-            title("Fotos", media.size > 4)
+        if (media.isNotEmpty() && (section == "" || section == "Fotos".tr)) {
+            title("Fotos".tr, media.size > 4)
             val grid = GridLayout(this).apply { columnCount = 2; setPadding(dp(11), 0, dp(11), 0) }
             val size = (resources.displayMetrics.widthPixels - dp(22)) / 2 - dp(10)
             media.take(if (section == "") 4 else 60).forEach { m ->
@@ -5373,8 +5373,8 @@ class MainActivity : Activity() {
             .filter { (url, m) -> url.contains(q, true) || m.body.contains(q, true) || who(m.address).name.contains(q, true) ||
                 Links.cached(url)?.title?.contains(q, true) == true }
             .distinctBy { it.first }
-        if (links.isNotEmpty() && (section == "" || section == "Enlaces")) {
-            title("Enlaces", links.size > 4)
+        if (links.isNotEmpty() && (section == "" || section == "Enlaces".tr)) {
+            title("Enlaces".tr, links.size > 4)
             val grid = GridLayout(this).apply { columnCount = 2; setPadding(dp(11), 0, dp(11), 0) }
             val tileWidth = (resources.displayMetrics.widthPixels - dp(22)) / 2 - dp(10)
             links.take(if (section == "") 4 else 100).forEach { (url, m) ->
@@ -5643,26 +5643,26 @@ class MainActivity : Activity() {
         if (poll != null) item("info_circle", "Detalles de la encuesta") {
             Encuesta.details(this, m.date, poll, dark, who(m.address).name, pollFace(m))
         }
-        item("reply", "Responder") { startReply(m) }
+        item("reply", "Responder".tr) { startReply(m) }
         item("sticker", "Añadir sticker") { openPanel?.let { it(1); stickerTarget = m } }
         // Editar y deshacer: solo texto mío enviado hace menos de 15 minutos
         if (poll == null && m.type != 1 && m.image == null &&
             System.currentTimeMillis() - m.date < 15 * DateUtils.MINUTE_IN_MILLIS) {
             card.addView(View(this).apply { setBackgroundColor(Color.argb(60, 142, 142, 147)) },
                 LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(4); bottomMargin = dp(4) })
-            item("compose", "Editar") { editSent(m) }
+            item("compose", "Editar".tr) { editSent(m) }
             item("arrow_uturn_left", "Deshacer envío") { changeSent(m, null) }
         }
         card.addView(View(this).apply { setBackgroundColor(Color.argb(60, 142, 142, 147)) },
             LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(4); bottomMargin = dp(4) })
-        if (poll == null) item("copy", "Copiar") {
+        if (poll == null) item("copy", "Copiar".tr) {
             getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("mensaje", body))
         }
         if (poll == null) item("translate", "Traducir") { open(Intent(Intent.ACTION_TRANSLATE).putExtra(Intent.EXTRA_TEXT, body)) }
         if (poll == null) item("select", "Seleccionar texto") {
             window.decorView.postDelayed({ selectInBubble(m, body) }, 380)
         }
-        item("more", "Más…") {
+        item("more", "Más…".tr) {
             // El menú se desvanece sobre la pantalla de selección en vez de cortarse
             val top = findViewById<FrameLayout>(android.R.id.content)
             val leaving = shade
@@ -6214,7 +6214,7 @@ class MainActivity : Activity() {
         val read = saved.getLong("read_$date", 0L)
         return when {
             read > 0L -> "Leído " + android.text.format.DateFormat.getTimeFormat(this).format(java.util.Date(read))
-            saved.getBoolean("delivered_$date", false) -> "Entregado"
+            saved.getBoolean("delivered_$date", false) -> "Entregado".tr
             else -> "Enviado"
         }
     }

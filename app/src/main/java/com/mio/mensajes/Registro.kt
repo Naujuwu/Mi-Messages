@@ -40,12 +40,12 @@ object Registro {
         val number = auth.currentUser?.phoneNumber
         if (number == null) askNumber(a, dark, auth, "")
         else iosAlert(a, dark, "Número registrado: $number", null, listOf(
-            Choice("Listo", blue),
+            Choice("Listo".tr, blue),
             Choice("Cerrar sesión", Color.rgb(255, 69, 58)) { Red.leave { auth.signOut() } }))
     }
 
     private fun notice(a: Activity, dark: Boolean, text: String) {
-        if (!a.isFinishing && !a.isDestroyed) iosAlert(a, dark, text, null, listOf(Choice("Listo", blue)))
+        if (!a.isFinishing && !a.isDestroyed) iosAlert(a, dark, text, null, listOf(Choice("Listo".tr, blue)))
     }
 
     private fun field(a: Activity, dark: Boolean, tip: String, type: Int, value: String) = EditText(a).apply {
@@ -63,7 +63,7 @@ object Registro {
                     input.post { askNumber(a, dark, auth, number) }
                 } else send(a, dark, auth, number)
             },
-            Choice("Cancelar")))
+            Choice("Cancelar".tr)))
     }
 
     private fun send(a: Activity, dark: Boolean, auth: FirebaseAuth, number: String) {
@@ -104,7 +104,7 @@ object Registro {
                 if (code.length != 6) input.post { askCode(a, dark, auth, id) }
                 else signIn(a, dark, auth, PhoneAuthProvider.getCredential(id, code), id)
             },
-            Choice("Cancelar")))
+            Choice("Cancelar".tr)))
     }
 
     private fun signIn(a: Activity, dark: Boolean, auth: FirebaseAuth, credential: PhoneAuthCredential, id: String?) {

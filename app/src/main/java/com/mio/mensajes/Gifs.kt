@@ -277,11 +277,11 @@ object Gifs {
             AlertDialog.Builder(c).setTitle("Clave de GIPHY")
                 .setMessage("Créala gratis en developers.giphy.com (tipo API) y pégala aquí.")
                 .setView(input)
-                .setPositiveButton("Guardar") { _, _ ->
+                .setPositiveButton("Guardar".tr) { _, _ ->
                     prefs(c).edit().putString("giphy", input.text.toString().trim()).apply()
                     load("")
                 }
-                .setNegativeButton("Cancelar", null).show()
+                .setNegativeButton("Cancelar".tr, null).show()
         }
 
         load = load@{ query ->

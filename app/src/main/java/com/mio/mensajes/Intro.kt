@@ -120,10 +120,10 @@ class Intro(private val activity: Activity, private val finished: () -> Unit) {
             topMargin = dp(28); bottomMargin = dp(8)
         })
         body.addView(text(step.detail, 13f, gray))
-        body.addView(button("Continuar", blue, Color.WHITE) {
+        body.addView(button("Continuar".tr, blue, Color.WHITE) {
             if (!waiting) { waiting = true; activity.requestPermissions(step.permissions, REQUEST) }
         }, LinearLayout.LayoutParams(-1, dp(50)).apply { topMargin = dp(18) })
-        body.addView(button("Ahora no", if (dark) Color.rgb(44, 44, 46) else Color.WHITE, fg) {
+        body.addView(button("Ahora no".tr, if (dark) Color.rgb(44, 44, 46) else Color.WHITE, fg) {
             if (!waiting) next()
         }, LinearLayout.LayoutParams(-1, dp(50)).apply { topMargin = dp(10) })
         screen.addView(body, LinearLayout.LayoutParams(-1, -2))

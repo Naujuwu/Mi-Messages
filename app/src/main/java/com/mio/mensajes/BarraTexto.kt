@@ -234,24 +234,24 @@ object BarraTexto {
             val phone = Regex("\\+?\\d[\\d ()-]{5,}\\d").find(t)?.value
             if (mail.find()) {
                 val found = mail.group()
-                list.add(Accion("Correo") { go(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:$found"))) })
+                list.add(Accion("Correo".tr) { go(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:$found"))) })
             } else if (web.find()) {
                 val found = web.group()
-                list.add(Accion("Abrir enlace") {
+                list.add(Accion("Abrir enlace".tr) {
                     go(Intent(Intent.ACTION_VIEW, Uri.parse(if ("://" in found) found else "https://$found")))
                 })
             }
             if (phone != null && phone.count { it.isDigit() } in 7..15) {
-                list.add(Accion("Llamar") { go(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", phone, null))) })
-                list.add(Accion("Añadir contacto") {
+                list.add(Accion("Llamar".tr) { go(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", phone, null))) })
+                list.add(Accion("Añadir contacto".tr) {
                     go(Intent(Intent.ACTION_INSERT).setType("vnd.android.cursor.dir/contact").putExtra("phone", phone))
                 })
             }
             if (Regex("(?i)\\b(calle|carrera|cra|cll|avenida|av|diagonal|transversal)\\b\\.? *\\d").containsMatchIn(t))
-                list.add(Accion("Ver en mapa") { go(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(t)))) })
+                list.add(Accion("Ver en mapa".tr) { go(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(t)))) })
             if (Regex("(?i)(\\b\\d{1,2}:\\d{2}\\b|\\b\\d{1,2}/\\d{1,2}\\b|\\b(mañana|lunes|martes|miércoles|jueves|viernes|sábado|domingo)\\b)")
                     .containsMatchIn(t))
-                list.add(Accion("Crear evento") {
+                list.add(Accion("Crear evento".tr) {
                     go(Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI).putExtra(CalendarContract.Events.TITLE, t))
                 })
             return list
@@ -363,20 +363,20 @@ object BarraTexto {
             val selected = from() != to()
             val s = if (selected) chosen() else ""
             val main = ArrayList<Accion>()
-            if (edit && selected) main.add(system("Cortar", "✂︎", android.R.id.cut))
-            if (selected) main.add(system("Copiar", "⧉", android.R.id.copy))
+            if (edit && selected) main.add(system("Cortar".tr, "✂︎", android.R.id.cut))
+            if (selected) main.add(system("Copiar".tr, "⧉", android.R.id.copy))
             if (edit && c.getSystemService(ClipboardManager::class.java).hasPrimaryClip())
-                main.add(system("Pegar", "📋", android.R.id.paste))
-            if (to() - from() < text.length()) main.add(system("Seleccionar todo", "▣", android.R.id.selectAll, keep = true))
+                main.add(system("Pegar".tr, "📋", android.R.id.paste))
+            if (to() - from() < text.length()) main.add(system("Seleccionar todo".tr, "▣", android.R.id.selectAll, keep = true))
             val first = ArrayList<Accion>()
             if (selected) extras(text).forEach { (name, run) -> first.add(Accion(name) { hide(); run() }) }
             val more = ArrayList<Accion>()
             if (selected) {
-                more.add(Accion("Compartir…") {
-                    go(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, s), "Compartir"))
+                more.add(Accion("Compartir…".tr) {
+                    go(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, s), "Compartir".tr))
                 })
                 more.addAll(smart(s))
-                more.add(Accion("Buscar") {
+                more.add(Accion("Buscar".tr) {
                     go(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(s))))
                 })
                 if (edit) {
@@ -387,8 +387,8 @@ object BarraTexto {
                 more.addAll(apps(s))
             }
             if (edit && text.length() > 0) {
-                more.add(system("Deshacer", null, android.R.id.undo, keep = true))
-                more.add(system("Rehacer", null, android.R.id.redo, keep = true))
+                more.add(system("Deshacer".tr, null, android.R.id.undo, keep = true))
+                more.add(system("Rehacer".tr, null, android.R.id.redo, keep = true))
             }
             if (main.isEmpty() && more.isEmpty()) return
             val screen = c.resources.displayMetrics
@@ -475,7 +475,7 @@ object BarraTexto {
                 top.addView(LinearLayout(c).apply {
                     orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
                     addView(words(a.icono ?: "•", 22f).apply { gravity = Gravity.CENTER })
-                    addView(words(a.nombre.replace("Seleccionar todo", "Todo"), 12f).apply { gravity = Gravity.CENTER })
+                    addView(words(a.nombre.replace("Seleccionar todo".tr, "Todo".tr), 12f).apply { gravity = Gravity.CENTER })
                     setOnClickListener { a.run() }
                 }, LinearLayout.LayoutParams(0, dp(58), 1f))
             }

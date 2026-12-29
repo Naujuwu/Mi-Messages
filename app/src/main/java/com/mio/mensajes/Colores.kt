@@ -52,7 +52,7 @@ fun pickColor(a: Activity, dark: Boolean, initial: Int, done: (Int) -> Unit) {
     button("✕", Gravity.START) { dialog.dismiss() }
     head.addView(text("Colores", 18f).apply { typeface = android.graphics.Typeface.DEFAULT_BOLD },
         FrameLayout.LayoutParams(-2, dp(40), Gravity.CENTER))
-    button("Listo", Gravity.END) { dialog.dismiss(); done(color and 0xFFFFFF) }
+    button("Listo".tr, Gravity.END) { dialog.dismiss(); done(color and 0xFFFFFF) }
     panel.addView(head)
 
     val grid = ColorGrid(a) { choose(it) }

@@ -233,7 +233,7 @@ object CheckIn {
             gravity = Gravity.CENTER; setPadding(0, dp(c, 10), 0, 0)
         })
         box.addView(text(c, detail, 16f, ink).apply { gravity = Gravity.CENTER })
-        box.addView(text(c, "Editar", 15f, Color.BLACK, true).apply {
+        box.addView(text(c, "Editar".tr, 15f, Color.BLACK, true).apply {
             gravity = Gravity.CENTER; background = shape(c, yellow, 20)
             setPadding(dp(c, 34), 0, dp(c, 34), 0); setOnClickListener { change() }
         }, LinearLayout.LayoutParams(-2, dp(c, 40)).apply { topMargin = dp(c, 18) })
@@ -363,8 +363,8 @@ object CheckIn {
             if (token.isNotEmpty()) { pickDestination(a, dark, token, here(), place?.second, ::chose); return }
             val field = EditText(a).apply { hint = "Dirección o lugar"; isSingleLine = true }
             android.app.AlertDialog.Builder(a).setTitle("Destino").setView(field)
-                .setNegativeButton("Cancelar", null)
-                .setPositiveButton("Buscar") { _, _ ->
+                .setNegativeButton("Cancelar".tr, null)
+                .setPositiveButton("Buscar".tr) { _, _ ->
                     val query = field.text.toString().trim()
                     if (query.isNotEmpty()) Thread {
                         val found = try {
@@ -473,7 +473,7 @@ object CheckIn {
             LinearLayout.LayoutParams(-1, 0, 1f))
         fill()
 
-        // Primera vez: explicación con "Continuar"
+        // Primera vez: explicación con "Continuar".tr
         val root = FrameLayout(a).apply { addView(page) }
         if (!prefs(a).getBoolean("checkin_intro", false)) {
             page.visibility = View.INVISIBLE
@@ -490,7 +490,7 @@ object CheckIn {
             intro.addView(text(a, "Confirmas al llegar o al terminar el temporizador. Si no lo haces, se envía " +
                 "un aviso. Tu teléfono debe estar encendido y con señal; no sustituye a una llamada de emergencia.",
                 15f, gray).apply { gravity = Gravity.CENTER })
-            intro.addView(text(a, "Continuar", 17f, Color.WHITE, true).apply {
+            intro.addView(text(a, "Continuar".tr, 17f, Color.WHITE, true).apply {
                 gravity = Gravity.CENTER; background = shape(a, blue, 26)
                 setOnClickListener {
                     prefs(a).edit().putBoolean("checkin_intro", true).apply()

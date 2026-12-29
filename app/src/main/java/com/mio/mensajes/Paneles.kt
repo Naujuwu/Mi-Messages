@@ -146,7 +146,7 @@ class StickerPanel(
 
     private val sections = listOf("SMILEYS Y PERSONAS", "ANIMALES Y NATURALEZA", "COMIDA Y BEBIDA",
         "ACTIVIDAD", "VIAJES Y LUGARES", "OBJETOS", "SÍMBOLOS", "BANDERAS")
-    private val names = listOf("Recientes", "Stickers", "Emojis", "Memojis")
+    private val names = listOf("Recientes".tr, "Stickers", "Emojis", "Memojis")
     private val list = LinearLayout(c).apply { orientation = VERTICAL; visibility = View.GONE }
 
     private fun order(): MutableList<Int> {
@@ -286,7 +286,7 @@ class StickerPanel(
         val row = BarraTexto.pildora(c, listOf<Triple<String, Int?, () -> Unit>>(
             Triple("Reordenar", null) { window.dismiss(); moving = path; title.text = "TOCA EL NUEVO LUGAR" },
             Triple("Añadir efecto", null) { window.dismiss(); effectEditor(path) },
-            Triple("Eliminar", Color.rgb(255, 69, 58)) { window.dismiss(); File(path).delete(); select(1) }))
+            Triple("Eliminar".tr, Color.rgb(255, 69, 58)) { window.dismiss(); File(path).delete(); select(1) }))
         row.measure(0, 0)
         window = android.widget.PopupWindow(row, row.measuredWidth, row.measuredHeight, false)
         window.isOutsideTouchable = true
@@ -327,9 +327,9 @@ class StickerPanel(
         val screen = LinearLayout(c).apply {
             orientation = VERTICAL; isClickable = true
             addView(LinearLayout(c).apply {
-                addView(button("Cancelar") { closeEditor?.invoke() })
+                addView(button("Cancelar".tr) { closeEditor?.invoke() })
                 addView(View(c), LayoutParams(0, 1, 1f))
-                addView(button("Listo") {
+                addView(button("Listo".tr) {
                     closeEditor?.invoke()
                     if (chosen != 0) {
                         File(File(c.filesDir, "stickers"), "${System.currentTimeMillis()}.png").outputStream()

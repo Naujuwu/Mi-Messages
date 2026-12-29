@@ -114,5 +114,5 @@ fun binAction(c: Context, dark: Boolean, chosen: HashSet<Long>, recover: Boolean
     iosAlert(c, dark, if (recover) "Se recuperarán estos mensajes." else "Se borrarán para siempre.", null, listOf(
         Choice((if (recover) "Recuperar " else "Borrar ") + words,
             if (recover) Color.rgb(10, 132, 255) else Color.rgb(255, 69, 58), run),
-        Choice("Cancelar")))
+        Choice("Cancelar".tr)))
 }
