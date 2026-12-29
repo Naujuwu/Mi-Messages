@@ -1125,7 +1125,6 @@ class MainActivity : Activity() {
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
-        BarraTexto.watch(window.decorView)
         BarraTexto.blocked = { effectsPanel?.parent != null }
         BarraTexto.extras = { v ->
             val input = field
@@ -1147,6 +1146,7 @@ class MainActivity : Activity() {
         Later.scheduleAll(this)
         if (b == null) read(intent)
         show()
+        BarraTexto.watch(window.decorView)
         // Primero las tarjetas de permisos; al terminar, lo de SMS
         if (prefs(this).getBoolean("intro_done", false)) setup()
         else intro = Intro(this) { intro = null; setup() }.also { it.start() }
