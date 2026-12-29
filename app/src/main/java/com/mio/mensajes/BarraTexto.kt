@@ -48,6 +48,8 @@ object BarraTexto {
 
     /** Un toque fuera del texto seleccionado cierra la barra y sus tiradores. */
     fun touched(x: Float, y: Float) {
+        // Con el panel de efectos abierto, tocar sus botones no debe borrar la selección
+        if (blocked()) return
         val modo = current ?: return
         val at = IntArray(2)
         modo.text.getLocationOnScreen(at)
