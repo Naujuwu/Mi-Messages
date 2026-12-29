@@ -1126,6 +1126,13 @@ class MainActivity : Activity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         BarraTexto.blocked = { effectsPanel?.parent != null }
+        BarraTexto.format = { v ->
+            val input = field
+            if (input != null && v === input) ({ kind: Int ->
+                Efectos.toggle(input.text, minOf(input.selectionStart, input.selectionEnd),
+                    maxOf(input.selectionStart, input.selectionEnd), kind)
+            }) else null
+        }
         BarraTexto.extras = { v ->
             val input = field
             if (input != null && v === input) listOf("Efectos de texto" to { openEffects?.invoke(input); Unit })
@@ -5122,6 +5129,7 @@ class MainActivity : Activity() {
         text.setTextIsSelectable(true)
         text.highlightColor = Color.argb(110, 90, 170, 255)
         BarraTexto.attach(text)
+        if (m.type != 1) text.highlightColor = Color.argb(90, 255, 255, 255)
         // Al terminar, el globo recupera sus toques normales
         BarraTexto.onEnd = { window.decorView.post { fill() } }
         text.post {

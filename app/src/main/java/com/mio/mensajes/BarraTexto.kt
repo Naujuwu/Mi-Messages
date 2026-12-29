@@ -6,6 +6,13 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
+import android.view.MotionEvent
+import android.graphics.drawable.Drawable
+import android.graphics.Typeface
+import android.graphics.PixelFormat
+import android.graphics.Paint
+import android.graphics.ColorFilter
+import android.graphics.Canvas
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
@@ -31,6 +38,8 @@ object BarraTexto {
     var extras: (TextView) -> List<Pair<String, () -> Unit>> = { emptyList() }
     var blocked: () -> Boolean = { false }
     var onEnd: (() -> Unit)? = null
+    /** Negrita, cursiva, subrayado y tachado (0..3); null si el campo no admite formato. */
+    var format: (TextView) -> ((Int) -> Unit)? = { null }
 
     /** La misma píldora para otros menús flotantes (stickers). */
     fun pildora(c: Context, items: List<Triple<String, Int?, () -> Unit>>): View {
@@ -67,12 +76,64 @@ object BarraTexto {
         val modo = Modo(text)
         text.customSelectionActionModeCallback = modo
         text.customInsertionActionModeCallback = modo
+        selectors(text)
+    }
+
+    // Tiradores, cursor y marcado propios
+    private fun selectors(text: TextView) {
+        val d = text.resources.displayMetrics.density
+        val blue = Color.rgb(10, 132, 255)
+        // Android fija la punta a 3/4 (izquierdo), 1/4 (derecho) o al centro del dibujo
+        fun handle(tip: Float) = object : Drawable() {
+            private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = blue }
+            override fun draw(canvas: Canvas) {
+                val x = bounds.left + bounds.width() * tip
+                canvas.drawRect(x - d, bounds.top.toFloat(), x + d, bounds.top + 10 * d, paint)
+                canvas.drawCircle(x, bounds.top + 14 * d, 7 * d, paint)
+            }
+            override fun getIntrinsicWidth() = (28 * d).toInt()
+            override fun getIntrinsicHeight() = (30 * d).toInt()
+            override fun setAlpha(alpha: Int) { paint.alpha = alpha }
+            override fun setColorFilter(filter: ColorFilter?) { paint.colorFilter = filter }
+            @Deprecated("Deprecated in Java")
+            override fun getOpacity() = PixelFormat.TRANSLUCENT
+        }
+        text.setTextSelectHandleLeft(handle(0.75f))
+        text.setTextSelectHandleRight(handle(0.25f))
+        text.setTextSelectHandle(handle(0.5f))
+        if (text is EditText) {
+            text.highlightColor = Color.argb(90, 10, 132, 255)
+            text.textCursorDrawable = GradientDrawable().apply { setColor(blue); setSize((2 * d).toInt(), 0) }
+        }
     }
 
     private class Modo(val text: TextView) : ActionMode.Callback {
         private var bar: PopupWindow? = null
         private var mode: ActionMode? = null
         private var open = false
+        private var right = 0
+        private var last = Triple(-1, -1, 0)
+        private val show = Runnable { draw() }
+        private val watcher = ViewTreeObserver.OnPreDrawListener {
+            val now = state()
+            if (now != last) {
+                if (now.first != last.first || now.second != last.second) open = false
+                last = now; later()
+            }
+            true
+        }
+
+        private fun state(): Triple<Int, Int, Int> {
+            val at = IntArray(2)
+            text.getLocationInWindow(at)
+            return Triple(text.selectionStart, text.selectionEnd, at[1] - text.scrollY)
+        }
+
+        private fun later() {
+            hide()
+            text.removeCallbacks(show)
+            text.postDelayed(show, 280)
+        }
         private val c get() = text.context
         private val dark get() = c.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
         private val ink get() = if (dark) Color.WHITE else Color.BLACK
@@ -80,13 +141,16 @@ object BarraTexto {
 
         override fun onCreateActionMode(m: ActionMode, menu: Menu): Boolean {
             mode = m; open = false; menu.clear()
-            text.post { draw() }
+            last = state()
+            text.viewTreeObserver.addOnPreDrawListener(watcher)
+            later()
             return true
         }
 
         // El menú del sistema queda vacío: solo se ven los tiradores y esta barra
         override fun onPrepareActionMode(m: ActionMode, menu: Menu): Boolean {
-            menu.clear(); text.post { draw() }
+            menu.clear()
+            if (bar == null) later()
             return true
         }
 
@@ -94,6 +158,8 @@ object BarraTexto {
 
         override fun onDestroyActionMode(m: ActionMode) {
             mode = null; hide()
+            text.removeCallbacks(show)
+            text.viewTreeObserver.removeOnPreDrawListener(watcher)
             onEnd?.also { onEnd = null; it() }
         }
 
@@ -156,6 +222,14 @@ object BarraTexto {
             }
         }
 
+        private fun change(name: String, turn: (String) -> String) = Accion(name) {
+            val a = from()
+            val b = to()
+            hide()
+            (text as? EditText)?.text?.replace(a, b, turn(chosen()))
+            mode?.finish()
+        }
+
         private fun draw() {
             hide()
             if (mode == null || !text.isAttachedToWindow || text.layout == null || blocked()) return
@@ -179,7 +253,16 @@ object BarraTexto {
                 more.add(Accion("Buscar") {
                     go(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(s))))
                 })
+                if (edit) {
+                    more.add(change("MAYÚSCULAS") { it.uppercase() })
+                    more.add(change("minúsculas") { it.lowercase() })
+                    more.add(change("Capitalizar") { t -> t.lowercase().replace(Regex("(^|\\s)\\p{L}")) { it.value.uppercase() } })
+                }
                 more.addAll(apps(s))
+            }
+            if (edit) {
+                more.add(system("Deshacer", null, android.R.id.undo, keep = true))
+                more.add(system("Rehacer", null, android.R.id.redo, keep = true))
             }
             if (main.isEmpty() && more.isEmpty()) return
             val screen = c.resources.displayMetrics
@@ -194,12 +277,29 @@ object BarraTexto {
             val bottom = at[1] + text.totalPaddingTop - text.scrollY + layout.getLineBottom(layout.getLineForOffset(to()))
             var y = top - height - dp(10)
             if (y < dp(40)) y = minOf(bottom + dp(36), screen.heightPixels - height - dp(40)).coerceAtLeast(dp(40))
+            // La píldora se centra en la selección; el menú sale desde su lado derecho
+            val line = layout.getLineForOffset(from())
+            val end = if (layout.getLineForOffset(to()) == line) layout.getPrimaryHorizontal(to()) else layout.getLineRight(line)
+            val middle = at[0] + text.totalPaddingLeft - text.scrollX +
+                ((layout.getPrimaryHorizontal(from()) + end) / 2).toInt()
+            val x = (if (open) right - view.measuredWidth else middle - view.measuredWidth / 2)
+                .coerceIn(dp(8), maxOf(dp(8), text.rootView.width - view.measuredWidth - dp(8)))
+            if (!open) right = x + view.measuredWidth
+            view.alpha = 0f; view.scaleX = 0.92f; view.scaleY = 0.92f
             bar = PopupWindow(view, view.measuredWidth, height, false).apply {
                 inputMethodMode = PopupWindow.INPUT_METHOD_NOT_NEEDED
                 isClippingEnabled = false
                 setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-                showAtLocation(text, Gravity.NO_GRAVITY, ((text.rootView.width - view.measuredWidth) / 2).coerceAtLeast(0), y)
+                if (open) {
+                    // Un toque fuera del menú vuelve a la píldora
+                    isOutsideTouchable = true
+                    setTouchInterceptor { _, e ->
+                        if (e.actionMasked == MotionEvent.ACTION_OUTSIDE) { open = false; later(); true } else false
+                    }
+                }
+                showAtLocation(text, Gravity.NO_GRAVITY, x, y)
             }
+            view.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(140).start()
         }
 
         private fun glass(radius: Int) = GradientDrawable().apply {
@@ -254,6 +354,21 @@ object BarraTexto {
                 }, LinearLayout.LayoutParams(0, dp(58), 1f))
             }
             if (main.isNotEmpty()) { column.addView(top); column.addView(line(false)) }
+            val apply = format(text)
+            if (apply != null && from() != to()) {
+                val styles = LinearLayout(c)
+                listOf("B", "I", "U", "S").forEachIndexed { i, letter ->
+                    styles.addView(words(letter, 20f).apply {
+                        gravity = Gravity.CENTER
+                        if (i == 0) typeface = Typeface.DEFAULT_BOLD
+                        if (i == 1) setTypeface(typeface, Typeface.ITALIC)
+                        if (i == 2) paintFlags = paintFlags or Paint.UNDERLINE_TEXT_FLAG
+                        if (i == 3) paintFlags = paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
+                        setOnClickListener { apply(i) }
+                    }, LinearLayout.LayoutParams(0, dp(44), 1f))
+                }
+                column.addView(styles); column.addView(line(false))
+            }
             more.forEach { a ->
                 column.addView(words(a.nombre, 17f, a.color ?: ink).apply {
                     gravity = Gravity.CENTER_VERTICAL; setPadding(dp(26), 0, dp(26), 0); setOnClickListener { a.run() }

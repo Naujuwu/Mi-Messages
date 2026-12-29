@@ -99,7 +99,7 @@ object Efectos {
         })
     }
 
-    private fun toggle(text: Editable, start: Int, end: Int, kind: Int) {
+    fun toggle(text: Editable, start: Int, end: Int, kind: Int) {
         val inside = text.getSpans(start, end, Fx::class.java)
         val active = inside.any { it.kind == kind }
         // Formatos combinables; efecto animado solo uno, como en iOS
