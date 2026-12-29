@@ -109,6 +109,18 @@ object Red {
             changed?.invoke()
             return true
         }
+        if (kind == "edit" || kind == "unsend") {
+            if (self) return true
+            val quote = doc.getString("quote").orEmpty()
+            val date = find(c, from, quote, true, doc.getLong("ref") ?: return true)
+            val where = "date=? AND body=? AND type=1"
+            val args = arrayOf("$date", quote)
+            if (kind == "unsend") c.contentResolver.delete(Telephony.Sms.CONTENT_URI, where, args)
+            else c.contentResolver.update(Telephony.Sms.CONTENT_URI,
+                ContentValues().apply { put(Telephony.Sms.BODY, doc.getString("value").orEmpty()) }, where, args)
+            refreshMessages(c) { changed?.invoke() }
+            return true
+        }
         val data = doc.getBlob("data")
         if (data != null) {
             val type = doc.getString("type") ?: return true

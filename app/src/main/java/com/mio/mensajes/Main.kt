@@ -4990,6 +4990,35 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun editSent(m: Msg) {
+        val box = EditText(this).apply {
+            setText(Efectos.clean(m.raw)); setSelection(length()); setTextColor(fg)
+            setPadding(dp(24), dp(12), dp(24), dp(12))
+        }
+        iosAlert(this, dark, "Editar mensaje", box, listOf(Choice("Guardar", blue) {
+            val text = box.text.toString().trim()
+            if (text.isNotEmpty() && text != Efectos.clean(m.raw)) changeSent(m, text)
+        }, Choice("Cancelar")))
+    }
+
+    // Sin texto nuevo se deshace el envío. Por SMS solo cambia en este teléfono
+    private fun changeSent(m: Msg, text: String?) {
+        val where = "date=? AND body=? AND type!=1"
+        val args = arrayOf("${m.date}", m.raw)
+        val uri = android.provider.Telephony.Sms.CONTENT_URI
+        val done = try {
+            if (text == null) contentResolver.delete(uri, where, args)
+            else contentResolver.update(uri, android.content.ContentValues().apply { put("body", text) }, where, args)
+        } catch (e: Exception) { 0 }
+        if (done == 0) {
+            Toast.makeText(this, "No se pudo cambiar el mensaje", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (prefs(this).getBoolean("net_${m.date}", false)) Red.mark(this, m, if (text == null) "unsend" else "edit", text)
+        else Toast.makeText(this, "Por SMS solo cambia en tu teléfono", Toast.LENGTH_LONG).show()
+        refreshMessages(this) { fill() }
+    }
+
     private var selecting: Pair<View, android.view.ActionMode>? = null
 
     private fun textInside(v: View): TextView? {
@@ -5594,6 +5623,14 @@ class MainActivity : Activity() {
         }
         item("reply", "Responder") { startReply(m) }
         item("sticker", "Añadir sticker") { openPanel?.let { it(1); stickerTarget = m } }
+        // Editar y deshacer: solo texto mío enviado hace menos de 15 minutos
+        if (poll == null && m.type != 1 && m.image == null &&
+            System.currentTimeMillis() - m.date < 15 * DateUtils.MINUTE_IN_MILLIS) {
+            card.addView(View(this).apply { setBackgroundColor(Color.argb(60, 142, 142, 147)) },
+                LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(4); bottomMargin = dp(4) })
+            item("compose", "Editar") { editSent(m) }
+            item("arrow_uturn_left", "Deshacer envío") { changeSent(m, null) }
+        }
         card.addView(View(this).apply { setBackgroundColor(Color.argb(60, 142, 142, 147)) },
             LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(4); bottomMargin = dp(4) })
         if (poll == null) item("copy", "Copiar") {

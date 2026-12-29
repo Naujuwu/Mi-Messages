@@ -69,6 +69,7 @@ class StickerPanel(
     private var editing = false
     var dragFactory: ((String, Int?) -> StickerDrag)? = null
     var used: (String) -> Unit = {}
+    private var moving: String? = null
     private val editButton = c.text("EDITAR", 13f, dim).apply {
         typeface = Typeface.DEFAULT_BOLD
         background = c.shape(Color.argb(50, 142, 142, 147), 14)
@@ -130,6 +131,13 @@ class StickerPanel(
             val value = items[i]
             if (value == "" || value.startsWith("§")) return@setOnItemClickListener
             if (value == "＋") addSticker()
+            else if (moving != null && tab == 1) {
+                // Reordenar: el sticker elegido pasa al lugar tocado
+                val order = mine().toMutableList()
+                val to = order.indexOf(value)
+                if (to >= 0 && order.remove(moving)) { order.add(to, moving!!); saveOrder(order) }
+                moving = null; select(1)
+            }
             else if (tab == 1 || tab == 3 || value.startsWith("/")) sendSticker(value, if (tab == 3) circle(i) else null)
             else insert(value)
         }
@@ -243,8 +251,7 @@ class StickerPanel(
                 if (!cancelled) used(held)
                 val path = held
                 if (still && e.actionMasked == MotionEvent.ACTION_UP && path.startsWith("/") && tab == 1)
-                    iosAlert(c, dark, "¿Borrar este sticker?", null, listOf(
-                        Choice("Borrar", Color.rgb(255, 69, 58)) { File(path).delete(); select(1) }, Choice("Cancelar")), dim = true)
+                    bubble(grid.getChildAt(items.indexOf(path) - grid.firstVisiblePosition) ?: grid, path)
             }
             true
         }
@@ -262,7 +269,77 @@ class StickerPanel(
     }
 
     private fun circle(i: Int) = Color.HSVToColor(90, floatArrayOf(i * 47f % 360, 0.7f, 1f))
-    private fun mine() = File(c.filesDir, "stickers").listFiles()?.map { it.path }?.sortedDescending() ?: emptyList()
+    // Los nuevos van primero; los demás según el orden guardado
+    private fun mine(): List<String> {
+        val all = File(c.filesDir, "stickers").listFiles()?.map { it.path }?.sortedDescending() ?: emptyList()
+        val order = prefs(c).getString("stickerOrder", "")!!.split("\n")
+        return all.sortedBy { order.indexOf(it) }
+    }
+
+    private fun saveOrder(order: List<String>) =
+        prefs(c).edit().putString("stickerOrder", order.joinToString("\n")).apply()
+
+    // Burbuja oscura sobre el sticker: reordenar, añadir efecto o eliminar
+    private fun bubble(anchor: View, path: String, effects: Boolean = false) {
+        lateinit var window: android.widget.PopupWindow
+        val row = LinearLayout(c).apply { background = c.shape(Color.rgb(28, 28, 30), 14); elevation = c.px(6).toFloat() }
+        fun cell(name: String, color: Int = Color.WHITE, run: () -> Unit) {
+            if (row.childCount > 0) row.addView(View(c).apply { setBackgroundColor(Color.argb(80, 255, 255, 255)) },
+                LayoutParams(1, -1))
+            row.addView(c.text(name, 15f, color).apply {
+                gravity = Gravity.CENTER; setPadding(c.px(14), 0, c.px(14), 0)
+                setOnClickListener { window.dismiss(); run() }
+            }, LayoutParams(-2, c.px(46)))
+        }
+        if (effects) listOf("Contorno", "Cómic", "Vivo").forEach { name -> cell(name) { effect(path, name) } }
+        else {
+            cell("Reordenar") { moving = path; title.text = "TOCA EL NUEVO LUGAR" }
+            cell("Añadir efecto") { bubble(anchor, path, true) }
+            cell("Eliminar", Color.rgb(255, 69, 58)) { File(path).delete(); select(1) }
+        }
+        row.measure(0, 0)
+        window = android.widget.PopupWindow(row, row.measuredWidth, c.px(46), false)
+        window.isOutsideTouchable = true
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        val at = IntArray(2); anchor.getLocationInWindow(at)
+        val x = (at[0] + anchor.width / 2 - row.measuredWidth / 2)
+            .coerceIn(c.px(8), maxOf(c.px(8), rootView.width - row.measuredWidth - c.px(8)))
+        window.showAtLocation(this, Gravity.NO_GRAVITY, x, at[1] - c.px(52))
+    }
+
+    // El efecto se guarda como un sticker nuevo; el original se conserva
+    private fun effect(path: String, name: String) {
+        val source = BitmapFactory.decodeFile(path) ?: return
+        val edge = if (name == "Contorno") maxOf(4, maxOf(source.width, source.height) / 24) else 0
+        val out = android.graphics.Bitmap.createBitmap(source.width + edge * 2, source.height + edge * 2,
+            android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(out)
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
+        if (name == "Contorno") {
+            paint.colorFilter = android.graphics.PorterDuffColorFilter(Color.WHITE, android.graphics.PorterDuff.Mode.SRC_IN)
+            for (i in 0 until 32) {
+                val angle = i * Math.PI / 16
+                canvas.drawBitmap(source, edge + (Math.cos(angle) * edge).toFloat(), edge + (Math.sin(angle) * edge).toFloat(), paint)
+            }
+            paint.colorFilter = null
+        } else paint.colorFilter = android.graphics.ColorMatrixColorFilter(
+            android.graphics.ColorMatrix().apply { setSaturation(if (name == "Vivo") 1.8f else 1.4f) })
+        canvas.drawBitmap(source, edge.toFloat(), edge.toFloat(), paint)
+        if (name == "Cómic") {
+            // Pocos tonos por color, como en una historieta
+            val pixels = IntArray(out.width * out.height)
+            out.getPixels(pixels, 0, out.width, 0, 0, out.width, out.height)
+            fun step(v: Int) = (v + 32) / 64 * 255 / 4
+            for (i in pixels.indices) {
+                val v = pixels[i]
+                pixels[i] = Color.argb(Color.alpha(v), step(Color.red(v)), step(Color.green(v)), step(Color.blue(v)))
+            }
+            out.setPixels(pixels, 0, out.width, 0, 0, out.width, out.height)
+        }
+        File(File(c.filesDir, "stickers"), "${System.currentTimeMillis()}.png").outputStream()
+            .use { out.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        select(1)
+    }
 
     fun select(n: Int) {
         tab = n; editing = false
