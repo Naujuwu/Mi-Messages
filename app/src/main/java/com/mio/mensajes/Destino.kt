@@ -144,7 +144,7 @@ moved();
         setOnClickListener {
             val spot = chosen
             if (spot == null) Toast.makeText(a, "El mapa aún no carga", Toast.LENGTH_SHORT).show()
-            else { dialog.dismiss(); done(name, spot) }
+            else { done(name, spot); dialog.dismiss() }
         }
     }, LinearLayout.LayoutParams(-1, px(48)).apply { topMargin = px(10) })
     root.addView(card, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { setMargins(px(12), 0, px(12), px(12)) })

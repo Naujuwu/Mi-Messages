@@ -221,7 +221,14 @@ object CheckIn {
             }
         }
         fun chose(name: String, spot: Location) {
-            place = name to spot; extra = 0; real.clear(); fill(); routes()
+            place = name to spot; extra = 0; real.clear()
+            // Si algo falla al pintar el destino, se muestra en vez de quedar la pantalla igual
+            try {
+                arrive = true; fill(); routes()
+                Toast.makeText(a, "Destino: $name", Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                Toast.makeText(a, "No se pudo poner el destino: $e", Toast.LENGTH_LONG).show()
+            }
         }
         fun search() {
             if (token.isNotEmpty()) { pickDestination(a, dark, token, here(), place?.second, ::chose); return }

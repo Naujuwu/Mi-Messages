@@ -2781,6 +2781,7 @@ class MainActivity : Activity() {
     private fun closeProfile() {
         val root = findViewById<FrameLayout>(android.R.id.content)
         lifted?.alpha = 1f; lifted = null; dismiss = null
+        root.findViewWithTag<View>("menu")?.let { root.removeView(it) }
         popup?.let { popup = null; it.dismiss() }
         composing = false
         val gone = sheet
@@ -3233,39 +3234,27 @@ class MainActivity : Activity() {
             holder.rootView.rootWindowInsets?.getInsets(WindowInsets.Type.systemBars())?.bottom
                 ?: window.decorView.rootWindowInsets?.getInsets(WindowInsets.Type.systemBars())?.bottom ?: 0
         else window.decorView.rootWindowInsets?.systemWindowInsetBottom ?: 0
-        val button = button("filter", fg, glassTint(dark)) {}.apply {
-            this.tag = "filtro"; contentDescription = "Filtrar"
-            setOnClickListener { mediaMenu(it, to) }
+        val page = holder.getChildAt(0)
+        val wall = (holder.getChildAt(1) as? Glass)?.backdrop
+        val filter = Glass(this, page, dark, 0).apply {
+            backdrop = wall; springy(this); this.tag = "filtro"; contentDescription = "Filtrar"
         }
-        holder.addView(button, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.BOTTOM or Gravity.START).apply {
+        filter.addView(Icon(this, "filter", fg), FrameLayout.LayoutParams(dp(44), dp(44)))
+        filter.setOnClickListener { mediaMenu(filter, to, page) }
+        holder.addView(filter, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.BOTTOM or Gravity.START).apply {
             leftMargin = dp(20); bottomMargin = bar + dp(14)
         })
     }
 
-    private fun mediaMenu(anchor: View, to: String) {
-        val list = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(0, dp(8), 0, dp(8))
-            background = LiquidGlass(resources.displayMetrics.density, dark, 28, blur = BLUR_PANEL)
-        }
-        val window = android.widget.PopupWindow(list, dp(270), -2, true)
-        listOf(Triple(3, "screenshot", "Capturas de pantalla"), Triple(2, "video", "Videos"),
-            Triple(1, "photo", "Fotos"), Triple(0, "photos", "Todo")).forEach { (value, icon, name) ->
-            val row = LinearLayout(this).apply {
-                gravity = Gravity.CENTER_VERTICAL; setPadding(dp(14), 0, dp(14), 0)
-                setOnClickListener {
-                    window.dismiss(); mediaFilter = value
-                    profile(to, 2, ((sheet as? FrameLayout)?.tag as? ScrollView)?.scrollY ?: 0)
-                }
+    private fun mediaMenu(anchor: View, to: String, behind: View) {
+        val items = listOf(Triple(3, "screenshot", "Capturas de pantalla"), Triple(2, "video", "Videos"),
+            Triple(1, "photo", "Fotos"), Triple(0, "photos", "Todo")).map { (value, icon, name) ->
+            Item(icon, name, null, mediaFilter == value) {
+                mediaFilter = value
+                profile(to, 2, ((sheet as? FrameLayout)?.tag as? ScrollView)?.scrollY ?: 0)
             }
-            row.addView(Icon(this, "check", fg).apply { visibility = if (mediaFilter == value) View.VISIBLE else View.INVISIBLE },
-                LinearLayout.LayoutParams(dp(30), dp(30)))
-            row.addView(Icon(this, icon, fg), LinearLayout.LayoutParams(dp(34), dp(34)))
-            row.addView(label(name, 17f).apply { setPadding(dp(10), 0, 0, 0); isSingleLine = true })
-            list.addView(row, LinearLayout.LayoutParams(-1, dp(46)))
         }
-        // Se abre justo encima del botón
-        val at = IntArray(2); anchor.getLocationInWindow(at)
-        window.showAtLocation(anchor, Gravity.TOP or Gravity.START, at[0], at[1] - dp(4 * 46 + 16 + 8))
+        menu(anchor, items, findViewById<FrameLayout>(android.R.id.content), behind, 290)
     }
 
     override fun onDestroy() { intro?.close(); popup?.dismiss(); super.onDestroy() }
@@ -4345,10 +4334,12 @@ class MainActivity : Activity() {
     private class Item(val icon: String?, val text: String, val color: Int?, val checked: Boolean = false,
         val section: Boolean = false, val run: (() -> Unit)? = null)
 
-    private fun menu(anchor: View, items: List<Item?>) {
-        val screen = stage ?: return
-        val source = list ?: return
-        val shade = FrameLayout(this)
+    private fun menu(anchor: View, items: List<Item?>, host: FrameLayout? = null, behind: View? = null,
+        width: Int = 250) {
+        val screen = host ?: stage ?: return
+        val source = behind ?: list ?: return
+        val fromBottom = host != null // sale de un botón abajo a la izquierda
+        val shade = FrameLayout(this).apply { tag = "menu" }
         val card = Glass(this, source, dark, 0, 32).apply { strength = BLUR_PANEL }
         var fromX = 0.3f
         var fromY = 0.2f
@@ -4391,9 +4382,12 @@ class MainActivity : Activity() {
         val at = IntArray(2); val base = IntArray(2)
         anchor.getLocationInWindow(at); screen.getLocationInWindow(base)
         val height = dp(items.filterNotNull().size * 46 + (items.size - items.filterNotNull().size) * 13 + 16)
-        val y = (at[1] - base[1]).coerceIn(dp(40), maxOf(dp(40), screen.height - height - dp(80)))
-        shade.addView(card, FrameLayout.LayoutParams(dp(250), -2, Gravity.TOP or Gravity.END).apply {
-            topMargin = y; rightMargin = dp(16)
+        val y = if (fromBottom) maxOf(dp(40), at[1] - base[1] + anchor.height - height)
+            else (at[1] - base[1]).coerceIn(dp(40), maxOf(dp(40), screen.height - height - dp(80)))
+        shade.addView(card, FrameLayout.LayoutParams(dp(width), -2,
+            Gravity.TOP or (if (fromBottom) Gravity.LEFT else Gravity.END)).apply {
+            topMargin = y
+            if (fromBottom) leftMargin = at[0] - base[0] else rightMargin = dp(16)
         })
         shade.elevation = dp(24).toFloat()
         shade.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
@@ -4401,9 +4395,9 @@ class MainActivity : Activity() {
             override fun onViewDetachedFromWindow(v: View) { filterBadge?.alpha = 1f }
         })
         screen.addView(shade, FrameLayout.LayoutParams(-1, -1))
-        fromX = (anchor.width / dp(250).toFloat()).coerceIn(0.15f, 1f)
+        fromX = (anchor.width / dp(width).toFloat()).coerceIn(0.15f, 1f)
         fromY = (anchor.height / height.toFloat()).coerceIn(0.1f, 1f)
-        card.pivotX = dp(250).toFloat()
+        card.pivotX = if (fromBottom) 0f else dp(width).toFloat()
         card.pivotY = (at[1] - base[1] + anchor.height / 2 - y).coerceIn(0, height).toFloat()
         card.scaleX = fromX; card.scaleY = fromY; card.alpha = 0f; col.alpha = 0f
         anchor.animate().alpha(0f).setDuration(80).start()
