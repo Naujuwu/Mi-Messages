@@ -961,6 +961,10 @@ class MainActivity : Activity() {
     // Encuesta a medio armar en la barra de texto
     private var openPoll: (() -> Unit)? = null
     private var openCheck: (() -> Unit)? = null
+    // Check In a medio armar en la barra de texto
+    private var checkChat: String? = null
+    private var checkWait: Long? = null
+    private var checkPlace: String? = null
     private var pollChat: String? = null
     private val pollOptions = mutableListOf<String>()
     private var pollTarget: Msg? = null // encuesta a la que se le agregan opciones
@@ -1754,6 +1758,7 @@ class MainActivity : Activity() {
         var laterAt: Long? = null
         var laterId: Long? = null
         var closeLater: () -> Unit = {}
+        var sentCheck: () -> Unit = {}
         val up = button("up", Color.WHITE, blue) {
             val t = joined(input.text.toString(), linked)
             val at = laterAt
@@ -1761,7 +1766,28 @@ class MainActivity : Activity() {
             val chosen = if (pickChat == to) picks.toList() else emptyList()
             val ready = clip?.takeIf { clipChat == to }
             val target = pollTarget
-            if (pollChat == to && target != null) {
+            val wait = checkWait?.takeIf { checkChat == to }
+            if (wait != null) {
+                if (at != null) Toast.makeText(this, "El Check In no se puede programar", Toast.LENGTH_SHORT).show()
+                else {
+                    Paso.start("Check In: tocó enviar")
+                    // La hora cuenta desde que se envía
+                    CheckIn.start(this, to, CheckIn.Plan(System.currentTimeMillis() + wait, checkPlace))
+                    CheckIn.remember(this, checkPlace, wait)
+                    Paso.mark("1. mensaje enviado y aviso programado")
+                    checkWait = null; checkPlace = null
+                    // Si hay otros adjuntos, el texto se queda con ellos
+                    if (ready == null && drawn == null && chosen.isEmpty() && pollChat != to) {
+                        if (t.isNotBlank()) send(this, to, t)
+                        clearPreview(); input.setText(""); draft = ""
+                    }
+                    attachSketch?.invoke()
+                    sentCheck()
+                    fill()
+                    Paso.mark("2. chat redibujado")
+                    window.decorView.postDelayed({ Paso.done() }, 4000)
+                }
+            } else if (pollChat == to && target != null) {
                 val old = pollOptions.take(pollLocked)
                 val added = pollOptions.drop(pollLocked).map { it.trim() }.filter { it.isNotEmpty() && it !in old }.distinct()
                 if (added.isEmpty()) Toast.makeText(this, "Escribe la nueva opción", Toast.LENGTH_SHORT).show()
@@ -1858,7 +1884,7 @@ class MainActivity : Activity() {
             }
         }
         fun toggle() {
-            val empty = input.text.isBlank() && linked == null && (sketch == null || sketchChat != to) && (picks.isEmpty() || pickChat != to) && (clip == null || clipChat != to) && pollChat != to
+            val empty = input.text.isBlank() && linked == null && (sketch == null || sketchChat != to) && (picks.isEmpty() || pickChat != to) && (clip == null || clipChat != to) && pollChat != to && (checkWait == null || checkChat != to)
             if (!empty && up.visibility != View.VISIBLE) pop(up)
             if (empty && wave.visibility != View.VISIBLE) pop(wave)
             wave.visibility = if (empty) View.VISIBLE else View.GONE
@@ -1913,6 +1939,8 @@ class MainActivity : Activity() {
         })
         val pollSlot = FrameLayout(this)
         stack.addView(pollSlot)
+        val checkSlot = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        stack.addView(checkSlot)
         stack.addView(line)
         val shots = LinearLayout(this)
         val cards = LinearLayout(this)
@@ -1932,6 +1960,23 @@ class MainActivity : Activity() {
             shots.removeAllViews()
             val chosen = if (pickChat == to) picks.toList() else emptyList()
             input.hint = if (pollChat == to) "Comentario" else if (chosen.isEmpty()) hint else "Añade un comentario o envía"
+            checkSlot.removeAllViews()
+            val wait = checkWait?.takeIf { checkChat == to }
+            if (wait != null) {
+                input.hint = ""
+                val detail = (checkPlace ?: "Temporizador") + "\nSobre las " +
+                    CheckIn.time(this, System.currentTimeMillis() + wait)
+                checkSlot.addView(CheckIn.draft(this, dark, detail, {
+                    CheckIn.screen(this, dark, who(to).name) { plan ->
+                        checkWait = maxOf(60_000L, plan.at - System.currentTimeMillis())
+                        checkPlace = plan.place; checkChat = to
+                        animateDock = true; showSketch()
+                    }
+                }, { checkWait = null; checkPlace = null; showSketch() }), LinearLayout.LayoutParams(-1, -2))
+                // Línea que separa la vista previa del texto
+                checkSlot.addView(View(this).apply { setBackgroundColor(Color.argb(50, 142, 142, 147)) },
+                    LinearLayout.LayoutParams(-1, dp(1)))
+            }
             val image = sketch?.takeIf { sketchChat == to }
             if (image != null) {
                 val cell = FrameLayout(this)
@@ -1978,7 +2023,7 @@ class MainActivity : Activity() {
             }
             count = total
             val wasHidden = up.visibility != View.VISIBLE
-            val empty = input.text.isBlank() && linked == null && image == null && chosen.isEmpty() && attached == null && pollChat != to
+            val empty = input.text.isBlank() && linked == null && image == null && chosen.isEmpty() && attached == null && pollChat != to && wait == null
             wave.visibility = if (empty) View.VISIBLE else View.GONE
             up.visibility = if (empty) View.GONE else View.VISIBLE
             if (wasHidden && !empty) pop(up)
@@ -2109,25 +2154,16 @@ class MainActivity : Activity() {
                 "Estoy bien", { CheckIn.finish(this, to, "✅ Check In: estoy bien."); checkShow(null); fill() },
                 "Cancelar", { CheckIn.finish(this, to, "Check In cancelado."); checkShow(null); fill() }))
         }
-        fun checkDraft() {
-            CheckIn.screen(this, dark, who(to).name) { plan ->
-                checkShow(CheckIn.card(this, dark, "Check In",
-                    (plan.place ?: "Temporizador") + "\nSobre las " + CheckIn.time(this, plan.at),
-                    "Editar", { checkDraft() },
-                    "Enviar", {
-                        // La hora cuenta desde que se envía
-                        Paso.start("Check In: tocó enviar")
-                        CheckIn.start(this, to, plan)
-                        Paso.mark("1. mensaje enviado y aviso programado")
-                        checkActive()
-                        Paso.mark("2. tarjeta cambiada")
-                        fill()
-                        Paso.mark("3. chat redibujado")
-                        window.decorView.postDelayed({ Paso.done() }, 4000)
-                    }))
+        sentCheck = { checkActive() }
+        openCheck = {
+            if (CheckIn.active(this, to) != null) checkActive()
+            else {
+                closePanel?.invoke(); panel.visibility = View.GONE
+                val (place, wait) = CheckIn.last(this)
+                checkPlace = place; checkWait = wait; checkChat = to
+                animateDock = true; attachSketch?.invoke()
             }
         }
-        openCheck = { if (CheckIn.active(this, to) != null) checkActive() else checkDraft() }
         dock.post { checkActive() }
         openPanel = { tab ->
             closePanel?.invoke()

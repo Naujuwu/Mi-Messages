@@ -218,7 +218,7 @@ object Lugar {
         var view: android.webkit.WebView? = null
         fun finish(ok: Boolean) {
             view?.let {
-                try { screen.windowManager.removeViewImmediately(it) } catch (e: Exception) {}
+                try { screen.windowManager.removeView(it) } catch (e: Exception) {}
                 main.post { it.destroy() }
             }
             view = null

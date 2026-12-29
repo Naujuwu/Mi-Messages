@@ -122,6 +122,49 @@ object CheckIn {
 
     fun time(c: Context, at: Long) = hour(c, at)
 
+    // Último destino y duración usados; la primera vez, temporizador de 1 hora
+    fun last(c: Context): Pair<String?, Long> =
+        prefs(c).getString("checkin_last_place", null) to prefs(c).getLong("checkin_last_wait", 60 * 60_000L)
+
+    fun remember(c: Context, place: String?, wait: Long) {
+        val edit = prefs(c).edit().putLong("checkin_last_wait", wait)
+        if (place == null) edit.remove("checkin_last_place") else edit.putString("checkin_last_place", place)
+        edit.apply()
+    }
+
+    // Vista previa dentro del cajón de texto: se envía con la flecha
+    fun draft(c: Context, dark: Boolean, detail: String, change: () -> Unit, remove: () -> Unit): View {
+        val ink = if (dark) Color.rgb(255, 232, 150) else Color.rgb(74, 46, 0)
+        val box = LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
+            background = shape(c, if (dark) Color.rgb(58, 48, 14) else Color.rgb(252, 246, 214), 24)
+            setPadding(dp(c, 16), dp(c, 18), dp(c, 16), dp(c, 18))
+        }
+        box.addView(Icon(c, "check", Color.BLACK).apply {
+            background = shape(c, yellow, 22)
+        }, LinearLayout.LayoutParams(dp(c, 44), dp(c, 44)))
+        box.addView(text(c, "Check In", 16f, ink, true).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(c, 10), 0, 0)
+        })
+        box.addView(text(c, detail, 16f, ink).apply { gravity = Gravity.CENTER })
+        box.addView(text(c, "Editar", 15f, Color.BLACK, true).apply {
+            gravity = Gravity.CENTER; background = shape(c, yellow, 20)
+            setPadding(dp(c, 34), 0, dp(c, 34), 0); setOnClickListener { change() }
+        }, LinearLayout.LayoutParams(-2, dp(c, 40)).apply { topMargin = dp(c, 18) })
+        val frame = android.widget.FrameLayout(c)
+        frame.addView(box, android.widget.FrameLayout.LayoutParams(-1, -2).apply {
+            setMargins(dp(c, 28), dp(c, 8), dp(c, 28), dp(c, 8))
+        })
+        // La X descarta la vista previa
+        frame.addView(Icon(c, "x", Color.WHITE).apply {
+            background = android.graphics.drawable.InsetDrawable(shape(c, Color.rgb(142, 142, 147), 12), dp(c, 6))
+            contentDescription = "Quitar Check In"; setOnClickListener { remove() }
+        }, android.widget.FrameLayout.LayoutParams(dp(c, 36), dp(c, 36), Gravity.TOP or Gravity.END).apply {
+            topMargin = dp(c, 16); rightMargin = dp(c, 36)
+        })
+        return frame
+    }
+
     // Pantalla completa: "Al llegar" o "Con temporizador"
     fun screen(a: Activity, dark: Boolean, name: String, done: (Plan) -> Unit) {
         val fg = if (dark) Color.WHITE else Color.BLACK
