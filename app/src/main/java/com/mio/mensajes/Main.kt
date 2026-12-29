@@ -1964,7 +1964,7 @@ class MainActivity : Activity() {
             val wait = checkWait?.takeIf { checkChat == to }
             if (wait != null) {
                 input.hint = ""
-                val detail = (checkPlace ?: "Temporizador") + "\nSobre las " +
+                val detail = CheckIn.short(checkPlace ?: "Temporizador") + "\nSobre las " +
                     CheckIn.time(this, System.currentTimeMillis() + wait)
                 checkSlot.addView(CheckIn.draft(this, dark, detail, {
                     CheckIn.screen(this, dark, who(to).name) { plan ->
@@ -2150,8 +2150,8 @@ class MainActivity : Activity() {
             val now = CheckIn.active(this, to) ?: return checkShow(null)
             val at = now[1].toLongOrNull() ?: 0L
             checkShow(CheckIn.card(this, dark, "Check In activo",
-                now[2].ifEmpty { "Temporizador" } + " · " + CheckIn.time(this, at),
-                "Estoy bien", { CheckIn.finish(this, to, "✅ Check In: estoy bien."); checkShow(null); fill() },
+                CheckIn.short(now[2].ifEmpty { "Temporizador" }) + "\nSobre las " + CheckIn.time(this, at),
+                if (now[2].isEmpty()) "Estoy bien" else "Ya llegué", { CheckIn.finish(this, to, "✅ Check In: estoy bien."); checkShow(null); fill() },
                 "Cancelar", { CheckIn.finish(this, to, "Check In cancelado."); checkShow(null); fill() }))
         }
         sentCheck = { checkActive() }
@@ -4049,7 +4049,9 @@ class MainActivity : Activity() {
     }
 
     private fun fillLater(box: LinearLayout, to: String) {
-        val items = Later.all(this).filter { key(it.to) == key(to) }.sortedBy { it.at }
+        // El aviso de seguridad del Check In queda programado, pero no se muestra como mensaje
+        val items = Later.all(this).filter { key(it.to) == key(to) && !it.text.startsWith("⚠️ Check In:") }
+            .sortedBy { it.at }
         items.forEachIndexed { i, item ->
             fun menu() {
                 iosAlert(this, dark, "Enviar más tarde", null, listOf(
@@ -5320,6 +5322,7 @@ class MainActivity : Activity() {
     // Encuesta, ubicación o solicitud: se ven igual en el chat, el hilo, el menú y la vista previa
     private fun rich(m: Msg, to: String, body: String, words: String): View? {
         val mine = m.type != Sms.MESSAGE_TYPE_INBOX
+        CheckIn.message(this, body, mine, dark)?.let { return it }
         val poll = Encuesta.parse(body)
         if (poll != null) return Encuesta.card(this, m.date, poll, mine, dark, who(to).name,
             pollFace(m),

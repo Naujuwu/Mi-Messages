@@ -69,7 +69,9 @@ object CheckIn {
         c.getSystemService(AlarmManager::class.java).cancel(pending(c, to, "ask"))
         c.getSystemService(NotificationManager::class.java).cancel("checkin", key(to).hashCode())
         prefs(c).edit().remove("checkin_${key(to)}").apply()
-        if (message != null) send(c, to, message)
+        // Con destino, confirmar significa que ya llegó
+        if (message != null) send(c, to,
+            if (message == FINE && now[2].isNotEmpty()) "✅ Check In: llegué a ${now[2]}." else message)
     }
 
     fun ask(c: Context, to: String) {
@@ -80,7 +82,8 @@ object CheckIn {
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle("Check In: ¿estás bien?")
             .setContentText("Confirma en 15 minutos o se enviará un aviso.")
-            .addAction(Notification.Action.Builder(null, "Estoy bien", pending(c, to, "ok")).build())
+            .addAction(Notification.Action.Builder(null,
+                if (active(c, to)?.get(2).isNullOrEmpty()) "Estoy bien" else "Ya llegué", pending(c, to, "ok")).build())
             .setContentIntent(PendingIntent.getActivity(c, key(to).hashCode(),
                 Intent(c, MainActivity::class.java).setData(Uri.fromParts("smsto", to, null)),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
@@ -130,6 +133,89 @@ object CheckIn {
         val edit = prefs(c).edit().putLong("checkin_last_wait", wait)
         if (place == null) edit.remove("checkin_last_place") else edit.putString("checkin_last_place", place)
         edit.apply()
+    }
+
+    // "Calle 1, Ciudad, Región, País" se muestra como "Calle 1 • Ciudad"
+    fun short(place: String) = place.split(", ").take(2).joinToString(" • ")
+
+    private val going = Regex("^🟡 Check In: voy a (.+), llego sobre las (.+?)\\.?$")
+    private val timing = Regex("^🟡 Check In: temporizador, confirmo sobre las (.+?)\\.?$")
+    private val arrived = Regex("^✅ Check In: llegué a (.+)\\.$")
+    private val missed = Regex("^⚠️ Check In: no he confirmado que estoy bien\\. Debía hacerlo a las (.+?)" +
+        "(?: al llegar a (.+))?\\. Intenta comunicarte conmigo\\.$")
+    private const val FINE = "✅ Check In: estoy bien."
+    private const val CANCELLED = "Check In cancelado."
+
+    // El mensaje viaja como texto (también llega por SMS) y en el chat se dibuja como tarjeta
+    fun message(c: Context, body: String, mine: Boolean, dark: Boolean): View? {
+        val said = body.trim()
+        var place: String? = null
+        var button = true
+        val detail = going.find(said)?.let {
+            place = it.groupValues[1]; short(it.groupValues[1]) + "\nSobre las " + it.groupValues[2]
+        } ?: timing.find(said)?.let { "Temporizador\nSobre las " + it.groupValues[1] }
+            ?: arrived.find(said)?.let {
+                place = it.groupValues[1]; button = false
+                (if (mine) "Llegué a " else "Llegó a ") + short(it.groupValues[1])
+            }
+            ?: missed.find(said)?.let {
+                place = it.groupValues[2].ifEmpty { null }
+                "Sin confirmar a las " + it.groupValues[1] + (place?.let { p -> "\n" + short(p) } ?: "")
+            }
+            ?: when (said) {
+                FINE -> { button = false; if (mine) "Estoy bien" else "Está bien" }
+                CANCELLED -> { button = false; "Terminado" }
+                else -> return null
+            }
+
+        val ink = if (mine) { if (dark) Color.rgb(255, 232, 150) else Color.rgb(74, 46, 0) }
+            else if (dark) Color.WHITE else Color.BLACK
+        val fill = if (mine) { if (dark) Color.rgb(58, 48, 14) else Color.rgb(252, 246, 214) }
+            else if (dark) Color.rgb(38, 38, 41) else Color.rgb(225, 225, 229)
+        val d = c.resources.displayMetrics.density
+        val box = LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
+            background = object : android.graphics.drawable.Drawable() {
+                private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = fill }
+                override fun draw(canvas: android.graphics.Canvas) {
+                    val w = bounds.width().toFloat()
+                    canvas.save()
+                    // La cola va a la derecha en los enviados y a la izquierda en los recibidos
+                    if (!mine) canvas.scale(-1f, 1f, w / 2, 0f)
+                    canvas.drawPath(bubblePath(w, bounds.height().toFloat(), d, true), paint)
+                    canvas.restore()
+                }
+                override fun setAlpha(a: Int) { paint.alpha = a }
+                override fun setColorFilter(f: android.graphics.ColorFilter?) { paint.colorFilter = f }
+                @Deprecated("") override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
+            }
+            setPadding(dp(c, if (mine) 18 else 24), dp(c, 18), dp(c, if (mine) 24 else 18), dp(c, 18))
+            minimumWidth = dp(c, 250)
+        }
+        box.addView(Icon(c, "check", Color.BLACK).apply {
+            background = shape(c, yellow, 22)
+        }, LinearLayout.LayoutParams(dp(c, 44), dp(c, 44)))
+        box.addView(text(c, "Check In", 16f, ink, true).apply { setPadding(0, dp(c, 10), 0, 0) })
+        box.addView(text(c, detail, 16f, ink).apply { gravity = Gravity.CENTER; maxWidth = dp(c, 220) })
+        if (button) box.addView(text(c, "Detalles", 15f, Color.BLACK, true).apply {
+            gravity = Gravity.CENTER; background = shape(c, yellow, 20)
+            setPadding(dp(c, 30), 0, dp(c, 30), 0)
+            setOnClickListener { details(c, dark, body, place) }
+        }, LinearLayout.LayoutParams(-2, dp(c, 40)).apply { topMargin = dp(c, 16) })
+        return box
+    }
+
+    private fun details(c: Context, dark: Boolean, body: String, place: String?) {
+        val full = text(c, body, 15f, if (dark) Color.WHITE else Color.BLACK).apply {
+            setPadding(dp(c, 8), 0, dp(c, 8), dp(c, 6))
+        }
+        val choices = ArrayList<Choice>()
+        if (place != null) choices.add(Choice("Abrir en Mapas") {
+            try { c.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(place)))) }
+            catch (e: Exception) { android.widget.Toast.makeText(c, "No hay una app de mapas", android.widget.Toast.LENGTH_SHORT).show() }
+        })
+        choices.add(Choice("Cerrar"))
+        iosAlert(c, dark, "Check In", full, choices)
     }
 
     // Vista previa dentro del cajón de texto: se envía con la flecha

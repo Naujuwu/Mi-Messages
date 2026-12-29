@@ -259,6 +259,27 @@ fun behindState(view: View, spot: IntArray): Int {
     return n
 }
 
+// ¿Hay un mapa (WebView) justo detrás de esta vista? No se puede copiar, así que no se finge con otra cosa
+fun mapBehind(view: View): Boolean {
+    val mine = android.graphics.Rect()
+    if (!view.getGlobalVisibleRect(mine)) return false
+    fun covers(v: View): Boolean {
+        if (v.visibility != View.VISIBLE) return false
+        if (v is android.webkit.WebView) {
+            val area = android.graphics.Rect()
+            return v.getGlobalVisibleRect(area) && android.graphics.Rect.intersects(area, mine)
+        }
+        return v is ViewGroup && (0 until v.childCount).any { covers(v.getChildAt(it)) }
+    }
+    var child = view
+    while (child.id != android.R.id.content) {
+        val parent = child.parent as? ViewGroup ?: break
+        for (i in 0 until parent.indexOfChild(child)) if (covers(parent.getChildAt(i))) return true
+        child = parent
+    }
+    return false
+}
+
 // La misma lente de los botones, para cualquier fondo o forma
 class Lente {
     companion object {
@@ -276,6 +297,8 @@ class Lente {
             Ahorro.on(view.context)) return false
         // Dentro de otra captura no hay efecto (ver drawView)
         if (capturing > 0) return false
+        // Sobre un mapa solo va el tinte: así se ve el mapa real y no la pantalla que hay detrás
+        if (mapBehind(view)) return false
         node.setPosition(0, 0, w.toInt(), h.toInt())
         val r = node.beginRecording()
         r.drawColor(if (dark) Color.BLACK else Color.WHITE)

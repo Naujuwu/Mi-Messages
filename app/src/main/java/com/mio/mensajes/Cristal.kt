@@ -220,6 +220,9 @@ class LiquidGlass(private val d: Float, private val dark: Boolean, private val r
         // Con ahorro de batería no hay efecto: fondo casi macizo para que se lea
         paint.color = if (fill == glassTint(dark) && view != null && Ahorro.on(view.context)) {
             if (dark) Color.argb(240, 40, 40, 43) else Color.argb(240, 250, 250, 250)
+        } else if (fill == glassTint(dark) && view != null && mapBehind(view)) {
+            // Sin desenfoque sobre el mapa: un tinte más denso para que el texto se lea
+            if (dark) Color.argb(215, 34, 36, 42) else Color.argb(225, 244, 244, 247)
         } else if (bent && blur == BLUR && fill == glassTint(dark) && bounds.height() <= 260 * d) {
             if (dark) Color.argb(75, 40, 40, 45) else Color.argb(110, 250, 250, 252)
         } else fill
