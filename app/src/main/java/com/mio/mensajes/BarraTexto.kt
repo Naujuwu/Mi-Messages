@@ -6,6 +6,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
+import android.widget.Magnifier
+import android.text.Spannable
+import android.text.Selection
+import android.graphics.Rect
 import android.view.MotionEvent
 import android.graphics.drawable.Drawable
 import android.graphics.Typeface
@@ -98,8 +102,9 @@ object BarraTexto {
             @Deprecated("Deprecated in Java")
             override fun getOpacity() = PixelFormat.TRANSLUCENT
         }
-        text.setTextSelectHandleLeft(handle(0.75f))
-        text.setTextSelectHandleRight(handle(0.25f))
+        fun none() = GradientDrawable().apply { setColor(Color.TRANSPARENT); setSize(1, 1) }
+        text.setTextSelectHandleLeft(none())
+        text.setTextSelectHandleRight(none())
         text.setTextSelectHandle(handle(0.5f))
         if (text is EditText) {
             text.highlightColor = Color.argb(90, 10, 132, 255)
@@ -114,7 +119,11 @@ object BarraTexto {
         private var right = 0
         private var last = Triple(-1, -1, 0)
         private val show = Runnable { draw() }
+        private val first = Tirador(true)
+        private val second = Tirador(false)
+        private var lens: Magnifier? = null
         private val watcher = ViewTreeObserver.OnPreDrawListener {
+            first.place(); second.place()
             val now = state()
             if (now != last) {
                 if (now.first != last.first || now.second != last.second) open = false
@@ -159,6 +168,7 @@ object BarraTexto {
         override fun onDestroyActionMode(m: ActionMode) {
             mode = null; hide()
             text.removeCallbacks(show)
+            first.hide(); second.hide(); lens?.dismiss()
             text.viewTreeObserver.removeOnPreDrawListener(watcher)
             onEnd?.also { onEnd = null; it() }
         }
@@ -218,6 +228,86 @@ object BarraTexto {
                 Accion(info.loadLabel(c.packageManager).toString()) {
                     go(Intent(base).setComponent(ComponentName(info.activityInfo.packageName, info.activityInfo.name))
                         .putExtra(Intent.EXTRA_PROCESS_TEXT, s).putExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, true))
+                }
+            }
+        }
+
+        /** Tirador propio: el del inicio con el círculo arriba y el del final abajo. */
+        private inner class Tirador(val start: Boolean) {
+            private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(10, 132, 255) }
+            private var window: PopupWindow? = null
+            private var line = 0
+            private var grabX = 0f
+            private var grabY = 0f
+            private val view = object : View(text.context) {
+                override fun onDraw(canvas: Canvas) {
+                    val x = width / 2f
+                    val dot = if (start) dp(8).toFloat() else height - dp(8).toFloat()
+                    canvas.drawRect(x - dp(1), if (start) dot else 0f, x + dp(1), if (start) height.toFloat() else dot, paint)
+                    canvas.drawCircle(x, dot, dp(7).toFloat(), paint)
+                }
+
+                override fun onTouchEvent(e: MotionEvent): Boolean {
+                    drag(e)
+                    return true
+                }
+            }
+
+            fun hide() { window?.dismiss(); window = null }
+
+            fun place() {
+                val layout = text.layout
+                if (layout == null || !text.isAttachedToWindow || from() == to() || blocked()) return hide()
+                val offset = if (start) from() else to()
+                line = layout.getLineForOffset(offset)
+                val x = text.totalPaddingLeft - text.scrollX + layout.getPrimaryHorizontal(offset).toInt()
+                val top = text.totalPaddingTop - text.scrollY + layout.getLineTop(line)
+                val tall = layout.getLineBottom(line) - layout.getLineTop(line)
+                // Si el texto se desplazó y ese extremo ya no se ve, se oculta
+                val seen = Rect()
+                if (!text.getLocalVisibleRect(seen) || top + tall / 2 + text.scrollY !in seen.top..seen.bottom) return hide()
+                val at = IntArray(2)
+                text.getLocationInWindow(at)
+                val wide = dp(36)
+                val height = tall + dp(16)
+                val left = at[0] + x - wide / 2
+                val y = at[1] + top - if (start) dp(16) else 0
+                val shown = window
+                if (shown == null) window = PopupWindow(view, wide, height, false).apply {
+                    inputMethodMode = PopupWindow.INPUT_METHOD_NOT_NEEDED
+                    isClippingEnabled = false
+                    showAtLocation(text, Gravity.NO_GRAVITY, left, y)
+                } else shown.update(left, y, wide, height)
+                view.invalidate()
+            }
+
+            private fun drag(e: MotionEvent) {
+                val layout = text.layout ?: return
+                val at = IntArray(2)
+                text.getLocationOnScreen(at)
+                val originX = at[0] + text.totalPaddingLeft - text.scrollX
+                val originY = at[1] + text.totalPaddingTop - text.scrollY
+                when (e.actionMasked) {
+                    // Se recuerda dónde se agarró para que el texto no salte bajo el dedo
+                    MotionEvent.ACTION_DOWN -> {
+                        grabX = e.rawX - originX - layout.getPrimaryHorizontal(if (start) from() else to())
+                        grabY = e.rawY - originY - (layout.getLineTop(line) + layout.getLineBottom(line)) / 2f
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val row = layout.getLineForVertical((e.rawY - originY - grabY).toInt())
+                        val offset = layout.getOffsetForHorizontal(row, e.rawX - originX - grabX)
+                        val words = text.text as? Spannable ?: return
+                        if (start) Selection.setSelection(words, offset.coerceIn(0, maxOf(0, to() - 1)), to())
+                        else Selection.setSelection(words, from(), offset.coerceIn(minOf(from() + 1, words.length), words.length))
+                        // Lupa sobre el extremo que se mueve
+                        val now = if (start) from() else to()
+                        val current = layout.getLineForOffset(now)
+                        @Suppress("DEPRECATION")
+                        val glass = lens ?: Magnifier(text).also { lens = it }
+                        glass.show(text.totalPaddingLeft - text.scrollX + layout.getPrimaryHorizontal(now),
+                            text.totalPaddingTop - text.scrollY + (layout.getLineTop(current) + layout.getLineBottom(current)) / 2f)
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> lens?.dismiss()
                 }
             }
         }
