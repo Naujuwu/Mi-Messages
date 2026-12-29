@@ -1789,17 +1789,26 @@ class MainActivity : Activity() {
                     val note = input.text.toString().trim()
                     val message = (if (note.isEmpty()) "" else "$note\n") + String(ready)
                     val words = if (focus == null) message else threadCaption(message)
+                    Paso.start("Ubicación: tocó enviar")
                     Lugar.find(message)?.let { (lat, lon) ->
                         Lugar.snapshot(this, lat, lon, Lugar.isPin(message)) { map ->
+                            Paso.mark("1. mapa listo: ${map != null}")
                             if (map == null) Toast.makeText(this, "No se pudo crear el mapa. Revisa internet.", Toast.LENGTH_SHORT).show()
                             else {
-                                sendMms(this, to, jpeg(map, words), "image/jpeg", words)
+                                val data = jpeg(map, words)
+                                Paso.mark("2. imagen creada: ${data.size} bytes")
+                                sendMms(this, to, data, "image/jpeg", words)
+                                Paso.mark("3. enviado")
                                 fill()
+                                Paso.mark("4. chat redibujado")
+                                window.decorView.postDelayed({ Paso.done() }, 4000)
                             }
                         }
                     }
+                    Paso.mark("a. quitando la vista previa")
                     clip = null; attachSketch?.invoke()
                     clearPreview(); input.setText(""); draft = ""
+                    Paso.mark("b. vista previa quitada")
                 }
             } else if (ready != null) {
                 if (at != null) Toast.makeText(this, "Los adjuntos no se pueden programar", Toast.LENGTH_SHORT).show()
@@ -2107,7 +2116,14 @@ class MainActivity : Activity() {
                     "Editar", { checkDraft() },
                     "Enviar", {
                         // La hora cuenta desde que se envía
-                        CheckIn.start(this, to, plan); checkActive(); fill()
+                        Paso.start("Check In: tocó enviar")
+                        CheckIn.start(this, to, plan)
+                        Paso.mark("1. mensaje enviado y aviso programado")
+                        checkActive()
+                        Paso.mark("2. tarjeta cambiada")
+                        fill()
+                        Paso.mark("3. chat redibujado")
+                        window.decorView.postDelayed({ Paso.done() }, 4000)
                     }))
             }
         }
