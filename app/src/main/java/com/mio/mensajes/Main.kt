@@ -1,5 +1,9 @@
 package com.mio.mensajes
 
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.segmentation.subject.SubjectSegmentation
+import com.google.mlkit.vision.segmentation.subject.SubjectSegmenterOptions
+
 import android.app.*
 import android.app.role.RoleManager
 import android.content.*
@@ -2684,15 +2688,49 @@ class MainActivity : Activity() {
             return
         }
         val image = try {
-            decode(ImageDecoder.createSource(contentResolver, uri), if (code == 52) 320 else 2560)
+            decode(ImageDecoder.createSource(contentResolver, uri), if (code == 52) 1280 else 2560)
         } catch (e: Exception) { Toast.makeText(this, "No se pudo abrir la imagen", Toast.LENGTH_SHORT).show(); return }
         if (code == 52) {
-            val folder = java.io.File(filesDir, "stickers").apply { mkdirs() }
-            java.io.File(folder, "${System.currentTimeMillis()}.png").writeBytes(png(image))
-            stickerPanel?.select(1)
+            cutSticker(image)
             return
         }
         attachImage(image, true)
+    }
+
+    // Separa la figura del fondo en el propio teléfono (ML Kit)
+    private fun cutSticker(image: Bitmap) {
+        val photo = image.copy(Bitmap.Config.ARGB_8888, false)
+        fun keep(cut: Bitmap) {
+            val scale = minOf(1f, 320f / maxOf(cut.width, cut.height))
+            val small = Bitmap.createScaledBitmap(cut, maxOf(1, (cut.width * scale).toInt()),
+                maxOf(1, (cut.height * scale).toInt()), true)
+            val folder = java.io.File(filesDir, "stickers").apply { mkdirs() }
+            java.io.File(folder, "${System.currentTimeMillis()}.png").writeBytes(png(small))
+            stickerPanel?.select(1)
+        }
+        fun fail() = Toast.makeText(this, "No se pudo recortar. La primera vez se descarga el recortador: " +
+            "conéctate a internet y prueba en un momento", Toast.LENGTH_LONG).show()
+        Toast.makeText(this, "Recortando…", Toast.LENGTH_SHORT).show()
+        val options = SubjectSegmenterOptions.Builder().enableForegroundBitmap().build()
+        SubjectSegmentation.getClient(options).process(InputImage.fromBitmap(photo, 0))
+            .addOnSuccessListener { result ->
+                val cut = result.foregroundBitmap
+                if (cut == null) fail() else {
+                    // Quita los márgenes transparentes
+                    val pixels = IntArray(cut.width * cut.height)
+                    cut.getPixels(pixels, 0, cut.width, 0, 0, cut.width, cut.height)
+                    val box = android.graphics.Rect(cut.width, cut.height, -1, -1)
+                    for (i in pixels.indices) if (pixels[i] ushr 24 > 20) {
+                        val x = i % cut.width
+                        val y = i / cut.width
+                        box.left = minOf(box.left, x); box.right = maxOf(box.right, x)
+                        box.top = minOf(box.top, y); box.bottom = maxOf(box.bottom, y)
+                    }
+                    if (box.right < 0) Toast.makeText(this, "No encontré una figura en la foto", Toast.LENGTH_SHORT).show()
+                    else keep(Bitmap.createBitmap(cut, box.left, box.top, box.right - box.left + 1, box.bottom - box.top + 1))
+                }
+            }
+            .addOnFailureListener { fail() }
     }
 
     private fun photoBubble(m: Msg, words: View): View = LinearLayout(this).apply {

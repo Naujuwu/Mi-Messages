@@ -280,7 +280,7 @@ class StickerPanel(
         prefs(c).edit().putString("stickerOrder", order.joinToString("\n")).apply()
 
     // Burbuja oscura sobre el sticker: reordenar, añadir efecto o eliminar
-    private fun bubble(anchor: View, path: String, effects: Boolean = false) {
+    private fun bubble(anchor: View, path: String) {
         lateinit var window: android.widget.PopupWindow
         val row = LinearLayout(c).apply { background = c.shape(Color.rgb(28, 28, 30), 14); elevation = c.px(6).toFloat() }
         fun cell(name: String, color: Int = Color.WHITE, run: () -> Unit) {
@@ -291,12 +291,9 @@ class StickerPanel(
                 setOnClickListener { window.dismiss(); run() }
             }, LayoutParams(-2, c.px(46)))
         }
-        if (effects) listOf("Contorno", "Cómic", "Vivo").forEach { name -> cell(name) { effect(path, name) } }
-        else {
-            cell("Reordenar") { moving = path; title.text = "TOCA EL NUEVO LUGAR" }
-            cell("Añadir efecto") { bubble(anchor, path, true) }
-            cell("Eliminar", Color.rgb(255, 69, 58)) { File(path).delete(); select(1) }
-        }
+        cell("Reordenar") { moving = path; title.text = "TOCA EL NUEVO LUGAR" }
+        cell("Añadir efecto") { effectEditor(path) }
+        cell("Eliminar", Color.rgb(255, 69, 58)) { File(path).delete(); select(1) }
         row.measure(0, 0)
         window = android.widget.PopupWindow(row, row.measuredWidth, c.px(46), false)
         window.isOutsideTouchable = true
@@ -307,26 +304,89 @@ class StickerPanel(
         window.showAtLocation(this, Gravity.NO_GRAVITY, x, at[1] - c.px(52))
     }
 
-    // El efecto se guarda como un sticker nuevo; el original se conserva
-    private fun effect(path: String, name: String) {
+    // Pantalla de efectos: el sticker en grande y las opciones debajo
+    private fun effectEditor(path: String) {
         val source = BitmapFactory.decodeFile(path) ?: return
-        val edge = if (name == "Contorno") maxOf(4, maxOf(source.width, source.height) / 24) else 0
+        val names = listOf("Original", "Contorno", "Cómic", "Inflado", "Brillante")
+        val results = names.map { effect(source, it) }
+        var chosen = 0
+        lateinit var window: android.widget.PopupWindow
+        val preview = ImageView(c).apply { setImageBitmap(source) }
+        val cells = LinearLayout(c)
+        fun mark() {
+            for (i in 0 until cells.childCount) (cells.getChildAt(i) as LinearLayout).let {
+                it.getChildAt(0).background = if (i == chosen) c.shape(Color.rgb(44, 44, 46), 14) else null
+                (it.getChildAt(1) as android.widget.TextView).setTextColor(if (i == chosen) Color.WHITE else Color.GRAY)
+            }
+        }
+        names.forEachIndexed { i, name ->
+            cells.addView(LinearLayout(c).apply {
+                orientation = VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
+                addView(ImageView(c).apply { setImageBitmap(results[i]); setPadding(c.px(8), c.px(8), c.px(8), c.px(8)) },
+                    LayoutParams(c.px(64), c.px(64)))
+                addView(c.text(name, 13f, Color.GRAY).apply { gravity = Gravity.CENTER; setPadding(0, c.px(6), 0, 0) })
+                setOnClickListener { chosen = i; preview.setImageBitmap(results[i]); mark() }
+            }, LayoutParams(c.px(76), -2))
+        }
+        mark()
+        fun button(name: String, run: () -> Unit) = c.text(name, 17f, Color.WHITE).apply {
+            setPadding(c.px(22), c.px(14), c.px(22), c.px(14)); setOnClickListener { run() }
+        }
+        val screen = LinearLayout(c).apply {
+            orientation = VERTICAL; setBackgroundColor(Color.rgb(16, 16, 18)); isClickable = true
+            addView(LinearLayout(c).apply {
+                addView(button("Cancelar") { window.dismiss() })
+                addView(View(c), LayoutParams(0, 1, 1f))
+                addView(button("Listo") {
+                    window.dismiss()
+                    if (chosen != 0) {
+                        File(File(c.filesDir, "stickers"), "${System.currentTimeMillis()}.png").outputStream()
+                            .use { results[chosen].compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                        select(1)
+                    }
+                })
+            }, LayoutParams(-1, -2))
+            addView(preview, LayoutParams(-1, 0, 1f).apply { setMargins(c.px(56), c.px(24), c.px(56), c.px(24)) })
+            addView(android.widget.HorizontalScrollView(c).apply { isFillViewport = true; addView(cells.apply { gravity = Gravity.CENTER }) },
+                LayoutParams(-1, -2).apply { bottomMargin = c.px(36) })
+        }
+        window = android.widget.PopupWindow(screen, -1, -1, true)
+        window.showAtLocation(this, Gravity.NO_GRAVITY, 0, 0)
+    }
+
+    private fun effect(source: android.graphics.Bitmap, name: String): android.graphics.Bitmap {
+        if (name == "Original") return source
+        val side = maxOf(source.width, source.height)
+        val edge = maxOf(6, side / 18)
         val out = android.graphics.Bitmap.createBitmap(source.width + edge * 2, source.height + edge * 2,
             android.graphics.Bitmap.Config.ARGB_8888)
         val canvas = android.graphics.Canvas(out)
         val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
-        if (name == "Contorno") {
+        val at = edge.toFloat()
+        if (name == "Contorno" || name == "Brillante") {
             paint.colorFilter = android.graphics.PorterDuffColorFilter(Color.WHITE, android.graphics.PorterDuff.Mode.SRC_IN)
             for (i in 0 until 32) {
                 val angle = i * Math.PI / 16
-                canvas.drawBitmap(source, edge + (Math.cos(angle) * edge).toFloat(), edge + (Math.sin(angle) * edge).toFloat(), paint)
+                canvas.drawBitmap(source, at + (Math.cos(angle) * edge * 0.8).toFloat(), at + (Math.sin(angle) * edge * 0.8).toFloat(), paint)
             }
             paint.colorFilter = null
-        } else paint.colorFilter = android.graphics.ColorMatrixColorFilter(
-            android.graphics.ColorMatrix().apply { setSaturation(if (name == "Vivo") 1.8f else 1.4f) })
-        canvas.drawBitmap(source, edge.toFloat(), edge.toFloat(), paint)
+        }
+        if (name == "Inflado") {
+            // Sombra suave bajo la figura
+            val offset = IntArray(2)
+            val blur = android.graphics.Paint().apply {
+                maskFilter = android.graphics.BlurMaskFilter(edge * 0.6f, android.graphics.BlurMaskFilter.Blur.NORMAL)
+            }
+            val shadow = source.extractAlpha(blur, offset)
+            paint.color = Color.argb(150, 0, 0, 0)
+            canvas.drawBitmap(shadow, at + offset[0], at + offset[1] + edge * 0.5f, paint)
+            paint.color = Color.WHITE
+        }
+        if (name == "Cómic") paint.colorFilter = android.graphics.ColorMatrixColorFilter(
+            android.graphics.ColorMatrix().apply { setSaturation(1.5f) })
+        canvas.drawBitmap(source, at, at, paint)
+        paint.colorFilter = null
         if (name == "Cómic") {
-            // Pocos tonos por color, como en una historieta
             val pixels = IntArray(out.width * out.height)
             out.getPixels(pixels, 0, out.width, 0, 0, out.width, out.height)
             fun step(v: Int) = (v + 32) / 64 * 255 / 4
@@ -336,9 +396,18 @@ class StickerPanel(
             }
             out.setPixels(pixels, 0, out.width, 0, 0, out.width, out.height)
         }
-        File(File(c.filesDir, "stickers"), "${System.currentTimeMillis()}.png").outputStream()
-            .use { out.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
-        select(1)
+        if (name == "Inflado" || name == "Brillante") {
+            // Reflejos de luz solo sobre la figura
+            val clear = Color.argb(0, 255, 255, 255)
+            val colors = if (name == "Inflado") intArrayOf(Color.argb(140, 255, 255, 255), clear, Color.argb(70, 0, 0, 0))
+                else intArrayOf(clear, Color.argb(110, 120, 220, 255), Color.argb(170, 255, 255, 255),
+                    Color.argb(110, 255, 150, 220), clear)
+            paint.shader = android.graphics.LinearGradient(0f, 0f, if (name == "Inflado") 0f else out.width.toFloat(),
+                out.height.toFloat(), colors, null, android.graphics.Shader.TileMode.CLAMP)
+            paint.xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC_ATOP)
+            canvas.drawRect(0f, 0f, out.width.toFloat(), out.height.toFloat(), paint)
+        }
+        return out
     }
 
     fun select(n: Int) {
