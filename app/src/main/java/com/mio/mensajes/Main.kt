@@ -1347,6 +1347,12 @@ class MainActivity : Activity() {
         val root = findViewById<FrameLayout>(android.R.id.content)
         val page = pageView
         val behind = homePage
+        selecting?.let { (view, mode) ->
+            if (e.actionMasked == MotionEvent.ACTION_DOWN) {
+                val box = android.graphics.Rect()
+                if (!view.getGlobalVisibleRect(box) || !box.contains(e.rawX.toInt(), e.rawY.toInt())) mode.finish()
+            }
+        }
         if (swallow) {
             if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) swallow = false
             return true
@@ -1765,6 +1771,7 @@ class MainActivity : Activity() {
         screen.addView(topFade, FrameLayout.LayoutParams(-1, dp(90), Gravity.TOP))
         screen.addView(bottomFade, FrameLayout.LayoutParams(-1, dp(80), Gravity.BOTTOM))
         val head = FrameLayout(this).apply { clipToPadding = false; clipChildren = false }
+        stage = screen
         header(head, to) { glass() }
         screen.addView(head, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
 
@@ -4983,6 +4990,87 @@ class MainActivity : Activity() {
         }
     }
 
+    private var selecting: Pair<View, android.view.ActionMode>? = null
+
+    private fun textInside(v: View): TextView? {
+        if (v is TextView && v.text.isNotBlank()) return v
+        if (v is ViewGroup) for (i in 0 until v.childCount) textInside(v.getChildAt(i))?.let { return it }
+        return null
+    }
+
+    // Marca el texto del globo con sus dos tiradores y la barra oscura encima
+    private fun selectInBubble(m: Msg, body: String) {
+        val text = bubbles.entries.toList()
+            .firstOrNull { it.value.date == m.date && it.key.isAttachedToWindow }?.let { textInside(it.key) }
+        if (text == null) {
+            val copy = label(body, 17f).apply { setTextIsSelectable(true); setPadding(dp(24), dp(12), dp(24), 0) }
+            iosAlert(this, dark, "Seleccionar texto", ScrollView(this).apply { addView(copy) }, listOf(Choice("Listo", blue)))
+            return
+        }
+        var bar: PopupWindow? = null
+        fun chosen(): String {
+            val from = minOf(text.selectionStart, text.selectionEnd).coerceAtLeast(0)
+            val to = maxOf(text.selectionStart, text.selectionEnd).coerceAtLeast(0)
+            return text.text.substring(from, to).ifEmpty { body }
+        }
+        fun draw(mode: android.view.ActionMode) {
+            bar?.dismiss()
+            if (!text.isAttachedToWindow) return
+            val row = LinearLayout(this).apply {
+                setPadding(dp(6), 0, dp(6), 0); background = round(Color.rgb(36, 36, 38)); elevation = dp(6).toFloat()
+            }
+            fun cell(name: String, run: () -> Unit) = row.addView(label(name, 15f, Color.WHITE).apply {
+                gravity = Gravity.CENTER; isSingleLine = true; setPadding(dp(13), 0, dp(13), 0)
+                setOnClickListener { run(); mode.finish() }
+            }, LinearLayout.LayoutParams(-2, dp(44)))
+            cell("Copiar") {
+                getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("mensaje", chosen()))
+            }
+            cell("Buscar") { open(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(chosen())))) }
+            cell("Traducir") { open(Intent(Intent.ACTION_TRANSLATE).putExtra(Intent.EXTRA_TEXT, chosen())) }
+            cell("Compartir") {
+                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(Intent.EXTRA_TEXT, chosen()), "Compartir"))
+            }
+            val wrap = FrameLayout(this).apply { setPadding(dp(8), dp(8), dp(8), dp(8)); addView(row) }
+            wrap.measure(0, 0)
+            val spot = IntArray(2)
+            text.getLocationInWindow(spot)
+            bar = PopupWindow(wrap, wrap.measuredWidth, wrap.measuredHeight, false).apply {
+                inputMethodMode = PopupWindow.INPUT_METHOD_NOT_NEEDED
+                showAtLocation(text, Gravity.NO_GRAVITY, ((text.rootView.width - wrap.measuredWidth) / 2).coerceAtLeast(0),
+                    (spot[1] - wrap.measuredHeight - dp(8)).coerceAtLeast(dp(30)))
+            }
+        }
+        text.setOnLongClickListener(null)
+        text.setOnClickListener(null)
+        text.setTextIsSelectable(true)
+        text.highlightColor = Color.argb(110, 90, 170, 255)
+        text.customSelectionActionModeCallback = object : android.view.ActionMode.Callback {
+            override fun onCreateActionMode(mode: android.view.ActionMode, menu: android.view.Menu): Boolean {
+                selecting = text to mode; menu.clear()
+                text.post { draw(mode) }
+                return true
+            }
+            override fun onPrepareActionMode(mode: android.view.ActionMode, menu: android.view.Menu): Boolean {
+                menu.clear(); return true
+            }
+            override fun onActionItemClicked(mode: android.view.ActionMode, item: android.view.MenuItem) = false
+            override fun onDestroyActionMode(mode: android.view.ActionMode) {
+                bar?.dismiss(); bar = null; selecting = null
+                window.decorView.post { fill() } // devuelve al globo sus toques normales
+            }
+        }
+        text.post {
+            text.requestFocus()
+            text.performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_SELECTION,
+                android.os.Bundle().apply {
+                    putInt(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, 0)
+                    putInt(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, text.length())
+                })
+        }
+    }
+
     private var openEffects: ((EditText) -> Unit)? = null
     private var effectsPanel: View? = null
 
@@ -5513,8 +5601,7 @@ class MainActivity : Activity() {
         }
         if (poll == null) item("translate", "Traducir") { open(Intent(Intent.ACTION_TRANSLATE).putExtra(Intent.EXTRA_TEXT, body)) }
         if (poll == null) item("select", "Seleccionar texto") {
-            val text = label(body, 17f).apply { setTextIsSelectable(true); setPadding(dp(24), dp(12), dp(24), 0) }
-            iosAlert(this, dark, "Seleccionar texto", ScrollView(this).apply { addView(text) }, listOf(Choice("Listo", blue)))
+            window.decorView.postDelayed({ selectInBubble(m, body) }, 380)
         }
         item("more", "Más…") {
             // El menú se desvanece sobre la pantalla de selección en vez de cortarse
