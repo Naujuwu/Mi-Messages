@@ -26,8 +26,12 @@ private fun Context.shape(color: Int, radius: Int) = GradientDrawable().apply {
 }
 
 // Forma de los iconos de iMessage, calcada de la plantilla de Apple (4:3)
-private class IconOval(color: Int) : android.graphics.drawable.Drawable() {
-    private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
+private class IconOval(color: Int, line: Float = 0f) : android.graphics.drawable.Drawable() {
+    private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        this.color = color
+        // Con grosor se dibuja solo el borde
+        if (line > 0f) { style = android.graphics.Paint.Style.STROKE; strokeWidth = line }
+    }
     private val path = android.graphics.Path()
     // Un cuarto del contorno (x, y de 0 a 1), del costado hacia arriba; los otros tres son su espejo
     private val quarter = floatArrayOf(1f, 0f, .996f, .1f, .984f, .2f, .97f, .3f, .945f, .4f, .912f, .5f, .864f, .6f,
@@ -205,7 +209,7 @@ class StickerPanel(
             Packs.all(c).forEachIndexed { n, pack ->
                 tabs.addView(ImageView(c).apply {
                     tag = 4 + n
-                    setPadding(c.px(9), c.px(8), c.px(9), c.px(8))
+                    setPadding(c.px(10), c.px(5), c.px(10), c.px(5))
                     setImageBitmap(BitmapFactory.decodeFile(Packs.stickers(pack)[0]))
                     setOnClickListener { editing = false; select(4 + n) }
                     setOnLongClickListener {
@@ -215,10 +219,9 @@ class StickerPanel(
                             }, Choice(tx("Cancelar", "Cancel"))))
                         true
                     }
-                }, LayoutParams(c.px(52), c.px(44)).apply { rightMargin = c.px(6) })
+                }, LayoutParams(c.px(52), c.px(39)).apply { rightMargin = c.px(6) })
             }
-            tabs.addView(c.text("＋", 22f, dim).apply {
-                gravity = Gravity.CENTER
+            tabs.addView(Icon(c, "plus", dim, 20f).apply {
                 setOnClickListener { importPacks() }
             }, LayoutParams(c.px(44), c.px(44)))
         }
@@ -230,13 +233,12 @@ class StickerPanel(
     private fun mark() {
         for (i in 0 until tabs.childCount) tabs.getChildAt(i).takeIf { it.tag is Int }?.let {
             it.isSelected = it.tag == tab
-            // Los packs llevan siempre su óvalo blanco sólido; el elegido suma el cuadro gris detrás
+            // Los packs llevan su óvalo blanco sólido; el elegido suma dentro el mismo óvalo, reducido, en gris
             it.background = if (it.tag as Int >= 4) android.graphics.drawable.LayerDrawable(listOfNotNull(
-                c.shape(if (it.isSelected) Color.argb(if (dark) 80 else 36, 120, 120, 128) else Color.TRANSPARENT, 14),
-                IconOval(Color.WHITE)).toTypedArray()).apply {
-                    // 44 x 33 dp: deja ver el cuadro alrededor sin deformar el óvalo
-                    setLayerInset(1, c.px(4), c.px(5), c.px(4), c.px(6))
-                    setPadding(c.px(9), c.px(8), c.px(9), c.px(8))
+                IconOval(Color.WHITE),
+                if (it.isSelected) IconOval(Color.rgb(142, 142, 147), c.px(2).toFloat()) else null).toTypedArray()).apply {
+                    if (numberOfLayers > 1) c.px(3).let { gap -> setLayerInset(1, gap, gap, gap, gap) }
+                    setPadding(c.px(10), c.px(5), c.px(10), c.px(5))
                 }
             else if (it.isSelected) c.shape(Color.argb(if (dark) 80 else 36, 120, 120, 128), 14) else null
         }
