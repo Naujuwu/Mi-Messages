@@ -2256,8 +2256,9 @@ class MainActivity : Activity() {
                 closePanel?.invoke()
                 send(this, to, Lugar.ASK)
                 fill()
-            }, { lat, lon, pinned ->
-                attachClip(to, (if (pinned) Lugar.marker(lat, lon) else Lugar.text(lat, lon)).toByteArray(), "geo")
+            }, { lat, lon, _ ->
+                // Un punto elegido en el mapa se envía igual que la ubicación propia
+                attachClip(to, Lugar.text(lat, lon).toByteArray(), "geo")
             }, { closePanel?.invoke() }).also {
                 slideUp(it)
                 dock.addView(it, LinearLayout.LayoutParams(-1, resources.displayMetrics.heightPixels * 45 / 100 + nav).apply {
