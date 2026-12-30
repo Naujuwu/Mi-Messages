@@ -41,7 +41,7 @@ object Lugar {
 
     fun note(body: String) = body.replace(spot, "").trim()
 
-    fun isPin(body: String) = spot.find(body)?.value?.startsWith("Marcador".tr) == true
+    fun isPin(body: String) = spot.find(body)?.value?.startsWith("Marcador") == true
 
     fun marker(lat: Double, lon: Double) = String.format(Locale.US, "Marcador: %.6f, %.6f", lat, lon)
 

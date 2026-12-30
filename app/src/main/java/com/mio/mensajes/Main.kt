@@ -3123,7 +3123,7 @@ class MainActivity : Activity() {
         val width = resources.displayMetrics.widthPixels - dp(32)
         fun shared(limit: Int, photos: Boolean) {
             val media = if (!photos) emptyList() else
-                all.filter { it.image != null && !it.image.endsWith("#audio") && passes(it.image) }.take(limit)
+                all.filter { it.image != null && !it.image.endsWith("#audio") && Lugar.find(it.body) == null && passes(it.image) }.take(limit)
             val links = if (photos) emptyList() else
                 all.mapNotNull { m -> Links.first(m.body)?.let { it to m } }.distinctBy { it.first }.take(limit)
             if (media.isNotEmpty()) {
@@ -3291,8 +3291,10 @@ class MainActivity : Activity() {
                         setPadding(dp(18), dp(10), dp(18), dp(14))
                         addView(label("última ubicación compartida", 14f, dim))
                         addView(label(stamp(spot.date).toString(), 14f, dim))
-                        addView(Lugar.card(this@MainActivity, spot.lat, spot.lon, "", false, dark),
-                            LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8); gravity = Gravity.CENTER_HORIZONTAL })
+                        // La tarjeta ocupa todo el ancho, alineada con el texto
+                        val map = Lugar.card(this@MainActivity, spot.lat, spot.lon, "", false, dark) as ViewGroup
+                        for (i in 0 until map.childCount) map.getChildAt(i).layoutParams.width = -1
+                        addView(map, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
                     }
                 }
                 if (contactId == null) {
@@ -5141,7 +5143,6 @@ class MainActivity : Activity() {
             if (Build.VERSION.SDK_INT >= 31) page?.setRenderEffect(null)
             follow?.let { overlay.viewTreeObserver.removeOnPreDrawListener(it) }
             bubble?.alpha = 1f
-            dockView?.alpha = 1f
             host.removeView(overlay)
         }
         fun button(kind: String, tint: Int, fill: Int?, run: () -> Unit) = Icon(this, kind, tint, 18f).apply {
@@ -5161,7 +5162,6 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 31) page?.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(
             14 * d, 14 * d, android.graphics.Shader.TileMode.CLAMP))
         bubble?.alpha = 0f
-        dockView?.alpha = 0f // la barra de mensaje no se asoma detrás del cuadro
         host.addView(overlay, FrameLayout.LayoutParams(-1, -1))
         // Se queda a la altura de la burbuja y sube solo si el teclado la tapa
         var lowest = 0
@@ -5174,7 +5174,13 @@ class MainActivity : Activity() {
             if (row.height > 0) {
                 val at = IntArray(2); val spot = IntArray(2)
                 overlay.getLocationInWindow(at)
-                val floor = overlay.height - lowest - row.height - dp(10)
+                // El cuadro nunca baja hasta la barra de mensaje, que se ve detrás
+                var floor = overlay.height - lowest - row.height - dp(10)
+                dockView?.let {
+                    val bar = IntArray(2)
+                    it.getLocationInWindow(bar)
+                    floor = minOf(floor, bar[1] - at[1] - row.height - dp(4))
+                }
                 val wanted = bubble?.let { it.getLocationInWindow(spot); spot[1] - at[1] } ?: floor
                 // Si el teclado la tapa, se desplaza el chat entero y no solo el cuadro
                 val hidden = wanted - floor
