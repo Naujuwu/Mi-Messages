@@ -179,7 +179,7 @@ class PhotoView(context: Context, private val mine: Boolean, private val tail: B
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     override fun onDraw(c: Canvas) {
         val moving = drawable as? android.graphics.drawable.AnimatedImageDrawable
-        if (sticker && moving == null) { super.onDraw(c); return }
+        if (sticker) { super.onDraw(c); return } // también los animados, sin recorte
         val w = width.toFloat(); val h = height.toFloat()
         val path = bubblePath(w, h, d, tail)
         if (!mine) path.transform(Matrix().apply { setScale(-1f, 1f, w / 2, h / 2) })
@@ -978,7 +978,7 @@ class MainActivity : Activity() {
     private var animateDock = false // se acaba de adjuntar algo: el cajón sube con animación
     // Adjuntos en espera: se pueden juntar varios
     private class Pending(val image: Bitmap? = null, val photo: Boolean = false,
-        val data: ByteArray? = null, val type: String = "")
+        val data: ByteArray? = null, val type: String = "", val mio: Boolean = false)
     private val queued = ArrayList<Pending>()
     private var pendingChat: String? = null
     private fun addPending(to: String?, item: Pending) {
@@ -1065,9 +1065,9 @@ class MainActivity : Activity() {
             }
         } else if (data != null) {
             val words = if (focus == null) note else caption(note.ifEmpty {
-                if (item.type.startsWith("audio/")) AUDIO_TEXT else VIDEO_TEXT
+                if (item.type.startsWith("audio/")) AUDIO_TEXT else if (item.type.startsWith("image/")) PHOTO_TEXT else VIDEO_TEXT
             })
-            sendMms(this, to, data, item.type, words)
+            sendMms(this, to, data, item.type, words, item.mio)
         }
     }
 
@@ -1084,10 +1084,10 @@ class MainActivity : Activity() {
             Lugar.find(String(data))?.let { (lat, lon) ->
                 cell.addView(Lugar.card(this, lat, lon, "", Lugar.isPin(String(data)), dark), FrameLayout.LayoutParams(-2, -2))
             }
-        } else if (clipType == "image/gif") {
+        } else if (clipType.startsWith("image/")) {
             val gif = ImageView(this).apply {
                 setImageDrawable(Gifs.drawable(data)); adjustViewBounds = true; maxWidth = dp(220)
-                background = round(Color.BLACK).apply { cornerRadius = dp(20).toFloat() }; clipToOutline = true
+                background = round(if (clipType == "image/gif") Color.BLACK else Color.TRANSPARENT).apply { cornerRadius = dp(20).toFloat() }; clipToOutline = true
             }
             cell.addView(gif, FrameLayout.LayoutParams(-2, dp(170)))
         } else {
@@ -1191,6 +1191,7 @@ class MainActivity : Activity() {
     }
     override fun onActivityResult(r: Int, c: Int, d: Intent?) {
         if (r in 50..52) { if (c == RESULT_OK) received(r, d); return }
+        if (r == 61) { if (c == RESULT_OK && d != null) packsPicked(d); return }
         if (r == 60) {
             val to = prefs(this).getString("wallFor", null) ?: return
             val uri = d?.data
@@ -2145,13 +2146,18 @@ class MainActivity : Activity() {
         }, { value, circle ->
             val target = stickerTarget
             if (value.startsWith("/")) remember(value)
-            if (target != null) putSticker(target, value, circle) else {
+            if (target != null) putSticker(target, value, circle)
+            else if (Packs.isPack(this, value)) addPending(chat,
+                Pending(data = java.io.File(value).readBytes(), type = Packs.type(value), mio = true))
+            else {
             val image = if (value.startsWith("/")) android.graphics.BitmapFactory.decodeFile(value)
                 else emojiImage(value, circle).also { remember(value) }
             if (image != null) attachImage(image, false)
         } }, { pickImage(52) }, { closePanel?.invoke() })
         stickers.dragFactory = { value, circle -> Drag(sticker(value, circle), null, -1) }
         stickers.used = { remember(it) }
+        stickers.importPacks = { importPacks() }
+        Red.has(this, to) { stickers.mio = it }
         stickerPanel = stickers
         stickers.visibility = View.GONE
         val stickerGlass = Glass(this, content, dark, 0, 34).apply {
@@ -2667,6 +2673,25 @@ class MainActivity : Activity() {
     private fun pickImage(code: Int) =
         startActivityForResult(Intent(Intent.ACTION_GET_CONTENT).setType("image/*"), code)
 
+    private fun importPacks() = startActivityForResult(Intent(Intent.ACTION_GET_CONTENT).setType("*/*")
+        .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "application/zip", "application/octet-stream"))
+        .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), 61)
+
+    private fun packsPicked(data: Intent) {
+        val clip = data.clipData
+        val uris = if (clip != null) (0 until clip.itemCount).map { clip.getItemAt(it).uri } else listOfNotNull(data.data)
+        Thread {
+            val (saved, skipped) = Packs.import(this, uris)
+            runOnUiThread {
+                Toast.makeText(this, tx("$saved stickers importados, $skipped omitidos", "$saved stickers imported, $skipped skipped"),
+                    Toast.LENGTH_LONG).show()
+                // Se vuelve a armar la barra con las pestañas nuevas
+                val panel = stickerPanel
+                if (panel != null && panel.mio) { panel.mio = false; panel.mio = true }
+            }
+        }.start()
+    }
+
     private fun takePhoto() {
         if (checkSelfPermission("android.permission.CAMERA") != 0) {
             requestPermissions(arrayOf("android.permission.CAMERA"), 42); return
@@ -2820,8 +2845,14 @@ class MainActivity : Activity() {
             val h = (w.toFloat() * bitmap.height / bitmap.width).toInt().coerceIn(dp(100), dp(380))
             image.layoutParams = image.layoutParams.apply { width = w; height = h }
             if (atEnd && jump == 0L) scroll?.post { scroll?.fullScroll(View.FOCUS_DOWN) }
-            // Un GIF no es un sticker aunque mida lo mismo
+            // Un GIF no es un sticker, salvo que tenga medidas de pack
+            val kept = !video && Packs.isSize(bitmap.width, bitmap.height)
+            if (kept) {
+                image.sticker = true
+                image.layoutParams = image.layoutParams.apply { width = dp(140); height = dp(140) }
+            }
             animateGif(image, uri) { gif ->
+                if (kept) return@animateGif
                 image.sticker = false
                 val tall = (wide.toFloat() * gif.intrinsicHeight / maxOf(1, gif.intrinsicWidth)).toInt().coerceIn(dp(100), dp(380))
                 image.layoutParams = image.layoutParams.apply { width = wide; height = tall }
@@ -2950,7 +2981,8 @@ class MainActivity : Activity() {
                 val source = Uri.parse(image.substringBefore('#'))
                 val type = contentResolver.query(source, arrayOf("ct"), null, null, null)!!.use { it.moveToFirst(); it.getString(0) }
                 val data = contentResolver.openInputStream(source)!!.use { it.readBytes() }
-                sendMms(this, m.address, data, type, if (m.body == PHOTO_TEXT || m.body == VIDEO_TEXT || m.body == AUDIO_TEXT) "" else m.body)
+                sendMms(this, m.address, data, type, if (m.body == PHOTO_TEXT || m.body == VIDEO_TEXT || m.body == AUDIO_TEXT) "" else m.body,
+                    prefs(this).getBoolean("mio_${m.date}", false))
             }
             deleteAt(this, "${m.thread}", m.date)
             fill()
@@ -4174,7 +4206,7 @@ class MainActivity : Activity() {
             try {
                 val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 contentResolver.openInputStream(Uri.parse(uri))!!.use { BitmapFactory.decodeStream(it, null, o) }
-                o.outWidth == 320 || o.outMimeType == "image/gif" // los GIF van sueltos
+                o.outWidth == 320 || o.outMimeType == "image/gif" || Packs.isSize(o.outWidth, o.outHeight) // los GIF van sueltos
             } catch (e: Exception) { false }
         }
     }
@@ -4798,7 +4830,11 @@ class MainActivity : Activity() {
                     val w = if (image.sticker) dp(120) else dp(200)
                     val h = (w.toFloat() * bitmap.height / bitmap.width).toInt().coerceIn(dp(90), dp(260))
                     image.layoutParams = image.layoutParams.apply { width = w; height = h }
-                    animateGif(image, x.image) { image.sticker = false }
+                    if (!video && Packs.isSize(bitmap.width, bitmap.height)) {
+                        image.sticker = true
+                        image.layoutParams = image.layoutParams.apply { width = dp(120); height = dp(120) }
+                    }
+                    animateGif(image, x.image) { if (!Packs.isSize(bitmap.width, bitmap.height)) image.sticker = false }
                 }
             }
             val audio = !stacked && x.image?.endsWith("#audio") == true

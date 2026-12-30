@@ -245,14 +245,22 @@ private fun transmit(c: Context, name: String, pdu: ByteArray, message: Uri?) {
     smsManager(true).sendMultimediaMessage(c, pduUri(name), null, null, done)
 }
 
-fun sendMms(c: Context, to: String, image: ByteArray, type: String, caption: String = "") {
+fun sendMms(c: Context, to: String, image: ByteArray, type: String, caption: String = "", onlyMio: Boolean = false) {
     try {
         val parts = ArrayList<Part>()
         parts.add(Part(type, image))
         if (caption.isNotBlank()) parts.add(Part("text/plain", caption.toByteArray()))
         val date = System.currentTimeMillis() / 1000
         val message = store(c, to, parts, 4, date)
+        if (onlyMio) prefs(c).edit().putBoolean("mio_${date * 1000}", true).apply()
         fun byMms() {
+            // Los stickers de packs nunca salen por MMS: quedan como no entregados
+            if (onlyMio) {
+                message?.let { setBox(c, it, 5) }
+                Toast.makeText(c, tx("Sticker no entregado: solo se envía por Mio Network", "Sticker not delivered: Mio Network only"),
+                    Toast.LENGTH_LONG).show()
+                return
+            }
             try { transmit(c, "send${System.currentTimeMillis()}", sendRequest(to, parts), message) }
             catch (e: Exception) { message?.let { setBox(c, it, 5) } }
         }
@@ -506,7 +514,7 @@ fun animateGif(view: ImageView, uri: String, ready: (android.graphics.drawable.D
             val source = Uri.parse(uri)
             val head = ByteArray(3)
             app.contentResolver.openInputStream(source)!!.use { it.read(head) }
-            if (String(head) != "GIF") null
+            if (String(head) != "GIF" && String(head) != "RIF") null
             else ImageDecoder.decodeDrawable(ImageDecoder.createSource(app.contentResolver, source))
         } catch (e: Exception) { null } ?: return@execute
         Handler(Looper.getMainLooper()).post {

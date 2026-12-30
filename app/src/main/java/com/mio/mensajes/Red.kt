@@ -236,6 +236,15 @@ object Red {
         }
     }
 
+    // ¿El contacto usa Mio Network?
+    fun has(c: Context, to: String, done: (Boolean) -> Unit) {
+        val number = if (me != null) international(c, to) else null
+        if (number == null) return done(false)
+        db().collection("users").document(number).get().addOnCompleteListener {
+            done(it.isSuccessful && it.result?.exists() == true)
+        }
+    }
+
     fun deliver(c: Context, to: String, text: String, date: Long, uri: Uri, sms: () -> Unit) {
         if (text.length >= 5000) return sms()
         route(c, to, mapOf("text" to text, "time" to date),

@@ -66,6 +66,16 @@ class StickerPanel(
     private val fg = if (dark) Color.WHITE else Color.BLACK
     private var items: List<String> = emptyList()
     private var tab = 2
+    // Los packs solo aparecen en chats con alguien que usa Mio Network
+    var mio = false
+        set(value) {
+            if (field == value) return
+            field = value
+            if (!value && tab >= 4) tab = 2
+            arrangeTabs()
+            if (items.isNotEmpty()) select(tab)
+        }
+    var importPacks: () -> Unit = {}
     private var editing = false
     var dragFactory: ((String, Int?) -> StickerDrag)? = null
     var used: (String) -> Unit = {}
@@ -101,6 +111,11 @@ class StickerPanel(
                     if (value != "") canvas.drawText(value.drop(1), c.px(10).toFloat(), height - c.px(10).toFloat(), paint)
                 }
             }.apply { layoutParams = AbsListView.LayoutParams(-1, c.px(36)) }
+            if (value.startsWith("/") && Packs.isPack(c, value)) return FrameLayout(c).apply {
+                layoutParams = AbsListView.LayoutParams(-1, c.px(if (tab == 0) 58 else 96))
+                setPadding(c.px(6), c.px(6), c.px(6), c.px(6))
+                addView(ImageView(c).apply { setImageDrawable(Packs.drawable(value)) }, FrameLayout.LayoutParams(-1, -1))
+            }
             if (value.startsWith("/")) return FrameLayout(c).apply {
                 layoutParams = AbsListView.LayoutParams(-1, c.px(if (tab == 0) 58 else 112))
                 setPadding(c.px(6), c.px(6), c.px(6), c.px(6))
@@ -139,7 +154,7 @@ class StickerPanel(
                 if (to >= 0 && order.remove(moving)) { order.add(to, moving!!); saveOrder(order) }
                 moving = null; select(1)
             }
-            else if (tab == 1 || tab == 3 || value.startsWith("/")) sendSticker(value, if (tab == 3) circle(i) else null)
+            else if (tab == 1 || tab == 3 || tab >= 4 || value.startsWith("/")) sendSticker(value, if (tab == 3) circle(i) else null)
             else insert(value)
         }
     }
@@ -160,13 +175,34 @@ class StickerPanel(
             tabs.addView(TabIcon(c, i, fg).apply { tag = i; setOnClickListener { editing = false; select(i) } },
                 LayoutParams(c.px(44), c.px(44)).apply { rightMargin = c.px(6) })
         }
+        if (mio) {
+            Packs.all(c).forEachIndexed { n, pack ->
+                tabs.addView(ImageView(c).apply {
+                    tag = 4 + n
+                    setPadding(c.px(8), c.px(8), c.px(8), c.px(8))
+                    setImageBitmap(BitmapFactory.decodeFile(Packs.stickers(pack)[0]))
+                    setOnClickListener { editing = false; select(4 + n) }
+                    setOnLongClickListener {
+                        iosAlert(c, dark, tx("¿Eliminar este pack?", "Delete this pack?"), null, listOf(
+                            Choice(tx("Eliminar", "Delete"), Color.rgb(255, 69, 58)) {
+                                pack.deleteRecursively(); arrangeTabs(); select(2)
+                            }, Choice(tx("Cancelar", "Cancel"))))
+                        true
+                    }
+                }, LayoutParams(c.px(44), c.px(44)).apply { rightMargin = c.px(6) })
+            }
+            tabs.addView(c.text("＋", 22f, dim).apply {
+                gravity = Gravity.CENTER
+                setOnClickListener { importPacks() }
+            }, LayoutParams(c.px(44), c.px(44)))
+        }
         tabs.addView(editButton, LayoutParams(c.px(72), c.px(28)).apply { leftMargin = c.px(4) })
         mark()
     }
 
     // La sección elegida lleva el icono en negro (blanco en modo oscuro) sobre un cuadro gris
     private fun mark() {
-        for (i in 0 until 4) tabs.getChildAt(i)?.let {
+        for (i in 0 until tabs.childCount) tabs.getChildAt(i).takeIf { it.tag is Int }?.let {
             it.isSelected = it.tag == tab
             it.background = if (it.isSelected) c.shape(Color.argb(if (dark) 80 else 36, 120, 120, 128), 14) else null
         }
@@ -226,7 +262,10 @@ class StickerPanel(
         arrangeTabs()
         editButton.background = c.shape(Color.argb(40, 142, 142, 147), 14)
         editButton.gravity = Gravity.CENTER
-        addView(tabs, LayoutParams(-1, c.px(46)))
+        // Con muchos packs la barra se desliza hacia los lados
+        addView(android.widget.HorizontalScrollView(c).apply {
+            isHorizontalScrollBarEnabled = false; addView(tabs, FrameLayout.LayoutParams(-2, -1))
+        }, LayoutParams(-1, c.px(46)))
         addView(title)
         addView(grid, LayoutParams(-1, 0, 1f))
         addView(list, LayoutParams(-1, 0, 1f))
@@ -416,17 +455,18 @@ class StickerPanel(
         val all = groups()
         items = when (n) {
             0 -> prefs(c).getString("recent", null)?.split(" ")
-                ?.filter { it.isNotEmpty() && (!it.startsWith("/") || File(it).exists()) } ?: all[0].second
+                ?.filter { it.isNotEmpty() && (!it.startsWith("/") || (File(it).exists() && (mio || !Packs.isPack(c, it)))) } ?: all[0].second
             1 -> listOf("＋") + mine()
             2 -> all.drop(1).flatMapIndexed { i, group ->
                 val gaps = (5 - group.second.size % 5) % 5
                 listOf("§" + sections.getOrElse(i) { "" }) + List(4) { "" } + group.second + List(gaps) { "" }
             }
-            else -> memojis
+            3 -> memojis
+            else -> Packs.all(c).getOrNull(n - 4)?.let { Packs.stickers(it) } ?: emptyList()
         }
-        title.text = listOf(tx("FRECUENTES", "FREQUENTLY USED"), "STICKERS", "EMOJIS", "MEMOJIS")[n]
+        title.text = listOf(tx("FRECUENTES", "FREQUENTLY USED"), "STICKERS", "EMOJIS", "MEMOJIS").getOrElse(n) { "PACK" }
         title.visibility = if (n == 2) View.GONE else View.VISIBLE
-        grid.numColumns = if (n == 1) 3 else if (n == 3) 4 else 5
+        grid.numColumns = if (n == 1) 3 else if (n == 3 || n >= 4) 4 else 5
         editButton.text = tx("EDITAR", "EDIT")
         mark()
         grid.adapter = adapter
