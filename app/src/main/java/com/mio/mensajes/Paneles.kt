@@ -25,18 +25,21 @@ private fun Context.shape(color: Int, radius: Int) = GradientDrawable().apply {
     setColor(color); cornerRadius = px(radius).toFloat()
 }
 
-// Forma de los iconos de iMessage: óvalo 4:3 de curva continua (superelipse)
+// Forma de los iconos de iMessage, calcada de la plantilla de Apple (4:3)
 private class IconOval(color: Int) : android.graphics.drawable.Drawable() {
     private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
     private val path = android.graphics.Path()
+    // Un cuarto del contorno (x, y de 0 a 1), del costado hacia arriba; los otros tres son su espejo
+    private val quarter = floatArrayOf(1f, 0f, .996f, .1f, .984f, .2f, .97f, .3f, .945f, .4f, .912f, .5f, .864f, .6f,
+        .802f, .7f, .738f, .78f, .663f, .85f, .591f, .9f, .509f, .94f, .432f, .97f, .348f, .99f, .25f, 1f)
     override fun onBoundsChange(b: android.graphics.Rect) {
         path.rewind()
-        for (i in 0 until 96) {
-            val t = i * Math.PI * 2 / 96
-            val x = Math.cos(t)
-            val y = Math.sin(t)
-            val px = b.exactCenterX() + (b.width() / 2.0 * Math.signum(x) * Math.pow(Math.abs(x), 0.8)).toFloat()
-            val py = b.exactCenterY() + (b.height() / 2.0 * Math.signum(y) * Math.pow(Math.abs(y), 0.8)).toFloat()
+        val points = quarter.toList().chunked(2)
+        val contour = points.map { it[0] to it[1] } + points.reversed().map { -it[0] to it[1] } +
+            points.map { -it[0] to -it[1] } + points.reversed().map { it[0] to -it[1] }
+        contour.forEachIndexed { i, (x, y) ->
+            val px = b.exactCenterX() + x * b.width() / 2f
+            val py = b.exactCenterY() - y * b.height() / 2f
             if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
         }
         path.close()
@@ -202,7 +205,7 @@ class StickerPanel(
             Packs.all(c).forEachIndexed { n, pack ->
                 tabs.addView(ImageView(c).apply {
                     tag = 4 + n
-                    setPadding(c.px(10), c.px(5), c.px(10), c.px(5))
+                    setPadding(c.px(9), c.px(8), c.px(9), c.px(8))
                     setImageBitmap(BitmapFactory.decodeFile(Packs.stickers(pack)[0]))
                     setOnClickListener { editing = false; select(4 + n) }
                     setOnLongClickListener {
@@ -212,7 +215,7 @@ class StickerPanel(
                             }, Choice(tx("Cancelar", "Cancel"))))
                         true
                     }
-                }, LayoutParams(c.px(52), c.px(39)).apply { rightMargin = c.px(6) })
+                }, LayoutParams(c.px(52), c.px(44)).apply { rightMargin = c.px(6) })
             }
             tabs.addView(c.text("＋", 22f, dim).apply {
                 gravity = Gravity.CENTER
@@ -227,9 +230,14 @@ class StickerPanel(
     private fun mark() {
         for (i in 0 until tabs.childCount) tabs.getChildAt(i).takeIf { it.tag is Int }?.let {
             it.isSelected = it.tag == tab
-            // Los packs llevan siempre su óvalo, más marcado cuando está elegido
-            it.background = if (it.tag as Int >= 4)
-                IconOval(Color.argb(if (it.isSelected) (if (dark) 150 else 80) else (if (dark) 60 else 28), 120, 120, 128))
+            // Los packs llevan siempre su óvalo blanco sólido; el elegido suma el cuadro gris detrás
+            it.background = if (it.tag as Int >= 4) android.graphics.drawable.LayerDrawable(listOfNotNull(
+                c.shape(if (it.isSelected) Color.argb(if (dark) 80 else 36, 120, 120, 128) else Color.TRANSPARENT, 14),
+                IconOval(Color.WHITE)).toTypedArray()).apply {
+                    // 44 x 33 dp: deja ver el cuadro alrededor sin deformar el óvalo
+                    setLayerInset(1, c.px(4), c.px(5), c.px(4), c.px(6))
+                    setPadding(c.px(9), c.px(8), c.px(9), c.px(8))
+                }
             else if (it.isSelected) c.shape(Color.argb(if (dark) 80 else 36, 120, 120, 128), 14) else null
         }
     }
