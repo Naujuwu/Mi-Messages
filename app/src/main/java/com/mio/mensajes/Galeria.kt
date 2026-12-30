@@ -122,7 +122,7 @@ class GalleryPanel(c: Context, private val picks: MutableList<String>, private v
         }
         addView(handle, LayoutParams(-1, px(26)))
         header.addView(TextView(c).apply {
-            text = "Selecciona hasta $MAX_PICKS"; setTextColor(Color.WHITE); textSize = 15f; gravity = Gravity.CENTER
+            text = tx("Selecciona hasta $MAX_PICKS", "Select up to $MAX_PICKS"); setTextColor(Color.WHITE); textSize = 15f; gravity = Gravity.CENTER
         }, FrameLayout.LayoutParams(-1, -1))
         header.addView(Icon(c, "check", Color.WHITE).apply {
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.rgb(10, 132, 255)) }
@@ -135,7 +135,7 @@ class GalleryPanel(c: Context, private val picks: MutableList<String>, private v
                 val item = items[i]
                 if (!picks.remove(item)) {
                     if (picks.size < MAX_PICKS) picks.add(item)
-                    else Toast.makeText(context, "Máximo $MAX_PICKS", Toast.LENGTH_SHORT).show()
+                    else Toast.makeText(context, tx("Máximo $MAX_PICKS", "Maximum $MAX_PICKS"), Toast.LENGTH_SHORT).show()
                 }
                 this@GalleryPanel.adapter.notifyDataSetChanged(); changed()
             }

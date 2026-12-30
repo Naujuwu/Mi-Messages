@@ -1034,7 +1034,7 @@ class MainActivity : Activity() {
                 if (left.isNotBlank()) { send(this, to, left); fill() }
                 // El enlace va en su propio mensaje para que llegue con su vista previa
                 if (link != null) { send(this, to, link); fill() }
-                if (failed > 0) Toast.makeText(this, "$failed sin enviar: el archivo es muy grande o no se pudo leer", Toast.LENGTH_LONG).show()
+                if (failed > 0) Toast.makeText(this, tx("$failed sin enviar: el archivo es muy grande o no se pudo leer", "$failed not sent: the file is too large or couldn't be read"), Toast.LENGTH_LONG).show()
             }
         }.start()
     }
@@ -1322,7 +1322,7 @@ class MainActivity : Activity() {
             format(d, "yyyy") == format(now, "yyyy") -> format(d, "EEE, d MMM").replaceFirstChar { it.uppercase() }
             else -> format(d, "d MMM yyyy")
         }
-        return SpannableStringBuilder("$date a las ${format(d, "h:mm a")}").apply {
+        return SpannableStringBuilder("$date ${tx("a las", "at")} ${format(d, "h:mm a")}").apply {
             setSpan(StyleSpan(Typeface.BOLD), 0, date.length, 0)
         }
     }
@@ -2754,7 +2754,7 @@ class MainActivity : Activity() {
             stickerPanel?.select(1)
         }
         fun fail() = Toast.makeText(this, "No se pudo recortar. La primera vez se descarga el recortador: ".tr +
-            "conéctate a internet y prueba en un momento", Toast.LENGTH_LONG).show()
+            tx("conéctate a internet y prueba en un momento", "connect to the internet and try again shortly"), Toast.LENGTH_LONG).show()
         Toast.makeText(this, "Recortando…".tr, Toast.LENGTH_SHORT).show()
         val options = SubjectSegmenterOptions.Builder().enableForegroundBitmap().build()
         SubjectSegmentation.getClient(options).process(InputImage.fromBitmap(photo, 0))
@@ -3089,7 +3089,7 @@ class MainActivity : Activity() {
 
         // En un grupo se pregunta a quién llamar o escribir
         fun choosePerson(run: (String) -> Unit) {
-            if (!group) run(to) else iosAlert(this, dark, "¿A quién?", View(this),
+            if (!group) run(to) else iosAlert(this, dark, tx("¿A quién?", "To whom?"), View(this),
                 people.map { number -> Choice(who(number).name, blue) { run(number) } } + Choice("Cancelar".tr))
         }
         val actions = LinearLayout(this).apply { gravity = Gravity.CENTER }
@@ -3238,7 +3238,7 @@ class MainActivity : Activity() {
                 }, LinearLayout.LayoutParams(dp(32), dp(32)).apply { leftMargin = dp(4); rightMargin = dp(4) })
                 box.addView(swatches, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
             }
-            val scenes = listOf("Cielo" to Fondos.SKY, "Agua" to Fondos.WATER, "Aurora" to Fondos.AURORA)
+            val scenes = listOf(tx("Cielo", "Sky") to Fondos.SKY, tx("Agua", "Water") to Fondos.WATER, tx("Aurora", "Aurora") to Fondos.AURORA)
             row(*scenes.map { (name, value) ->
                 circle(name, Fondos.art(value, dark), null, current == value) { choose(value) }
             }.toTypedArray())
@@ -3285,12 +3285,12 @@ class MainActivity : Activity() {
                 val saved = contactId?.let { Contacto.fields(this, it) }.orEmpty()
                 // El número del chat siempre está, aunque no haya contacto
                 val fields = if (saved.any { it.kind == Contacto.Kind.PHONE && key(it.value) == key(to) }) saved
-                    else listOf(Contacto.Field(Contacto.Kind.PHONE, "teléfono", to)) + saved
+                    else listOf(Contacto.Field(Contacto.Kind.PHONE, tx("teléfono", "phone"), to)) + saved
                 fields.forEach { field -> fieldCard(card(), field) }
                 Contacto.lastSpot(all)?.let { spot ->
                     card().apply {
                         setPadding(dp(18), dp(10), dp(18), dp(14))
-                        addView(label("última ubicación compartida", 14f, dim))
+                        addView(label(tx("última ubicación compartida", "last shared location"), 14f, dim))
                         addView(label(stamp(spot.date).toString(), 14f, dim))
                         // La tarjeta ocupa todo el ancho, alineada con el texto
                         val map = Lugar.card(this@MainActivity, spot.lat, spot.lon, "", false, dark) as ViewGroup
@@ -3353,7 +3353,7 @@ class MainActivity : Activity() {
                             block.text = if (blocked) "Desbloquear contacto".tr else "Bloquear contacto".tr
                         } catch (e: Exception) { Toast.makeText(this, "No se pudo cambiar el bloqueo".tr, Toast.LENGTH_SHORT).show() }
                     }
-                    if (blocked) change() else iosAlert(this, dark, "¿Bloquear a ${who(to).name}?",
+                    if (blocked) change() else iosAlert(this, dark, tx("¿Bloquear a ${who(to).name}?", "Block ${who(to).name}?"),
                         label("No recibirás sus mensajes ni llamadas.".tr, 14f, dim).apply { setPadding(dp(8), 0, dp(8), dp(4)) },
                         listOf(Choice("Bloquear".tr, Color.rgb(255, 69, 58)) { change() }, Choice("Cancelar".tr)))
                 }
@@ -3378,15 +3378,41 @@ class MainActivity : Activity() {
             setBackgroundColor(if (dark) Color.argb(160, 0, 0, 0) else Color.argb(185, 255, 255, 255))
         }
         val page = FrameLayout(this).apply { addView(view) }
-        val veil = Glass(this, page, dark, 1).apply {
-            strength = BLUR_PANEL
-            blurredChat()?.let { backdrop = android.graphics.drawable.BitmapDrawable(resources, it) }
+        // Barra de estado difuminada: lo que pasa por debajo se funde con el fondo desenfocado
+        val soft = blurredChat()
+        var topEdge = 0
+        val above = object : View(this) {
+            private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+            private val mask = Paint().apply {
+                xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
+            }
+            override fun onDraw(c: Canvas) {
+                val w = width.toFloat(); val h = height.toFloat()
+                val whole = parent as? View ?: return
+                if (h <= 0f) return
+                val layer = c.saveLayer(0f, 0f, w, h, null)
+                c.drawColor(if (dark) Color.BLACK else Color.WHITE)
+                // La misma porción del fondo que queda detrás de este borde
+                if (soft != null) c.drawBitmap(soft, null,
+                    android.graphics.RectF(0f, -top.toFloat(), w, (whole.height - top).toFloat()), paint)
+                // Macizo bajo la barra del sistema y luego se desvanece
+                val solid = (topEdge / h).coerceIn(0f, 0.9f)
+                mask.shader = android.graphics.LinearGradient(0f, 0f, 0f, h,
+                    intArrayOf(Color.argb(250, 0, 0, 0), Color.argb(225, 0, 0, 0), Color.TRANSPARENT),
+                    floatArrayOf(0f, solid, 1f), android.graphics.Shader.TileMode.CLAMP)
+                c.drawRect(0f, 0f, w, h, mask)
+                c.restoreToCount(layer)
+            }
         }
-        val holder = FrameLayout(this).apply { addView(page); addView(veil, FrameLayout.LayoutParams(-1, 0, Gravity.TOP)) }
-        view.setOnScrollChangeListener { _, _, _, _, _ -> veil.invalidate() }
+        val holder = FrameLayout(this).apply {
+            addView(page)
+            addView(above, FrameLayout.LayoutParams(-1, 0, Gravity.TOP))
+        }
         fun fit(t: Int, b: Int) {
             view.setPadding(0, t, 0, b)
-            veil.layoutParams = veil.layoutParams.apply { height = t + dp(18) }
+            topEdge = t
+            above.layoutParams = above.layoutParams.apply { height = t + dp(24) }
+            above.invalidate()
         }
         root.rootWindowInsets?.let {
             if (Build.VERSION.SDK_INT >= 30) {
@@ -3557,7 +3583,7 @@ class MainActivity : Activity() {
             Links.load(url) { render(it) }
         }
         var loaded = auto || Links.cached(url) != null
-        if (loaded) start() else site.text = "$host · Toca para ver la vista previa"
+        if (loaded) start() else site.text = tx("$host · Toca para ver la vista previa", "$host · Tap to preview")
         card.setOnClickListener {
             if (!loaded) { loaded = true; site.text = host; start() }
             else open(Intent(Intent.ACTION_VIEW, Uri.parse(Links.full(url))))
@@ -3932,7 +3958,7 @@ class MainActivity : Activity() {
     private fun dayName(d: Long) = if (DateUtils.isToday(d)) "Hoy".tr
         else format(d, "EEE d MMM").replace(".", "").replaceFirstChar { it.uppercase() }
     private fun pretty(d: Long): String {
-        val date = format(d, "EEE d 'de' MMM").replace(".", "")
+        val date = format(d, tx("EEE d 'de' MMM", "EEE, MMM d")).replace(".", "")
         val time = format(d, "h:mm a").replace(Regex("([ap])\\.[\\s\\u00a0\\u202f]*m\\."), "$1m")
         return "$date, $time"
     }
@@ -4185,7 +4211,7 @@ class MainActivity : Activity() {
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setBackgroundColor(bg); setPadding(dp(6), dp(12), dp(6), dp(12))
         }
-        column.addView(bold("‹  Atrás", 17f).apply {
+        column.addView(bold(tx("‹  Atrás", "‹  Back"), 17f).apply {
             setTextColor(blue); setPadding(dp(10), dp(8), dp(10), dp(14)); setOnClickListener { dialog.dismiss() }
         })
         val cell = (resources.displayMetrics.widthPixels - dp(24)) / 2
@@ -4221,7 +4247,7 @@ class MainActivity : Activity() {
     private fun mutedNote(to: String) = LinearLayout(this).apply {
         val tone = if (dark) Color.argb(215, 255, 255, 255) else dim
         gravity = Gravity.CENTER; setPadding(dp(16), dp(16), dp(16), dp(10))
-        val text = SpannableStringBuilder("\u263E  ${who(to).name} tiene las notificaciones silenciadas")
+        val text = SpannableStringBuilder(tx("\u263E  ${who(to).name} tiene las notificaciones silenciadas", "\u263E  ${who(to).name} has notifications silenced"))
         text.setSpan(CapSpan(context, "moon", 1.25f), 0, 1, 0)
         addView(label("", 13f, tone).apply { this.text = text; this.gravity = Gravity.CENTER })
     }
@@ -4242,7 +4268,7 @@ class MainActivity : Activity() {
                 box.addView(label("Enviar más tarde".tr, 12f, dim).apply {
                     gravity = Gravity.CENTER; setPadding(0, dp(14), 0, 0)
                 })
-                val text = SpannableStringBuilder("${pretty(item.at)}  Editar")
+                val text = SpannableStringBuilder(tx("${pretty(item.at)}  Editar", "${pretty(item.at)}  Edit"))
                 val start = text.length - 6
                 text.setSpan(ForegroundColorSpan(blue), start, text.length, 0)
                 text.setSpan(StyleSpan(Typeface.BOLD), start, text.length, 0)
@@ -4272,7 +4298,7 @@ class MainActivity : Activity() {
         badge?.apply {
             text = if (others > 999) "999+" else others.toString()
             visibility = if (others > 0) View.VISIBLE else View.GONE
-            contentDescription = "$others sin leer"
+            contentDescription = tx("$others sin leer", "$others unread")
             // Más cifras: el contador se acerca a la flecha y la cápsula crece
             val digits = text.length
             (layoutParams as LinearLayout.LayoutParams).apply {
@@ -4283,7 +4309,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun folderName() = listOf("Mensajes".tr, "No deseados", "Eliminados", "Desconocidos")[folder]
+    private fun folderName() = listOf("Mensajes".tr, "No deseados", "Eliminados", tx("Desconocidos", "Unknown"))[folder]
 
     private fun folderOf(m: Msg): Int {
         val k = key(m.address)
@@ -4648,7 +4674,7 @@ class MainActivity : Activity() {
         val strangers = load(null, null).filter { !it.read && unknownSender(it) && folderOf(it).let { f -> f == 0 || f == 3 } }
             .distinctBy { it.thread }.size
         menu(anchor, listOf(choose(0, "bubbles", "Mensajes".tr),
-            choose(3, "unknown", if (strangers > 0) "Desconocidos ($strangers)" else "Desconocidos"),
+            choose(3, "unknown", if (strangers > 0) tx("Desconocidos ($strangers)", "Unknown ($strangers)") else tx("Desconocidos", "Unknown")),
             choose(1, "junk", "No deseados".tr), choose(2, "trash", "Eliminados".tr), null,
             Item(null, "Filtrar por".tr, dim),
             Item("unread", "No leídos".tr, null, onlyUnread, true) { onlyUnread = !onlyUnread; show() }, null,
@@ -5006,7 +5032,7 @@ class MainActivity : Activity() {
         option("photos", "Fotos".tr, mms, if (behind == null && chat != null) ({ showGallery() }) else null)
         option("audio", "Audio", mms, if (behind == null && chat != null) ({ openVoice?.invoke() }) else null)
         option("store", "Store".tr, soon) { openStore() }
-        option("images", "#imágenes", mms, openGifs?.takeIf { behind == null })
+        option("images", tx("#imágenes", "#images"), mms, openGifs?.takeIf { behind == null })
         option("checkin", "Check In", mms, openCheck?.takeIf { behind == null })
         option("touch", "Digital Touch", mms, openTouch?.takeIf { behind == null })
         option("drawing", "Dibujo".tr, soon, openDrawing?.takeIf { behind == null })
@@ -5356,7 +5382,7 @@ class MainActivity : Activity() {
             box.addView(row)
             if (q.isNotEmpty() && section == "") people.take(3).forEach { (name, number) ->
                 box.addView(label("", 16f, dim).apply {
-                    text = highlight("👤   Mensajes con: $name"); setPadding(dp(16), dp(14), dp(16), dp(14))
+                    text = highlight(tx("👤   Mensajes con: $name", "👤   Messages with: $name")); setPadding(dp(16), dp(14), dp(16), dp(14))
                     setOnClickListener { openChat(number) }
                     setOnLongClickListener { v -> all.firstOrNull { key(it.address) == key(number) }?.let { talkMenu(v, it) }; true }
                 })
@@ -5469,8 +5495,8 @@ class MainActivity : Activity() {
             background = LiquidGlass(resources.displayMetrics.density, dark, 30, top = true)
         }
         val groups = emojiGroups()
-        val names = listOf("FRECUENTES", "CARAS Y PERSONAS", "ANIMALES Y NATURALEZA", "COMIDA Y BEBIDA", "ACTIVIDAD",
-            "VIAJES Y LUGARES", "OBJETOS", "SÍMBOLOS", "BANDERAS")
+        val names = listOf(tx("FRECUENTES", "FREQUENTLY USED"), tx("CARAS Y PERSONAS", "SMILEYS & PEOPLE"), tx("ANIMALES Y NATURALEZA", "ANIMALS & NATURE"), tx("COMIDA Y BEBIDA", "FOOD & DRINK"), tx("ACTIVIDAD", "ACTIVITY"),
+            tx("VIAJES Y LUGARES", "TRAVEL & PLACES"), tx("OBJETOS", "OBJECTS"), tx("SÍMBOLOS", "SYMBOLS"), tx("BANDERAS", "FLAGS"))
         var current = groups[0].second
         val title = label(names[0], 13f, dim).apply { typeface = Typeface.DEFAULT_BOLD; setPadding(dp(10), 0, 0, dp(6)) }
         val adapter = object : BaseAdapter() {

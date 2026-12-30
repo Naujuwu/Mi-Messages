@@ -36,10 +36,10 @@ object Registro {
 
     fun open(a: Activity, dark: Boolean) {
         Red.start(a)
-        val auth = auth(a) ?: return notice(a, dark, "Falta configurar Firebase en res/values/firebase.xml")
+        val auth = auth(a) ?: return notice(a, dark, tx("Falta configurar Firebase en res/values/firebase.xml", "Firebase setup is missing in res/values/firebase.xml"))
         val number = auth.currentUser?.phoneNumber
         if (number == null) askNumber(a, dark, auth, "")
-        else iosAlert(a, dark, "Número registrado: $number", null, listOf(
+        else iosAlert(a, dark, tx("Número registrado: $number", "Registered number: $number"), null, listOf(
             Choice("Listo".tr, blue),
             Choice("Cerrar sesión".tr, Color.rgb(255, 69, 58)) { Red.leave { auth.signOut() } }))
     }
@@ -81,7 +81,7 @@ object Registro {
                 notice(a, dark, when (e) {
                     is FirebaseAuthInvalidCredentialsException -> "El número no es válido".tr
                     is FirebaseTooManyRequestsException -> "Demasiados intentos. Prueba más tarde.".tr
-                    else -> "No se pudo enviar el código: ${e.localizedMessage}"
+                    else -> tx("No se pudo enviar el código: ${e.localizedMessage}", "Couldn't send the code: ${e.localizedMessage}")
                 })
             }
             override fun onCodeSent(id: String, token: PhoneAuthProvider.ForceResendingToken) {

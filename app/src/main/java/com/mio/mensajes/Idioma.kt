@@ -315,3 +315,6 @@ val String.tr: String
         "es" -> Idioma.es[this] ?: this
         else -> this
     }
+
+// Para frases con datos variables: se escriben las dos versiones juntas
+fun tx(es: String, en: String) = if (Locale.getDefault().language == "en") en else es

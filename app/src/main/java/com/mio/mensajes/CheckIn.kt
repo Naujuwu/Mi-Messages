@@ -276,7 +276,7 @@ object CheckIn {
         var mode = 0
         var extra = 0
 
-        val speeds = listOf("Auto" to 30.0, "Transporte público" to 18.0, "Caminando" to 4.8)
+        val speeds = listOf(tx("Auto", "Car") to 30.0, tx("Transporte público", "Transit") to 18.0, tx("Caminando", "Walking") to 4.8)
         fun here(): Location? {
             if (a.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED)
                 return null
@@ -315,7 +315,7 @@ object CheckIn {
         fun timer() = (hours.index * 60 + mins.index * 5) * 60_000L
         val note = text(a, "", 13f, gray).apply { setPadding(dp(a, 8), dp(a, 8), dp(a, 8), 0) }
         fun warn(at: Long) {
-            note.text = "Se te preguntará a las ${hour(a, at)}. Si no respondes en 15 minutos, se avisará a $name."
+            note.text = tx("Se te preguntará a las ${hour(a, at)}. Si no respondes en 15 minutos, se avisará a $name.", "You'll be asked at ${hour(a, at)}. If you don't answer in 15 minutes, $name will be notified.")
         }
         hours.changed = { warn(System.currentTimeMillis() + timer()) }
         mins.changed = { warn(System.currentTimeMillis() + timer()) }
@@ -354,9 +354,9 @@ object CheckIn {
             // Si algo falla al pintar el destino, se muestra en vez de quedar la pantalla igual
             try {
                 arrive = true; fill(); routes()
-                Toast.makeText(a, "Destino: $name", Toast.LENGTH_SHORT).show()
+                Toast.makeText(a, tx("Destino: $name", "Destination: $name"), Toast.LENGTH_SHORT).show()
             } catch (e: Exception) {
-                Toast.makeText(a, "No se pudo poner el destino: $e", Toast.LENGTH_LONG).show()
+                Toast.makeText(a, tx("No se pudo poner el destino: $e", "Couldn't set the destination: $e"), Toast.LENGTH_LONG).show()
             }
         }
         fun search() {
@@ -384,7 +384,7 @@ object CheckIn {
                 if ((i == 0) == arrive) shape(a, if (dark) Color.rgb(99, 99, 102) else Color.WHITE, 19) else null
             (note.parent as? ViewGroup)?.removeView(note)
             if (arrive) {
-                section("DESTINO")
+                section(tx("DESTINO", "DESTINATION"))
                 val box = LinearLayout(a).apply {
                     orientation = LinearLayout.VERTICAL; background = shape(a, cell, 22); clipToOutline = true
                 }
@@ -423,7 +423,7 @@ object CheckIn {
                         gravity = Gravity.CENTER_VERTICAL; setPadding(dp(a, 18), dp(a, 10), dp(a, 18), dp(a, 10))
                         setOnClickListener { mode = i; fill() }
                     }
-                    val estimate = minutes(i)?.let { "${it + extra} min" } ?: "Sin estimación (30 min)"
+                    val estimate = minutes(i)?.let { "${it + extra} min" } ?: tx("Sin estimación (30 min)", "No estimate (30 min)")
                     item.addView(Icon(a, listOf("car_fill", "tram_fill", "figure_walk")[i], fg),
                         LinearLayout.LayoutParams(dp(a, 40), dp(a, 40)).apply { rightMargin = dp(a, 12) })
                     item.addView(text(a, "${way.first}\n$estimate", 16f, fg), LinearLayout.LayoutParams(0, -2, 1f))
@@ -437,7 +437,7 @@ object CheckIn {
                 body.addView(list)
                 warn(System.currentTimeMillis() + ((minutes(mode) ?: 30) + extra) * 60_000L)
             } else {
-                section("TEMPORIZADOR")
+                section(tx("TEMPORIZADOR", "TIMER"))
                 val wheels = LinearLayout(a).apply { background = shape(a, cell, 22) }
                 listOf(hours, mins).forEach {
                     (it.parent as? ViewGroup)?.removeView(it)
@@ -487,8 +487,8 @@ object CheckIn {
             intro.addView(text(a, "Avisa que llegaste bien con Check In".tr, 26f, fg, true).apply {
                 gravity = Gravity.CENTER; setPadding(0, dp(a, 28), 0, dp(a, 14))
             })
-            intro.addView(text(a, "Confirmas al llegar o al terminar el temporizador. Si no lo haces, se envía " +
-                "un aviso. Tu teléfono debe estar encendido y con señal; no sustituye a una llamada de emergencia.",
+            intro.addView(text(a, tx("Confirmas al llegar o al terminar el temporizador. Si no lo haces, se envía ", "Confirm when you arrive or when the timer ends. If you don't, we send ") +
+                tx("un aviso. Tu teléfono debe estar encendido y con señal; no sustituye a una llamada de emergencia.", "an alert. Your phone must be on with signal; this doesn't replace an emergency call."),
                 15f, gray).apply { gravity = Gravity.CENTER })
             intro.addView(text(a, "Continuar".tr, 17f, Color.WHITE, true).apply {
                 gravity = Gravity.CENTER; background = shape(a, blue, 26)

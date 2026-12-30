@@ -71,7 +71,7 @@ class StickerPanel(
     var used: (String) -> Unit = {}
     private var moving: String? = null
     private var closeEditor: (() -> Unit)? = null
-    private val editButton = c.text("EDITAR", 13f, dim).apply {
+    private val editButton = c.text(tx("EDITAR", "EDIT"), 13f, dim).apply {
         typeface = Typeface.DEFAULT_BOLD
         background = c.shape(Color.argb(50, 142, 142, 147), 14)
         setOnClickListener { editing = !editing; if (editing) showOrder() else select(tab) }
@@ -144,8 +144,8 @@ class StickerPanel(
         }
     }
 
-    private val sections = listOf("SMILEYS Y PERSONAS", "ANIMALES Y NATURALEZA", "COMIDA Y BEBIDA",
-        "ACTIVIDAD", "VIAJES Y LUGARES", "OBJETOS", "SÍMBOLOS", "BANDERAS")
+    private val sections = listOf(tx("SMILEYS Y PERSONAS", "SMILEYS & PEOPLE"), tx("ANIMALES Y NATURALEZA", "ANIMALS & NATURE"), tx("COMIDA Y BEBIDA", "FOOD & DRINK"),
+        tx("ACTIVIDAD", "ACTIVITY"), tx("VIAJES Y LUGARES", "TRAVEL & PLACES"), tx("OBJETOS", "OBJECTS"), tx("SÍMBOLOS", "SYMBOLS"), tx("BANDERAS", "FLAGS"))
     private val names = listOf("Recientes".tr, "Stickers", "Emojis", "Memojis")
     private val list = LinearLayout(c).apply { orientation = VERTICAL; visibility = View.GONE }
 
@@ -208,9 +208,9 @@ class StickerPanel(
             }
             list.addView(row, LayoutParams(-1, h))
         }
-        title.text = "ORDEN DE LAS SECCIONES"
+        title.text = tx("ORDEN DE LAS SECCIONES", "SECTION ORDER")
         title.visibility = View.VISIBLE
-        editButton.text = "LISTO"
+        editButton.text = tx("LISTO", "DONE")
         grid.visibility = View.GONE; list.visibility = View.VISIBLE
     }
 
@@ -424,10 +424,10 @@ class StickerPanel(
             }
             else -> memojis
         }
-        title.text = listOf("FRECUENTES", "STICKERS", "EMOJIS", "MEMOJIS")[n]
+        title.text = listOf(tx("FRECUENTES", "FREQUENTLY USED"), "STICKERS", "EMOJIS", "MEMOJIS")[n]
         title.visibility = if (n == 2) View.GONE else View.VISIBLE
         grid.numColumns = if (n == 1) 3 else if (n == 3) 4 else 5
-        editButton.text = "EDITAR"
+        editButton.text = tx("EDITAR", "EDIT")
         mark()
         grid.adapter = adapter
     }

@@ -107,7 +107,7 @@ object Lugar {
             maxWidth = px(c, 220)
         }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(c, top) })
         line(if (mine) "Solicitada" else "Solicitud", true, 10)
-        line(if (mine) "Ubicación de $name" else "Toca para enviar la tuya", false, 0)
+        line(if (mine) tx("Ubicación de $name", "$name's Location") else tx("Toca para enviar la tuya", "Tap to send yours"), false, 0)
         if (!mine) box.setOnClickListener { answer() }
         return box
     }

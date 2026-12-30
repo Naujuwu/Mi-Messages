@@ -221,7 +221,7 @@ object Encuesta {
             val index = count++
             if (values.size <= index) values.add("")
             val input = EditText(c).apply {
-                hint = "Opción ${index + 1}"; setText(values[index]); textSize = 17f; isSingleLine = true
+                hint = tx("Opción ${index + 1}", "Option ${index + 1}"); setText(values[index]); textSize = 17f; isSingleLine = true
                 inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
                 imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_NEXT
                 setTextColor(ink); setHintTextColor(Color.argb(170, Color.red(ink), Color.green(ink), Color.blue(ink))); background = null

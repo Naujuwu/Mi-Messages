@@ -93,7 +93,7 @@ fun fillBin(c: Context, box: LinearLayout, dark: Boolean, chosen: HashSet<Long>,
         col.addView(text(if (bin.dates.size == 1) "1 mensaje" else "${bin.dates.size} mensajes", 15f, dim))
         row.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
         val left = 30 - (System.currentTimeMillis() - bin.at) / DAY
-        row.addView(text(if (left == 1L) "1 día" else "$left días", 15f, dim))
+        row.addView(text(if (left == 1L) tx("1 día", "1 day") else tx("$left días", "$left days"), 15f, dim))
         box.addView(row, LinearLayout.LayoutParams(-1, -2))
     }
     if (list.isEmpty()) box.addView(text("No hay mensajes eliminados".tr, 16f, dim).apply {

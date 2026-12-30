@@ -277,15 +277,15 @@ private fun setBox(c: Context, uri: Uri, box: Int) {
 
 private fun mmsError(code: Int, http: Int): String {
     val why = when (code) {
-        2 -> "el APN de MMS está mal configurado"
-        3 -> "no se pudo conectar con el servidor MMS"
-        4 -> "la operadora lo rechazó (HTTP $http)"
-        8 -> "no hay red de datos móviles"
-        9, 10 -> "no hay una SIM válida seleccionada"
-        11 -> "los datos móviles están apagados"
-        else -> "error del sistema"
+        2 -> tx("el APN de MMS está mal configurado", "the MMS APN is misconfigured")
+        3 -> tx("no se pudo conectar con el servidor MMS", "couldn't connect to the MMS server")
+        4 -> tx("la operadora lo rechazó (HTTP $http)", "the carrier rejected it (HTTP $http)")
+        8 -> tx("no hay red de datos móviles", "no mobile data network")
+        9, 10 -> tx("no hay una SIM válida seleccionada", "no valid SIM selected")
+        11 -> tx("los datos móviles están apagados", "mobile data is off")
+        else -> tx("error del sistema", "system error")
     }
-    return "MMS no enviado: $why (código $code)"
+    return tx("MMS no enviado: $why (código $code)", "MMS not sent: $why (code $code)")
 }
 
 // ---------- Recepción ----------

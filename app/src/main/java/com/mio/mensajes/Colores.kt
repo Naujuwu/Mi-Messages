@@ -58,7 +58,7 @@ fun pickColor(a: Activity, dark: Boolean, initial: Int, done: (Int) -> Unit) {
     val grid = ColorGrid(a) { choose(it) }
     val spectrum = Spectrum(a) { choose(it) }
     val sliders = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL }
-    listOf("Rojo" to 16, "Verde" to 8, "Azul" to 0).forEach { (name, shift) ->
+    listOf(tx("Rojo", "Red") to 16, tx("Verde", "Green") to 8, tx("Azul", "Blue") to 0).forEach { (name, shift) ->
         val title = text(name, 14f).apply { gravity = Gravity.START }
         val bar = SeekBar(a).apply { max = 255 }
         bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
