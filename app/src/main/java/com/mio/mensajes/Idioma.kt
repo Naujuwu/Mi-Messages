@@ -5,6 +5,8 @@ import java.util.Locale
 // Traducción de la interfaz según el idioma elegido en la información de la app
 private object Idioma {
     val en = mapOf(
+        "MAYÚSCULAS" to "UPPERCASE",
+        "minúsculas" to "lowercase",
         "No hay app para esto" to "No app can do this",
         "Capitalizar" to "Capitalize",
         "Detalles" to "Details",

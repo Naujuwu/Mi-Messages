@@ -1228,6 +1228,7 @@ class MainActivity : Activity() {
         draft = i.getStringExtra("sms_body") ?: i.getStringExtra(Intent.EXTRA_TEXT) ?: ""
     }
     @Deprecated("") override fun onBackPressed() {
+        closeEdit?.let { it(); return }
         if (sheet != null) dismiss?.invoke() ?: closeProfile() else if (closePanel?.invoke() == true) Unit else if (focus != null) closeThread() else if (picked != null) { picked = null; show() } else if (chat != null) { chat = null; show() } else if (searching) closeSearch() else if (folder != 0) { folder = 0; show() } else super.onBackPressed()
     }
 
@@ -5102,11 +5103,16 @@ class MainActivity : Activity() {
         }
     }
 
+    private var closeEdit: (() -> Unit)? = null
+
     private fun editSent(m: Msg) {
-        val dialog = Dialog(this, android.R.style.Theme_Translucent_NoTitleBar)
+        val host = findViewById<ViewGroup>(android.R.id.content)
+        val keyboard = getSystemService(android.view.inputmethod.InputMethodManager::class.java)
         val old = Efectos.clean(m.raw)
         val column = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; gravity = Gravity.BOTTOM; fitsSystemWindows = true
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.BOTTOM
+            setBackgroundColor(Color.argb(if (dark) 70 else 40, 0, 0, 0))
+            isClickable = true
             setPadding(dp(12), dp(12), dp(12), dp(12))
         }
         val most = resources.displayMetrics.widthPixels * 7 / 10
@@ -5123,35 +5129,34 @@ class MainActivity : Activity() {
         }
         val box = EditText(this).apply {
             setText(old); setSelection(length()); setTextColor(fg); textSize = 17f; maxLines = 6
-            background = round(soft); setPadding(dp(16), dp(10), dp(16), dp(10))
+            background = LiquidGlass(resources.displayMetrics.density, dark, 22); setPadding(dp(16), dp(10), dp(16), dp(10))
         }
-        fun button(sign: String, color: Int, run: () -> Unit) = label(sign, 20f, Color.WHITE).apply {
-            gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD
-            background = round(color); setOnClickListener { run() }
+        fun close() {
+            closeEdit = null
+            keyboard.hideSoftInputFromWindow(box.windowToken, 0)
+            host.removeView(column)
+        }
+        fun button(kind: String, tint: Int, fill: Int?, run: () -> Unit) = Icon(this, kind, tint, 18f).apply {
+            val d = resources.displayMetrics.density
+            background = if (fill == null) LiquidGlass(d, dark, 30) else LiquidGlass(d, dark, 30, fill)
+            springy(this); setOnClickListener { run() }
         }
         val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        row.addView(button("✕", Color.rgb(90, 90, 94)) { dialog.dismiss() }, LinearLayout.LayoutParams(dp(38), dp(38)))
+        row.addView(button("xmark", fg, null) { close() }, LinearLayout.LayoutParams(dp(38), dp(38)))
         row.addView(box, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(10); rightMargin = dp(10) })
-        row.addView(button("✓", blue) {
+        row.addView(button("checkmark", Color.WHITE, Color.argb(220, Color.red(blue), Color.green(blue), Color.blue(blue))) {
             val text = box.text.toString().trim()
-            dialog.dismiss()
+            close()
             if (text.isNotEmpty() && text != old) changeSent(m, text)
         }, LinearLayout.LayoutParams(dp(38), dp(38)))
         column.addView(row, LinearLayout.LayoutParams(-1, -2))
-        dialog.setContentView(column)
-        dialog.window?.apply {
-            setLayout(-1, -1)
-            addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-            setDimAmount(0.7f)
-            setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
-                android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
-        }
-        dialog.show()
-        BarraTexto.watch(dialog.window?.decorView)
+        host.addView(column, FrameLayout.LayoutParams(-1, -1))
+        closeEdit = { close() }
+        insets(column) { top, bottom -> column.setPadding(dp(12), top + dp(12), dp(12), bottom + dp(12)) }
+        if (Build.VERSION.SDK_INT < 30) column.setPadding(dp(12), dp(12), dp(12), dp(12))
+        column.requestApplyInsets()
         box.requestFocus()
-        box.postDelayed({
-            getSystemService(android.view.inputmethod.InputMethodManager::class.java).showSoftInput(box, 0)
-        }, 200)
+        box.postDelayed({ keyboard.showSoftInput(box, 0) }, 200)
     }
 
     // Sin texto nuevo se deshace el envío. Por SMS solo cambia en este teléfono
@@ -5651,7 +5656,7 @@ class MainActivity : Activity() {
             card.addView(View(this).apply { setBackgroundColor(Color.argb(60, 142, 142, 147)) },
                 LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(4); bottomMargin = dp(4) })
             item("pencil", "Editar".tr) { editSent(m) }
-            item("arrow_uturn_backward_circle", "Deshacer envío".tr) { changeSent(m, null) }
+            item("arrow_uturn_left", "Deshacer envío".tr) { changeSent(m, null) }
         }
         card.addView(View(this).apply { setBackgroundColor(Color.argb(60, 142, 142, 147)) },
             LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(4); bottomMargin = dp(4) })

@@ -1,5 +1,6 @@
 package com.mio.mensajes
 
+import android.widget.FrameLayout
 import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Context
@@ -364,10 +365,10 @@ object BarraTexto {
             val s = if (selected) chosen() else ""
             val main = ArrayList<Accion>()
             if (edit && selected) main.add(system("Cortar".tr, "✂︎", android.R.id.cut))
-            if (selected) main.add(system("Copiar".tr, "⧉", android.R.id.copy))
+            if (selected) main.add(system("Copiar".tr, "document_on_document", android.R.id.copy))
             if (edit && c.getSystemService(ClipboardManager::class.java).hasPrimaryClip())
-                main.add(system("Pegar".tr, "📋", android.R.id.paste))
-            if (to() - from() < text.length()) main.add(system("Seleccionar todo".tr, "▣", android.R.id.selectAll, keep = true))
+                main.add(system("Pegar".tr, "document_on_clipboard", android.R.id.paste))
+            if (to() - from() < text.length()) main.add(system("Seleccionar todo".tr, "select_out", android.R.id.selectAll, keep = true))
             val first = ArrayList<Accion>()
             if (selected) extras(text).forEach { (name, run) -> first.add(Accion(name) { hide(); run() }) }
             val more = ArrayList<Accion>()
@@ -380,8 +381,8 @@ object BarraTexto {
                     go(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(s))))
                 })
                 if (edit) {
-                    more.add(change("MAYÚSCULAS") { it.uppercase() })
-                    more.add(change("minúsculas") { it.lowercase() })
+                    more.add(change("MAYÚSCULAS".tr) { it.uppercase() })
+                    more.add(change("minúsculas".tr) { it.lowercase() })
                     more.add(change("Capitalizar".tr) { t -> t.lowercase().replace(Regex("(^|\\s)\\p{L}")) { it.value.uppercase() } })
                 }
                 more.addAll(apps(s))
@@ -428,10 +429,12 @@ object BarraTexto {
             view.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(140).start()
         }
 
-        private fun glass(radius: Int) = GradientDrawable().apply {
-            setColor(if (dark) Color.argb(244, 34, 34, 36) else Color.argb(248, 250, 250, 252))
-            cornerRadius = dp(radius).toFloat()
-            setStroke(dp(1), if (dark) Color.argb(60, 255, 255, 255) else Color.argb(30, 0, 0, 0))
+        // Mismo cristal que el resto de la app: ve la pantalla principal aunque sea otra ventana
+        private fun glass(radius: Int) = LiquidGlass(c.resources.displayMetrics.density, dark, radius)
+
+        // Icono XML centrado dentro de su celda
+        private fun symbol(name: String) = FrameLayout(c).apply {
+            addView(Icon(c, name, ink, 29f), FrameLayout.LayoutParams(dp(30), dp(30), Gravity.CENTER))
         }
 
         private fun words(t: String, size: Float, color: Int = ink) = TextView(c).apply {
@@ -474,7 +477,10 @@ object BarraTexto {
             main.forEach { a ->
                 top.addView(LinearLayout(c).apply {
                     orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-                    addView(words(a.icono ?: "•", 22f).apply { gravity = Gravity.CENTER })
+                    val icon = a.icono ?: "•"
+                    // Sin XML (tijeras) se queda el símbolo de texto
+                    if (icon.length > 3) addView(symbol(icon), LinearLayout.LayoutParams(-1, dp(30)))
+                    else addView(words(icon, 22f).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(-2, dp(30)))
                     addView(words(a.nombre.replace("Seleccionar todo".tr, "Todo".tr), 12f).apply { gravity = Gravity.CENTER })
                     setOnClickListener { a.run() }
                 }, LinearLayout.LayoutParams(0, dp(58), 1f))
@@ -483,15 +489,9 @@ object BarraTexto {
             val apply = format(text)
             if (apply != null && from() != to()) {
                 val styles = LinearLayout(c)
-                listOf("B", "I", "U", "S").forEachIndexed { i, letter ->
-                    styles.addView(words(letter, 20f).apply {
-                        gravity = Gravity.CENTER
-                        if (i == 0) typeface = Typeface.DEFAULT_BOLD
-                        if (i == 1) setTypeface(typeface, Typeface.ITALIC)
-                        if (i == 2) paintFlags = paintFlags or Paint.UNDERLINE_TEXT_FLAG
-                        if (i == 3) paintFlags = paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
-                        setOnClickListener { apply(i) }
-                    }, LinearLayout.LayoutParams(0, dp(44), 1f))
+                listOf("bold", "italic", "underline", "strikethrough").forEachIndexed { i, name ->
+                    styles.addView(symbol(name).apply { setOnClickListener { apply(i) } },
+                        LinearLayout.LayoutParams(0, dp(44), 1f))
                 }
                 column.addView(styles); column.addView(line(false))
             }
