@@ -1152,7 +1152,7 @@ class MainActivity : Activity() {
         super.onCreate(b)
         BarraTexto.blocked = { effectsPanel?.parent != null }
         BarraTexto.format = { v ->
-            val input = field
+            val input = if (v === editBox) editBox else field
             if (input != null && v === input) ({ kind: Int ->
                 Efectos.toggle(input.text, minOf(input.selectionStart, input.selectionEnd),
                     maxOf(input.selectionStart, input.selectionEnd), kind)
@@ -5109,57 +5109,69 @@ class MainActivity : Activity() {
     }
 
     private var closeEdit: (() -> Unit)? = null
+    private var editBox: EditText? = null
 
+    // Como en iPhone: el mensaje se edita donde está, con el chat desenfocado detrás
     private fun editSent(m: Msg) {
         val host = findViewById<ViewGroup>(android.R.id.content)
+        val page = host.getChildAt(0)
         val keyboard = getSystemService(android.view.inputmethod.InputMethodManager::class.java)
-        val old = Efectos.clean(m.raw)
-        val column = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; gravity = Gravity.BOTTOM
-            setBackgroundColor(Color.argb(if (dark) 70 else 40, 0, 0, 0))
+        val d = resources.displayMetrics.density
+        val bubble = bubbles.entries.toList().firstOrNull { (v, x) -> x.date == m.date && x.raw == m.raw && v.isShown }?.key
+        val spot = IntArray(2)
+        bubble?.getLocationInWindow(spot)
+        val overlay = FrameLayout(this).apply {
+            setBackgroundColor(if (dark) Color.argb(90, 0, 0, 0) else Color.argb(110, 255, 255, 255))
             isClickable = true
-            setPadding(dp(12), dp(12), dp(12), dp(12))
-        }
-        val most = resources.displayMetrics.widthPixels * 7 / 10
-        // El mensaje anterior queda arriba, como referencia
-        bubbles.values.filter { it.date < m.date }.maxByOrNull { it.date }?.let { before ->
-            val mine = before.type != Sms.MESSAGE_TYPE_INBOX
-            val words = if (before.image != null) "📷 Foto" else Efectos.clean(before.raw)
-            column.addView(label(words, 17f, if (mine) Color.WHITE else fg).apply {
-                background = round(if (mine) blue else soft); setPadding(dp(16), dp(10), dp(16), dp(10))
-                maxWidth = most; maxLines = 4; alpha = 0.6f
-            }, LinearLayout.LayoutParams(-2, -2).apply {
-                gravity = if (mine) Gravity.END else Gravity.START; bottomMargin = dp(12)
-            })
         }
         val box = EditText(this).apply {
-            setText(old); setSelection(length()); setTextColor(fg); textSize = 17f; maxLines = 6
-            background = LiquidGlass(resources.displayMetrics.density, dark, 22); setPadding(dp(16), dp(10), dp(16), dp(10))
+            setText(Efectos.clean(m.raw)); setTextColor(fg); textSize = 17f; maxLines = 8
+            background = LiquidGlass(d, dark, 22); setPadding(dp(16), dp(10), dp(16), dp(10))
         }
+        Efectos.restore(box, m.raw)
+        box.setSelection(box.length())
         fun close() {
             closeEdit = null
+            editBox = null
             keyboard.hideSoftInputFromWindow(box.windowToken, 0)
-            host.removeView(column)
+            if (Build.VERSION.SDK_INT >= 31) page?.setRenderEffect(null)
+            bubble?.alpha = 1f
+            host.removeView(overlay)
         }
         fun button(kind: String, tint: Int, fill: Int?, run: () -> Unit) = Icon(this, kind, tint, 18f).apply {
-            val d = resources.displayMetrics.density
             background = if (fill == null) LiquidGlass(d, dark, 30) else LiquidGlass(d, dark, 30, fill)
             springy(this); setOnClickListener { run() }
         }
         val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         row.addView(button("xmark", fg, null) { close() }, LinearLayout.LayoutParams(dp(38), dp(38)))
-        row.addView(box, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(10); rightMargin = dp(10) })
-        row.addView(button("checkmark", Color.WHITE, Color.argb(220, Color.red(blue), Color.green(blue), Color.blue(blue))) {
+        row.addView(box, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8); rightMargin = dp(8) })
+        row.addView(button("checkmark", Color.WHITE, Color.argb(235, Color.red(blue), Color.green(blue), Color.blue(blue))) {
             val text = box.text.toString().trim()
+            val coded = text + Efectos.pack(box.text)
             close()
-            if (text.isNotEmpty() && text != old) changeSent(m, text)
+            if (text.isNotEmpty() && coded != m.raw) changeSent(m, coded)
         }, LinearLayout.LayoutParams(dp(38), dp(38)))
-        column.addView(row, LinearLayout.LayoutParams(-1, -2))
-        host.addView(column, FrameLayout.LayoutParams(-1, -1))
+        overlay.addView(row, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply { leftMargin = dp(10); rightMargin = dp(10) })
+        if (Build.VERSION.SDK_INT >= 31) page?.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(
+            14 * d, 14 * d, android.graphics.Shader.TileMode.CLAMP))
+        bubble?.alpha = 0f
+        host.addView(overlay, FrameLayout.LayoutParams(-1, -1))
+        // Se queda a la altura de la burbuja y sube solo si el teclado la tapa
+        var lowest = 0
+        var highest = 0
+        fun place() {
+            if (row.height == 0) return
+            val at = IntArray(2)
+            overlay.getLocationInWindow(at)
+            val floor = overlay.height - lowest - row.height - dp(10)
+            val wanted = if (bubble != null) spot[1] - at[1] else floor
+            row.translationY = maxOf(highest + dp(8), minOf(wanted, floor)).toFloat()
+        }
+        row.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> place() }
+        editBox = box
         closeEdit = { close() }
-        insets(column) { top, bottom -> column.setPadding(dp(12), top + dp(12), dp(12), bottom + dp(12)) }
-        if (Build.VERSION.SDK_INT < 30) column.setPadding(dp(12), dp(12), dp(12), dp(12))
-        column.requestApplyInsets()
+        insets(overlay) { top, bottom -> highest = top; lowest = bottom; place() }
+        overlay.requestApplyInsets()
         box.requestFocus()
         box.postDelayed({ keyboard.showSoftInput(box, 0) }, 200)
     }
