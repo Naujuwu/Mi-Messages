@@ -14,6 +14,7 @@ object Glifos {
     private const val REFERENCIA = 20.5381f
 
     private val glifos = mapOf(
+        "scissors" to Glifo(R.drawable.scissors, 27.4572f, 21.4769f),
         "arrow_uturn_backward_circle" to Glifo(R.drawable.arrow_uturn_backward_circle, 20.5381f, 20.1848f),
         "arrow_uturn_forward_circle" to Glifo(R.drawable.arrow_uturn_forward_circle, 20.5381f, 20.1848f),
         "document_on_document" to Glifo(R.drawable.document_on_document, 20.6748f, 24.8633f),

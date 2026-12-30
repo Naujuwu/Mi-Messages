@@ -364,7 +364,7 @@ object BarraTexto {
             val selected = from() != to()
             val s = if (selected) chosen() else ""
             val main = ArrayList<Accion>()
-            if (edit && selected) main.add(system("Cortar".tr, "✂︎", android.R.id.cut))
+            if (edit && selected) main.add(system("Cortar".tr, "scissors", android.R.id.cut))
             if (selected) main.add(system("Copiar".tr, "document_on_document", android.R.id.copy))
             if (edit && c.getSystemService(ClipboardManager::class.java).hasPrimaryClip())
                 main.add(system("Pegar".tr, "document_on_clipboard", android.R.id.paste))
@@ -463,8 +463,7 @@ object BarraTexto {
                 row.addView(cell, LinearLayout.LayoutParams(-2, dp(44)))
                 used += cell.measuredWidth
             }
-            if (shown < all.size) row.addView(words("›", 26f).apply {
-                gravity = Gravity.CENTER
+            if (shown < all.size) row.addView(symbol("chevron_forward").apply {
                 background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.argb(40, 142, 142, 147)) }
                 setOnClickListener { open = true; draw() }
             }, LinearLayout.LayoutParams(dp(40), dp(40)))

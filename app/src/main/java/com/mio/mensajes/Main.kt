@@ -2166,7 +2166,7 @@ class MainActivity : Activity() {
             if (target != null) putSticker(target, value, circle) else {
             val image = if (value.startsWith("/")) android.graphics.BitmapFactory.decodeFile(value)
                 else emojiImage(value, circle).also { remember(value) }
-            if (image != null) { closePanel?.invoke(); attachImage(image, false) }
+            if (image != null) attachImage(image, false)
         } }, { pickImage(52) }, { closePanel?.invoke() })
         stickers.dragFactory = { value, circle -> Drag(sticker(value, circle), null, -1) }
         stickers.used = { remember(it) }
@@ -2257,7 +2257,6 @@ class MainActivity : Activity() {
             val nav = if (Build.VERSION.SDK_INT >= 30)
                 dock.rootWindowInsets?.getInsets(WindowInsets.Type.systemBars())?.bottom ?: 0 else 0
             canvasPanel = Gifs.panel(this, nav, { data ->
-                closePanel?.invoke()
                 attachClip(to, data, "image/gif")
             }, { closePanel?.invoke() }).also {
                 slideUp(it)
@@ -2276,7 +2275,6 @@ class MainActivity : Activity() {
                 send(this, to, Lugar.ASK)
                 fill()
             }, { lat, lon, pinned ->
-                closePanel?.invoke()
                 attachClip(to, (if (pinned) Lugar.marker(lat, lon) else Lugar.text(lat, lon)).toByteArray(), "geo")
             }, { closePanel?.invoke() }).also {
                 slideUp(it)
@@ -2303,8 +2301,8 @@ class MainActivity : Activity() {
                         try {
                             val video = touchVideo(this, events)
                             runOnUiThread {
-                                // Se cierra y se adjunta en el mismo instante: un solo movimiento
-                                if (panelNow != null && canvasPanel === panelNow) closePanel?.invoke()
+                                // Se adjunta sin cerrar el panel, listo para otro
+                                busy = false; panelNow?.alpha = 1f
                                 attachClip(to, video, "video/mp4")
                             }
                         } catch (e: Exception) {
