@@ -2111,7 +2111,7 @@ class MainActivity : Activity() {
                 open(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Compartir".tr))
             }, LinearLayout.LayoutParams(dp(48), dp(48)))
         }
-        val dock = LinearLayout(this).apply {
+        val dock = LinearLayout(this).also { dockView = it }.apply {
             layoutTransition = smooth(false); orientation = LinearLayout.VERTICAL; clipToPadding = false }
         dock.addView(bar, LinearLayout.LayoutParams(-1, -2))
 
@@ -5110,6 +5110,7 @@ class MainActivity : Activity() {
 
     private var closeEdit: (() -> Unit)? = null
     private var editBox: EditText? = null
+    private var dockView: View? = null
 
     // Como en iPhone: el mensaje se edita donde está, con el chat desenfocado detrás
     private fun editSent(m: Msg) {
@@ -5117,9 +5118,12 @@ class MainActivity : Activity() {
         val page = host.getChildAt(0)
         val keyboard = getSystemService(android.view.inputmethod.InputMethodManager::class.java)
         val d = resources.displayMetrics.density
-        val bubble = bubbles.entries.toList().firstOrNull { (v, x) -> x.date == m.date && x.raw == m.raw && v.isShown }?.key
-        val spot = IntArray(2)
-        bubble?.getLocationInWindow(spot)
+        // El menú dejaba el chat quieto y devolvía el foco a la barra: aquí debe seguir al teclado
+        frozen = false
+        page?.requestApplyInsets()
+        fun find() = bubbles.entries.toList().firstOrNull { (v, x) -> x.date == m.date && x.raw == m.raw && v.isShown }?.key
+        var bubble = find()
+        var follow: android.view.ViewTreeObserver.OnPreDrawListener? = null
         val overlay = FrameLayout(this).apply {
             setBackgroundColor(if (dark) Color.argb(90, 0, 0, 0) else Color.argb(110, 255, 255, 255))
             isClickable = true
@@ -5135,7 +5139,9 @@ class MainActivity : Activity() {
             editBox = null
             keyboard.hideSoftInputFromWindow(box.windowToken, 0)
             if (Build.VERSION.SDK_INT >= 31) page?.setRenderEffect(null)
+            follow?.let { overlay.viewTreeObserver.removeOnPreDrawListener(it) }
             bubble?.alpha = 1f
+            dockView?.alpha = 1f
             host.removeView(overlay)
         }
         fun button(kind: String, tint: Int, fill: Int?, run: () -> Unit) = Icon(this, kind, tint, 18f).apply {
@@ -5155,22 +5161,32 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 31) page?.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(
             14 * d, 14 * d, android.graphics.Shader.TileMode.CLAMP))
         bubble?.alpha = 0f
+        dockView?.alpha = 0f // la barra de mensaje no se asoma detrás del cuadro
         host.addView(overlay, FrameLayout.LayoutParams(-1, -1))
         // Se queda a la altura de la burbuja y sube solo si el teclado la tapa
         var lowest = 0
         var highest = 0
-        fun place() {
-            if (row.height == 0) return
-            val at = IntArray(2)
-            overlay.getLocationInWindow(at)
-            val floor = overlay.height - lowest - row.height - dp(10)
-            val wanted = if (bubble != null) spot[1] - at[1] else floor
-            row.translationY = maxOf(highest + dp(8), minOf(wanted, floor)).toFloat()
+        // El cuadro va pegado a su burbuja: si el chat se mueve con el teclado, lo sigue
+        var shift = 0
+        follow = android.view.ViewTreeObserver.OnPreDrawListener {
+            if (bubble?.isAttachedToWindow != true) bubble = find()
+            bubble?.alpha = 0f
+            if (row.height > 0) {
+                val at = IntArray(2); val spot = IntArray(2)
+                overlay.getLocationInWindow(at)
+                val floor = overlay.height - lowest - row.height - dp(10)
+                val wanted = bubble?.let { it.getLocationInWindow(spot); spot[1] - at[1] } ?: floor
+                // Si el teclado la tapa, se desplaza el chat entero y no solo el cuadro
+                val hidden = wanted - floor
+                if (lowest > dp(180) && hidden > 0 && hidden != shift) { shift = hidden; scroll?.scrollBy(0, hidden) }
+                row.translationY = maxOf(highest + dp(8), minOf(wanted, floor)).toFloat()
+            }
+            true
         }
-        row.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> place() }
+        overlay.viewTreeObserver.addOnPreDrawListener(follow!!)
         editBox = box
         closeEdit = { close() }
-        insets(overlay) { top, bottom -> highest = top; lowest = bottom; place() }
+        insets(overlay) { top, bottom -> highest = top; lowest = bottom; overlay.invalidate() }
         overlay.requestApplyInsets()
         box.requestFocus()
         box.postDelayed({ keyboard.showSoftInput(box, 0) }, 200)
