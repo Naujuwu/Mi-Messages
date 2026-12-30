@@ -979,11 +979,11 @@ class MainActivity : Activity() {
     // Adjuntos en espera: se pueden juntar varios
     private class Pending(val image: Bitmap? = null, val photo: Boolean = false,
         val data: ByteArray? = null, val type: String = "")
-    private val pending = ArrayList<Pending>()
+    private val queued = ArrayList<Pending>()
     private var pendingChat: String? = null
     private fun addPending(to: String?, item: Pending) {
-        if (pendingChat != to) pending.clear()
-        pendingChat = to; pending.add(item)
+        if (pendingChat != to) queued.clear()
+        pendingChat = to; queued.add(item)
         attachSketch?.invoke()
     }
     private val picks = ArrayList<String>()
@@ -1838,7 +1838,7 @@ class MainActivity : Activity() {
         val up = button("up", Color.WHITE, blue) {
             val t = joined(input.text.toString(), linked)
             val at = laterAt
-            val files = if (pendingChat == to) pending.toList() else emptyList()
+            val files = if (pendingChat == to) queued.toList() else emptyList()
             val chosen = if (pickChat == to) picks.toList() else emptyList()
             val target = pollTarget
             val wait = checkWait?.takeIf { checkChat == to }
@@ -1892,7 +1892,7 @@ class MainActivity : Activity() {
                     var note = if (chosen.isEmpty()) t else ""
                     if (chosen.isNotEmpty()) sendPicks(to, chosen, threadCaption(input.text.toString().trim()), linked)
                     files.forEach { item -> sendPending(to, item, note, ::threadCaption); note = "" }
-                    pending.clear()
+                    queued.clear()
                     if (chosen.isNotEmpty()) { picks.clear(); closePanel?.invoke() }
                     attachSketch?.invoke()
                     clearPreview(); input.setText(""); draft = ""; fill()
@@ -1915,7 +1915,7 @@ class MainActivity : Activity() {
             }
         }
         fun toggle() {
-            val empty = input.text.isBlank() && linked == null && (pending.isEmpty() || pendingChat != to) && (picks.isEmpty() || pickChat != to) && pollChat != to && (checkWait == null || checkChat != to)
+            val empty = input.text.isBlank() && linked == null && (queued.isEmpty() || pendingChat != to) && (picks.isEmpty() || pickChat != to) && pollChat != to && (checkWait == null || checkChat != to)
             if (!empty && up.visibility != View.VISIBLE) pop(up)
             if (empty && wave.visibility != View.VISIBLE) pop(wave)
             wave.visibility = if (empty) View.VISIBLE else View.GONE
@@ -2008,11 +2008,11 @@ class MainActivity : Activity() {
                 checkSlot.addView(View(this).apply { setBackgroundColor(Color.argb(50, 142, 142, 147)) },
                     LinearLayout.LayoutParams(-1, dp(1)))
             }
-            val files = if (pendingChat == to) pending.toList() else emptyList()
+            val files = if (pendingChat == to) queued.toList() else emptyList()
             files.forEach { item ->
                 val image = item.image
                 if (image == null) {
-                    shots.addView(clipCell(item.data!!, item.type) { pending.remove(item); showSketch() },
+                    shots.addView(clipCell(item.data!!, item.type) { queued.remove(item); showSketch() },
                         LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(4); rightMargin = dp(4) })
                     return@forEach
                 }
@@ -2025,7 +2025,7 @@ class MainActivity : Activity() {
                 }, FrameLayout.LayoutParams(-2, tall))
                 cell.addView(Icon(this, "x", Color.WHITE).apply {
                     background = android.graphics.drawable.InsetDrawable(round(Color.argb(130, 0, 0, 0)), dp(7))
-                    setOnClickListener { vanish(cell) { pending.remove(item); showSketch() } }
+                    setOnClickListener { vanish(cell) { queued.remove(item); showSketch() } }
                 }, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.TOP or Gravity.END))
                 shots.addView(cell, LinearLayout.LayoutParams(-2, tall).apply { leftMargin = dp(4); rightMargin = dp(4) })
             }
