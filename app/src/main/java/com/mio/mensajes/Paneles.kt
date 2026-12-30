@@ -25,6 +25,29 @@ private fun Context.shape(color: Int, radius: Int) = GradientDrawable().apply {
     setColor(color); cornerRadius = px(radius).toFloat()
 }
 
+// Forma de los iconos de iMessage: óvalo 4:3 de curva continua (superelipse)
+private class IconOval(color: Int) : android.graphics.drawable.Drawable() {
+    private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
+    private val path = android.graphics.Path()
+    override fun onBoundsChange(b: android.graphics.Rect) {
+        path.rewind()
+        for (i in 0 until 96) {
+            val t = i * Math.PI * 2 / 96
+            val x = Math.cos(t)
+            val y = Math.sin(t)
+            val px = b.exactCenterX() + (b.width() / 2.0 * Math.signum(x) * Math.pow(Math.abs(x), 0.8)).toFloat()
+            val py = b.exactCenterY() + (b.height() / 2.0 * Math.signum(y) * Math.pow(Math.abs(y), 0.8)).toFloat()
+            if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+        }
+        path.close()
+    }
+    override fun draw(canvas: android.graphics.Canvas) = canvas.drawPath(path, paint)
+    override fun setAlpha(alpha: Int) { paint.alpha = alpha }
+    override fun setColorFilter(filter: android.graphics.ColorFilter?) { paint.colorFilter = filter }
+    @Deprecated("Deprecated in Java")
+    override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
+}
+
 private fun Context.text(value: String, size: Float, color: Int) = TextView(this).apply {
     text = value; textSize = size; setTextColor(color); gravity = Gravity.CENTER; includeFontPadding = false
 }
@@ -179,7 +202,7 @@ class StickerPanel(
             Packs.all(c).forEachIndexed { n, pack ->
                 tabs.addView(ImageView(c).apply {
                     tag = 4 + n
-                    setPadding(c.px(8), c.px(8), c.px(8), c.px(8))
+                    setPadding(c.px(10), c.px(5), c.px(10), c.px(5))
                     setImageBitmap(BitmapFactory.decodeFile(Packs.stickers(pack)[0]))
                     setOnClickListener { editing = false; select(4 + n) }
                     setOnLongClickListener {
@@ -189,7 +212,7 @@ class StickerPanel(
                             }, Choice(tx("Cancelar", "Cancel"))))
                         true
                     }
-                }, LayoutParams(c.px(44), c.px(44)).apply { rightMargin = c.px(6) })
+                }, LayoutParams(c.px(52), c.px(39)).apply { rightMargin = c.px(6) })
             }
             tabs.addView(c.text("＋", 22f, dim).apply {
                 gravity = Gravity.CENTER
@@ -204,7 +227,10 @@ class StickerPanel(
     private fun mark() {
         for (i in 0 until tabs.childCount) tabs.getChildAt(i).takeIf { it.tag is Int }?.let {
             it.isSelected = it.tag == tab
-            it.background = if (it.isSelected) c.shape(Color.argb(if (dark) 80 else 36, 120, 120, 128), 14) else null
+            // Los packs llevan siempre su óvalo, más marcado cuando está elegido
+            it.background = if (it.tag as Int >= 4)
+                IconOval(Color.argb(if (it.isSelected) (if (dark) 150 else 80) else (if (dark) 60 else 28), 120, 120, 128))
+            else if (it.isSelected) c.shape(Color.argb(if (dark) 80 else 36, 120, 120, 128), 14) else null
         }
     }
 
