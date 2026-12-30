@@ -194,8 +194,8 @@ fun drawingScreen(c: Activity, dark: Boolean, done: (Bitmap) -> Unit) {
     top.addView(close, LinearLayout.LayoutParams(px(44), px(44)))
     top.addView(View(c), LinearLayout.LayoutParams(0, 1, 1f))
     val history = LinearLayout(c).apply { background = glass(22) }
-    val undo = Icon(c, "arrow_uturn_backward_circle", fg, 22f).apply { setOnClickListener { pad.undo() } }
-    val redo = Icon(c, "arrow_uturn_forward_circle", fg, 22f).apply { setOnClickListener { pad.redo() } }
+    val undo = Icon(c, "arrow_uturn_left", fg, 22f).apply { setOnClickListener { pad.undo() } }
+    val redo = Icon(c, "arrow_uturn_forward", fg, 22f).apply { setOnClickListener { pad.redo() } }
     history.addView(undo, LinearLayout.LayoutParams(px(48), px(44)))
     history.addView(redo, LinearLayout.LayoutParams(px(48), px(44)))
     top.addView(history)

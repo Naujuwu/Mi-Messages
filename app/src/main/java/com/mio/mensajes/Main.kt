@@ -976,9 +976,16 @@ class MainActivity : Activity() {
     private var pollClosed: (() -> Unit)? = null
     private var openChoice: ((Msg, List<String>) -> Unit)? = null
     private var animateDock = false // se acaba de adjuntar algo: el cajón sube con animación
-    private var sketch: Bitmap? = null
-    private var sketchChat: String? = null
-    private var sketchPhoto = false
+    // Adjuntos en espera: se pueden juntar varios
+    private class Pending(val image: Bitmap? = null, val photo: Boolean = false,
+        val data: ByteArray? = null, val type: String = "")
+    private val pending = ArrayList<Pending>()
+    private var pendingChat: String? = null
+    private fun addPending(to: String?, item: Pending) {
+        if (pendingChat != to) pending.clear()
+        pendingChat = to; pending.add(item)
+        attachSketch?.invoke()
+    }
     private val picks = ArrayList<String>()
     private var pickChat: String? = null
     private var openGallery: (() -> Unit)? = null
@@ -1033,20 +1040,40 @@ class MainActivity : Activity() {
     }
 
     // Audio o Digital Touch adjunto: espera en la barra hasta tocar la flecha
-    private var clip: ByteArray? = null
-    private var clipType = ""
-    private var clipChat: String? = null
-
     private fun attachClip(to: String, data: ByteArray, type: String) {
-        picks.clear(); sketch = null
         VoicePlayer.stop()
-        clip = data; clipType = type; clipChat = to
-        attachSketch?.invoke()
+        addPending(to, Pending(data = data, type = type))
     }
 
-    private fun clipCell(data: ByteArray, remove: () -> Unit): View {
+    private fun sendPending(to: String, item: Pending, note: String, caption: (String) -> String) {
+        val image = item.image
+        val data = item.data
+        if (image != null) {
+            val words = caption(note)
+            if (item.photo) Thread {
+                val bytes = jpeg(image, words)
+                runOnUiThread { sendMms(this, to, bytes, "image/jpeg", words); fill() }
+            }.start() else sendMms(this, to, png(image), "image/png", words)
+        } else if (data != null && item.type == "geo") {
+            val message = (if (note.isEmpty()) "" else "$note\n") + String(data)
+            val words = if (focus == null) message else caption(message)
+            Lugar.find(message)?.let { (lat, lon) ->
+                Lugar.snapshot(this, lat, lon, Lugar.isPin(message)) { map ->
+                    if (map == null) Toast.makeText(this, "No se pudo crear el mapa. Revisa internet.".tr, Toast.LENGTH_SHORT).show()
+                    else { sendMms(this, to, jpeg(map, words), "image/jpeg", words); fill() }
+                }
+            }
+        } else if (data != null) {
+            val words = if (focus == null) note else caption(note.ifEmpty {
+                if (item.type.startsWith("audio/")) AUDIO_TEXT else VIDEO_TEXT
+            })
+            sendMms(this, to, data, item.type, words)
+        }
+    }
+
+    private fun clipCell(data: ByteArray, clipType: String, remove: () -> Unit): View {
         val audio = clipType.startsWith("audio/")
-        val file = java.io.File(cacheDir, if (audio) "clip.amr" else "clip.mp4").apply { writeBytes(data) }
+        val file = java.io.File(cacheDir, "clip${data.contentHashCode()}" + if (audio) ".amr" else ".mp4").apply { writeBytes(data) }
         val cell = FrameLayout(this)
         if (audio) {
             val uri = Uri.fromFile(file).toString()
@@ -1097,9 +1124,7 @@ class MainActivity : Activity() {
 
     // Deja la imagen en el cajón de texto; se envía al tocar la flecha
     private fun attachImage(image: Bitmap, photo: Boolean) {
-        picks.clear(); clip = null
-        sketch = image; sketchChat = chat; sketchPhoto = photo
-        attachSketch?.invoke()
+        addPending(chat, Pending(image = image, photo = photo))
     }
     private var closePanel: (() -> Boolean)? = null
     private var stickerPanel: StickerPanel? = null
@@ -1813,9 +1838,8 @@ class MainActivity : Activity() {
         val up = button("up", Color.WHITE, blue) {
             val t = joined(input.text.toString(), linked)
             val at = laterAt
-            val drawn = sketch?.takeIf { sketchChat == to }
+            val files = if (pendingChat == to) pending.toList() else emptyList()
             val chosen = if (pickChat == to) picks.toList() else emptyList()
-            val ready = clip?.takeIf { clipChat == to }
             val target = pollTarget
             val wait = checkWait?.takeIf { checkChat == to }
             if (wait != null) {
@@ -1828,7 +1852,7 @@ class MainActivity : Activity() {
                     Paso.mark("1. mensaje enviado y aviso programado")
                     checkWait = null; checkPlace = null
                     // Si hay otros adjuntos, el texto se queda con ellos
-                    if (ready == null && drawn == null && chosen.isEmpty() && pollChat != to) {
+                    if (files.isEmpty() && chosen.isEmpty() && pollChat != to) {
                         if (t.isNotBlank()) send(this, to, t)
                         clearPreview(); input.setText(""); draft = ""
                     }
@@ -1860,62 +1884,18 @@ class MainActivity : Activity() {
                     pollClosed?.invoke()
                     clearPreview(); input.setText(""); draft = ""; fill()
                 }
-            } else if (ready != null && clipType == "geo") {
-                if (at != null) Toast.makeText(this, "La ubicación no se puede programar".tr, Toast.LENGTH_SHORT).show()
-                else {
-                    val note = input.text.toString().trim()
-                    val message = (if (note.isEmpty()) "" else "$note\n") + String(ready)
-                    val words = if (focus == null) message else threadCaption(message)
-                    Paso.start("Ubicación: tocó enviar")
-                    Lugar.find(message)?.let { (lat, lon) ->
-                        Lugar.snapshot(this, lat, lon, Lugar.isPin(message)) { map ->
-                            Paso.mark("1. mapa listo: ${map != null}")
-                            if (map == null) Toast.makeText(this, "No se pudo crear el mapa. Revisa internet.".tr, Toast.LENGTH_SHORT).show()
-                            else {
-                                val data = jpeg(map, words)
-                                Paso.mark("2. imagen creada: ${data.size} bytes")
-                                sendMms(this, to, data, "image/jpeg", words)
-                                Paso.mark("3. enviado")
-                                fill()
-                                Paso.mark("4. chat redibujado")
-                                window.decorView.postDelayed({ Paso.done() }, 4000)
-                            }
-                        }
-                    }
-                    Paso.mark("a. quitando la vista previa")
-                    clip = null; attachSketch?.invoke()
-                    clearPreview(); input.setText(""); draft = ""
-                    Paso.mark("b. vista previa quitada")
-                }
-            } else if (ready != null) {
+            } else if (files.isNotEmpty() || chosen.isNotEmpty()) {
                 if (at != null) Toast.makeText(this, "Los adjuntos no se pueden programar".tr, Toast.LENGTH_SHORT).show()
                 else {
-                    val text = input.text.toString().trim()
-                    val words = if (focus == null) text else threadCaption(text.ifEmpty {
-                        if (clipType.startsWith("audio/")) AUDIO_TEXT else VIDEO_TEXT
-                    })
                     VoicePlayer.stop()
-                    sendMms(this, to, ready, clipType, words)
-                    clip = null; attachSketch?.invoke()
+                    // El texto acompaña solo al primer adjunto
+                    var note = if (chosen.isEmpty()) t else ""
+                    if (chosen.isNotEmpty()) sendPicks(to, chosen, threadCaption(input.text.toString().trim()), linked)
+                    files.forEach { item -> sendPending(to, item, note, ::threadCaption); note = "" }
+                    pending.clear()
+                    if (chosen.isNotEmpty()) { picks.clear(); closePanel?.invoke() }
+                    attachSketch?.invoke()
                     clearPreview(); input.setText(""); draft = ""; fill()
-                }
-            } else if (chosen.isNotEmpty()) {
-                if (at != null) Toast.makeText(this, "Las fotos no se pueden programar".tr, Toast.LENGTH_SHORT).show()
-                else {
-                    sendPicks(to, chosen, threadCaption(input.text.toString().trim()), linked)
-                    picks.clear(); closePanel?.invoke(); attachSketch?.invoke()
-                    clearPreview(); input.setText(""); draft = ""
-                }
-            } else if (drawn != null) {
-                if (at != null) Toast.makeText(this, "La imagen no se puede programar".tr, Toast.LENGTH_SHORT).show()
-                else {
-                    val words = threadCaption(t)
-                    if (sketchPhoto) Thread {
-                        val data = jpeg(drawn, words)
-                        runOnUiThread { sendMms(this, to, data, "image/jpeg", words); fill() }
-                    }.start() else { sendMms(this, to, png(drawn), "image/png", words); fill() }
-                    sketch = null; attachSketch?.invoke()
-                    clearPreview(); input.setText(""); draft = ""
                 }
             } else if (t.isNotBlank()) {
                 val quoted = replying?.takeIf { key(it.first) == key(to) }
@@ -1935,7 +1915,7 @@ class MainActivity : Activity() {
             }
         }
         fun toggle() {
-            val empty = input.text.isBlank() && linked == null && (sketch == null || sketchChat != to) && (picks.isEmpty() || pickChat != to) && (clip == null || clipChat != to) && pollChat != to && (checkWait == null || checkChat != to)
+            val empty = input.text.isBlank() && linked == null && (pending.isEmpty() || pendingChat != to) && (picks.isEmpty() || pickChat != to) && pollChat != to && (checkWait == null || checkChat != to)
             if (!empty && up.visibility != View.VISIBLE) pop(up)
             if (empty && wave.visibility != View.VISIBLE) pop(wave)
             wave.visibility = if (empty) View.VISIBLE else View.GONE
@@ -2028,25 +2008,27 @@ class MainActivity : Activity() {
                 checkSlot.addView(View(this).apply { setBackgroundColor(Color.argb(50, 142, 142, 147)) },
                     LinearLayout.LayoutParams(-1, dp(1)))
             }
-            val image = sketch?.takeIf { sketchChat == to }
-            if (image != null) {
+            val files = if (pendingChat == to) pending.toList() else emptyList()
+            files.forEach { item ->
+                val image = item.image
+                if (image == null) {
+                    shots.addView(clipCell(item.data!!, item.type) { pending.remove(item); showSketch() },
+                        LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(4); rightMargin = dp(4) })
+                    return@forEach
+                }
+                val flat = !item.photo && image.width == 320 // stickers y emojis van sin fondo
+                val tall = dp(if (flat) 120 else 170)
                 val cell = FrameLayout(this)
                 cell.addView(ImageView(this).apply {
                     setImageBitmap(image); adjustViewBounds = true; maxWidth = dp(220)
-                    // Los stickers y emojis (320 px) van sin fondo
-                    if (sketchPhoto || image.width != 320) {
-                        background = round(Color.BLACK).apply { cornerRadius = dp(20).toFloat() }; clipToOutline = true
-                    }
-                }, FrameLayout.LayoutParams(-2, dp(if (!sketchPhoto && image.width == 320) 120 else 170)))
+                    if (!flat) { background = round(Color.BLACK).apply { cornerRadius = dp(20).toFloat() }; clipToOutline = true }
+                }, FrameLayout.LayoutParams(-2, tall))
                 cell.addView(Icon(this, "x", Color.WHITE).apply {
                     background = android.graphics.drawable.InsetDrawable(round(Color.argb(130, 0, 0, 0)), dp(7))
-                    setOnClickListener { vanish(cell) { sketch = null; showSketch() } }
+                    setOnClickListener { vanish(cell) { pending.remove(item); showSketch() } }
                 }, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.TOP or Gravity.END))
-                shots.addView(cell, LinearLayout.LayoutParams(-2, dp(if (!sketchPhoto && image.width == 320) 120 else 170)).apply { leftMargin = dp(4); rightMargin = dp(4) })
+                shots.addView(cell, LinearLayout.LayoutParams(-2, tall).apply { leftMargin = dp(4); rightMargin = dp(4) })
             }
-            val attached = clip?.takeIf { clipChat == to }
-            if (attached != null) shots.addView(clipCell(attached) { clip = null; showSketch() },
-                LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(4); rightMargin = dp(4) })
             chosen.forEach { item ->
                 val cell = FrameLayout(this)
                 cell.addView(ImageView(this).apply {
@@ -2061,7 +2043,7 @@ class MainActivity : Activity() {
                 shots.addView(cell, LinearLayout.LayoutParams(dp(150), dp(170)).apply { leftMargin = dp(4); rightMargin = dp(4) })
             }
             // Solo el enlace ocupa todo el ancho; acompañado es una tarjeta del carrusel
-            val alone = chosen.isEmpty() && image == null && attached == null
+            val alone = chosen.isEmpty() && files.isEmpty()
             linkSlot.layoutParams = linkSlot.layoutParams.apply {
                 width = if (alone) resources.displayMetrics.widthPixels - dp(104) else dp(220)
             }
@@ -2074,7 +2056,7 @@ class MainActivity : Activity() {
             }
             count = total
             val wasHidden = up.visibility != View.VISIBLE
-            val empty = input.text.isBlank() && linked == null && image == null && chosen.isEmpty() && attached == null && pollChat != to && wait == null
+            val empty = input.text.isBlank() && linked == null && files.isEmpty() && chosen.isEmpty() && pollChat != to && wait == null
             wave.visibility = if (empty) View.VISIBLE else View.GONE
             up.visibility = if (empty) View.GONE else View.VISIBLE
             if (wasHidden && !empty) pop(up)
@@ -2326,7 +2308,6 @@ class MainActivity : Activity() {
             if (pickChat != to) picks.clear()
             pickChat = to
             val view = GalleryPanel(this, picks, {
-                if (picks.isNotEmpty()) { sketch = null; clip = null }
                 showSketch()
             }, { closePanel?.invoke() })
             gallery = view
@@ -2437,7 +2418,7 @@ class MainActivity : Activity() {
         var typing = false
         fun pad() { content.setPadding(0, top + dp(116), 0, dock.height + dp(4)) }
         screen.viewTreeObserver.addOnPreDrawListener {
-            if (dock.height > 0 && dock.layoutTransition?.isRunning != true && content.paddingBottom != dock.height + dp(4)) pad()
+            if (!stretching && dock.height > 0 && dock.layoutTransition?.isRunning != true && content.paddingBottom != dock.height + dp(4)) pad()
             true
         }
         dock.addOnLayoutChangeListener { _, _, t, _, b, _, oldT, _, oldB ->
@@ -2450,7 +2431,7 @@ class MainActivity : Activity() {
                     dock.animate().translationY(0f).setDuration(280).setInterpolator(soft3).setUpdateListener { redraw() }.start()
                 }
             }
-            if (b - t != oldB - oldT) beforeDraw(dock) {
+            if (!stretching && b - t != oldB - oldT) beforeDraw(dock) {
                 val keep = gapNow()
                 pad()
                 bottomFade.layoutParams = bottomFade.layoutParams.apply { height = dock.paddingBottom + dp(70) }
@@ -4064,20 +4045,46 @@ class MainActivity : Activity() {
             .hideSoftInputFromWindow(window.decorView.windowToken, 0)
     }
 
-    // Foto muy reducida del chat: al ampliarla se ve desenfocada
+    // Promedia cada punto con sus vecinos, primero por filas y luego por columnas
+    private fun boxBlur(b: Bitmap, r: Int) {
+        val w = b.width; val h = b.height
+        val a = IntArray(w * h); val c = IntArray(w * h)
+        b.getPixels(a, 0, w, 0, 0, w, h)
+        fun pass(from: IntArray, to: IntArray, lines: Int, length: Int, step: Int, next: Int) {
+            for (l in 0 until lines) {
+                var red = 0; var green = 0; var blue = 0
+                fun add(i: Int, sign: Int) {
+                    val p = from[l * next + i.coerceIn(0, length - 1) * step]
+                    red += sign * Color.red(p); green += sign * Color.green(p); blue += sign * Color.blue(p)
+                }
+                for (i in -r..r) add(i, 1)
+                val n = 2 * r + 1
+                for (i in 0 until length) {
+                    to[l * next + i * step] = Color.rgb(red / n, green / n, blue / n)
+                    add(i + r + 1, 1); add(i - r, -1)
+                }
+            }
+        }
+        pass(a, c, h, w, 1, w)
+        pass(c, a, w, h, w, 1)
+        b.setPixels(a, 0, w, 0, 0, w, h)
+    }
+
+    // Foto reducida y desenfocada del chat
     private fun blurredChat(): Bitmap? = try {
         val view = scroll!!
         val w = view.width; val h = view.height
-        val small = Bitmap.createBitmap(w / 24, h / 24, Bitmap.Config.ARGB_8888)
+        val small = Bitmap.createBitmap(w / 8, h / 8, Bitmap.Config.ARGB_8888)
         Canvas(small).apply {
             drawColor(bg)
             Fondos.drawable(this@MainActivity, key(chat!!), dark)?.apply { setBounds(0, 0, width, height) }?.draw(this)
-            scale(1f / 24, 1f / 24)
+            scale(1f / 8, 1f / 8)
             translate(0f, -view.scrollY.toFloat())
             try { list!!.draw(this) } catch (e: Exception) {}
         }
-        val soft = Bitmap.createScaledBitmap(small, w / 6, h / 6, true)
-        Canvas(soft).drawColor(if (dark) Color.argb(165, 0, 0, 0) else Color.argb(175, 255, 255, 255))
+        repeat(3) { boxBlur(small, 5) }
+        val soft = Bitmap.createScaledBitmap(small, w / 3, h / 3, true)
+        Canvas(soft).drawColor(if (dark) Color.argb(140, 0, 0, 0) else Color.argb(160, 255, 255, 255))
         soft
     } catch (e: Exception) { null }
 

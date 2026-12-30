@@ -433,6 +433,9 @@ class StickerPanel(
     }
 }
 
+// Mientras se arrastra un panel, los mensajes no se recolocan (evita el lag)
+var stretching = false
+
 // Arrastrar el asa estira el panel, como el de fotos; hacia abajo se cierra
 fun stretchable(target: View, handle: View, big: Int, close: () -> Unit) {
     val slop = ViewConfiguration.get(target.context).scaledTouchSlop
@@ -453,8 +456,13 @@ fun stretchable(target: View, handle: View, big: Int, close: () -> Unit) {
             addListener(object : android.animation.AnimatorListenerAdapter() {
                 var cancelled = false
                 override fun onAnimationCancel(a: android.animation.Animator) { cancelled = true }
-                override fun onAnimationEnd(a: android.animation.Animator) { if (!cancelled) done() }
+                override fun onAnimationEnd(a: android.animation.Animator) {
+                    stretching = false
+                    target.invalidate()
+                    if (!cancelled) done()
+                }
             })
+            stretching = true
             start()
         }
     }
@@ -468,6 +476,7 @@ fun stretchable(target: View, handle: View, big: Int, close: () -> Unit) {
             }
             MotionEvent.ACTION_MOVE -> {
                 if (Math.abs(e.rawY - start) > slop) moved = true
+                if (moved) stretching = true
                 if (moved) size((from + start - e.rawY).toInt().coerceAtMost(maxOf(big, small)))
                 val time = e.eventTime - lastTime
                 if (time > 0) { speed = (e.rawY - lastY) / time; lastY = e.rawY; lastTime = e.eventTime }
