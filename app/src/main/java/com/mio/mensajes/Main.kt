@@ -3387,14 +3387,14 @@ class MainActivity : Activity() {
                 xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
             }
             override fun onDraw(c: Canvas) {
-                val w = width.toFloat(); val h = height.toFloat()
-                val whole = parent as? View ?: return
+                val w = this.width.toFloat(); val h = this.height.toFloat()
+                val whole = this.parent as? View ?: return
                 if (h <= 0f) return
                 val layer = c.saveLayer(0f, 0f, w, h, null)
                 c.drawColor(if (dark) Color.BLACK else Color.WHITE)
                 // La misma porción del fondo que queda detrás de este borde
                 if (soft != null) c.drawBitmap(soft, null,
-                    android.graphics.RectF(0f, -top.toFloat(), w, (whole.height - top).toFloat()), paint)
+                    android.graphics.RectF(0f, -this.top.toFloat(), w, (whole.height - this.top).toFloat()), paint)
                 // Macizo bajo la barra del sistema y luego se desvanece
                 val solid = (topEdge / h).coerceIn(0f, 0.9f)
                 mask.shader = android.graphics.LinearGradient(0f, 0f, 0f, h,
